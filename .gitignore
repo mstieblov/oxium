@@ -1,0 +1,16 @@
+/target/
+/.venv/
+/__pycache__/
+*.pyc
+*.pyo
+*.whl
+*.so
+*.dylib
+*.pyd
+/.pytest_cache/
+/dist/
+/build/
+/reports/
+/.oxium-cache/
+agents/android-daemon/build/
+agents/ios-daemon/.build/
