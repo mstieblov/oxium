@@ -1,0 +1,16 @@
+{
+  "id": "static-auth-login-200",
+  "name": "Baseline Corporate Auth Login Stub",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/auth/login"
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "user": "Enterprise QA",
+      "balance": "$18,750.00"
+    }
+  }
+}

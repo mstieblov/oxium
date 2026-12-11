@@ -1,0 +1,1011 @@
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
+use oxium_netmock::{
+    NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
+};
+use oxium_protocol::{
+    AtomicAction, NONE_IDX, RecordedTouchEvent, Selector, UiArenaSnapshot, UiRole,
+    synthesize_resilient_selector,
+};
+use oxium_recorder::CausalRecorder;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+
+const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+
+#[derive(Debug, Deserialize)]
+struct JsonRpcRequest {
+    #[allow(dead_code)]
+    jsonrpc: Option<String>,
+    id: Option<Value>,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+#[derive(Debug, Serialize)]
+struct JsonRpcResponse {
+    jsonrpc: &'static str,
+    id: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<JsonRpcErrorObj>,
+}
+
+#[derive(Debug, Serialize)]
+struct JsonRpcErrorObj {
+    code: i32,
+    message: String,
+}
+
+/// Stateful MCP server allowing AI coding agents (Antigravity, Claude Code, Cursor)
+/// to drive live Android/iOS/Virtual apps, inspect token-compact binary UI arenas,
+/// inspect/stub MITM HTTP(S) traffic, and synthesize verified hermetic `pytest` specs.
+pub struct OxiumMcpServer {
+    default_config_path: PathBuf,
+    session: Option<OxiumSession>,
+    verified_steps: Vec<RecordedTouchEvent>,
+}
+
+impl OxiumMcpServer {
+    pub fn new(default_config_path: impl Into<PathBuf>) -> Self {
+        Self {
+            default_config_path: default_config_path.into(),
+            session: None,
+            verified_steps: Vec::new(),
+        }
+    }
+
+    /// Runs the MCP JSON-RPC 2.0 newline-delimited `stdio` transport loop.
+    pub async fn serve_stdio(&mut self) -> std::io::Result<()> {
+        let stdin = BufReader::new(tokio::io::stdin());
+        let stdout = tokio::io::stdout();
+        self.serve_stream(stdin, stdout).await
+    }
+
+    pub async fn serve_stream<R, W>(&mut self, mut reader: R, mut writer: W) -> std::io::Result<()>
+    where
+        R: AsyncBufRead + Unpin,
+        W: AsyncWrite + Unpin,
+    {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let n = reader.read_line(&mut line).await?;
+            if n == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+
+            let parsed: Result<JsonRpcRequest, _> = serde_json::from_str(trimmed);
+            let resp = match parsed {
+                Ok(req) => self.handle_rpc(req).await,
+                Err(e) => Some(JsonRpcResponse {
+                    jsonrpc: "2.0",
+                    id: Value::Null,
+                    result: None,
+                    error: Some(JsonRpcErrorObj {
+                        code: -32700,
+                        message: format!("Invalid JSON-RPC payload: {e}"),
+                    }),
+                }),
+            };
+
+            if let Some(reply) = resp {
+                let mut encoded = serde_json::to_vec(&reply)?;
+                encoded.push(b'\n');
+                writer.write_all(&encoded).await?;
+                writer.flush().await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn handle_rpc(&mut self, req: JsonRpcRequest) -> Option<JsonRpcResponse> {
+        // JSON-RPC notifications (e.g. `notifications/initialized`) carry no `id` and expect no reply.
+        let id = req.id?;
+
+        let outcome: Result<Value, (i32, String)> = match req.method.as_str() {
+            "initialize" => Ok(json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {
+                    "tools": { "listChanged": false },
+                    "resources": { "listChanged": false }
+                },
+                "serverInfo": {
+                    "name": "oxium-mcp",
+                    "version": env!("CARGO_PKG_VERSION")
+                },
+                "instructions": "Use `oxium_session_connect` (or call `oxium_inspect_ui` directly to auto-connect), inspect live compact UI selectors with `oxium_inspect_ui`, stub or inspect backend calls via `oxium_network_stub` / `oxium_network_inspect`, execute verified actions via `oxium_act`, and emit deterministic pytest + WireMock specs with `oxium_generate_spec`."
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": mcp_tool_schemas() })),
+            "tools/call" => Ok(self.dispatch_tool_call(&req.params).await),
+            "resources/list" => Ok(json!({
+                "resources": [
+                    {
+                        "uri": "oxium://config",
+                        "name": "Oxium Project Configuration",
+                        "mimeType": "application/json",
+                        "description": "Active oxium.toml configuration"
+                    },
+                    {
+                        "uri": "oxium://ui/current",
+                        "name": "Live Semantic UI Arena Snapshot",
+                        "mimeType": "application/json",
+                        "description": "Compact visible elements & recommended cross-platform selectors"
+                    },
+                    {
+                        "uri": "oxium://network/exchanges",
+                        "name": "Intercepted MITM HTTP(S) Traffic",
+                        "mimeType": "application/json",
+                        "description": "Live HTTP/HTTPS exchanges captured by Oxium's MITM proxy"
+                    }
+                ]
+            })),
+            "resources/read" => self.dispatch_resource_read(&req.params).await,
+            other => Err((-32601, format!("Method not found: {other}"))),
+        };
+
+        Some(match outcome {
+            Ok(result) => JsonRpcResponse {
+                jsonrpc: "2.0",
+                id,
+                result: Some(result),
+                error: None,
+            },
+            Err((code, message)) => JsonRpcResponse {
+                jsonrpc: "2.0",
+                id,
+                result: None,
+                error: Some(JsonRpcErrorObj { code, message }),
+            },
+        })
+    }
+
+    async fn ensure_session(&mut self) -> Result<&OxiumSession, String> {
+        if self.session.is_none() {
+            let cfg = if self.default_config_path.exists() {
+                OxiumConfig::from_file(&self.default_config_path).map_err(|e| e.to_string())?
+            } else {
+                OxiumConfig::default()
+            };
+            let sess = OxiumSession::connect(cfg, TargetDevice::VirtualLoopback)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.session = Some(sess);
+        }
+        Ok(self.session.as_ref().unwrap())
+    }
+
+    async fn dispatch_resource_read(&mut self, params: &Value) -> Result<Value, (i32, String)> {
+        let uri = params["uri"]
+            .as_str()
+            .ok_or_else(|| (-32602, "missing 'uri' parameter".to_owned()))?;
+
+        match uri {
+            "oxium://config" => {
+                let sess = self.ensure_session().await.map_err(|e| (-32000, e))?;
+                let txt = serde_json::to_string_pretty(sess.config()).unwrap_or_default();
+                Ok(json!({
+                    "contents": [{ "uri": uri, "mimeType": "application/json", "text": txt }]
+                }))
+            }
+            "oxium://ui/current" => {
+                let sess = self.ensure_session().await.map_err(|e| (-32000, e))?;
+                let arena = sess.capture_arena().await.map_err(|e| (-32000, e.to_string()))?;
+                let digest = build_compact_llm_ui_digest(&arena);
+                Ok(json!({
+                    "contents": [{
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": serde_json::to_string_pretty(&digest).unwrap_or_default()
+                    }]
+                }))
+            }
+            "oxium://network/exchanges" => {
+                let sess = self.ensure_session().await.map_err(|e| (-32000, e))?;
+                let list = sess.store().captured_exchanges();
+                Ok(json!({
+                    "contents": [{
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": serde_json::to_string_pretty(&list).unwrap_or_default()
+                    }]
+                }))
+            }
+            _ => Err((-32602, format!("Unknown resource URI: {uri}"))),
+        }
+    }
+
+    async fn dispatch_tool_call(&mut self, params: &Value) -> Value {
+        let name = params["name"].as_str().unwrap_or("");
+        let args = &params["arguments"];
+
+        match self.execute_tool(name, args).await {
+            Ok(content) => json!({
+                "content": content,
+                "isError": false
+            }),
+            Err(err_msg) => json!({
+                "content": [{ "type": "text", "text": format!("Oxium MCP Tool Error: {err_msg}") }],
+                "isError": true
+            }),
+        }
+    }
+
+    async fn execute_tool(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+        match name {
+            "oxium_session_connect" => {
+                let target_str = args["target"].as_str().unwrap_or("virtual");
+                let config_path = args["config_path"]
+                    .as_str()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| self.default_config_path.clone());
+                let mut cfg = if config_path.exists() {
+                    OxiumConfig::from_file(&config_path).map_err(|e| e.to_string())?
+                } else {
+                    OxiumConfig::default()
+                };
+
+                if let Some(mode_str) = args["network_mode"].as_str() {
+                    cfg.network.mode = match mode_str {
+                        "passthrough" => NetworkMode::Passthrough,
+                        "hermetic" => NetworkMode::Hermetic,
+                        _ => NetworkMode::Hybrid,
+                    };
+                }
+
+                let target = match target_str {
+                    "virtual" | "loopback" => TargetDevice::VirtualLoopback,
+                    "android" => TargetDevice::Android {
+                        serial: args["device"].as_str().map(str::to_owned),
+                        abstract_socket: "oxium_agent".into(),
+                    },
+                    "ios" => {
+                        let addr = args["device"]
+                            .as_str()
+                            .unwrap_or("127.0.0.1:27951")
+                            .parse()
+                            .map_err(|e| format!("invalid iOS daemon address: {e}"))?;
+                        TargetDevice::Ios { daemon_addr: addr }
+                    }
+                    other => return Err(format!("unsupported target '{other}'")),
+                };
+
+                let sess = OxiumSession::connect(cfg, target)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let summary = json!({
+                    "status": "connected",
+                    "device_id": sess.handshake().device_id,
+                    "platform": sess.handshake().platform,
+                    "os_version": sess.handshake().os_version,
+                    "screen": [sess.handshake().screen_width, sess.handshake().screen_height],
+                    "mitm_proxy_url": sess.proxy().proxy_url(),
+                    "network_mode": sess.store().mode(),
+                });
+                self.session = Some(sess);
+                self.verified_steps.clear();
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&summary).unwrap()
+                })])
+            }
+
+            "oxium_inspect_ui" => {
+                let sess = self.ensure_session().await?;
+                let arena = sess.capture_arena().await.map_err(|e| e.to_string())?;
+                let digest = build_compact_llm_ui_digest(&arena);
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&digest).unwrap()
+                })])
+            }
+
+            "oxium_screenshot" => {
+                let sess = self.ensure_session().await?;
+                let png = sess.capture_screenshot().await.map_err(|e| e.to_string())?;
+                let b64 = BASE64.encode(&png);
+                Ok(vec![
+                    json!({
+                        "type": "text",
+                        "text": format!("Captured live {} byte PNG screenshot from {}", png.len(), sess.handshake().device_id)
+                    }),
+                    json!({
+                        "type": "image",
+                        "data": b64,
+                        "mimeType": "image/png"
+                    }),
+                ])
+            }
+
+            "oxium_act" => {
+                let selector = parse_tool_selector(args)?;
+                let action = parse_tool_action(args)?;
+                let timeout_ms = args["timeout_ms"].as_u64();
+
+                let (resp, mono_ms, post_landmark) = {
+                    let sess = self.ensure_session().await?;
+                    let mono_ms = sess.proxy().mono_ms();
+                    let resp = sess
+                        .act(selector.clone(), action.clone(), timeout_ms)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let post_landmark = sess
+                        .capture_arena()
+                        .await
+                        .ok()
+                        .and_then(|a| pick_top_landmark(&a, &selector));
+                    (resp, mono_ms, post_landmark)
+                };
+
+                // Only record mutating gestures (`Tap`, `TypeText`, etc.) or explicit assertions onto the spec draft
+                let (cx, cy) = resp
+                    .matched_bounds
+                    .map_or((0, 0), |b| b.center());
+                self.verified_steps.push(RecordedTouchEvent {
+                    mono_ms,
+                    x: cx,
+                    y: cy,
+                    action: action.clone(),
+                    selector: selector.clone(),
+                    post_landmark,
+                });
+
+                let out = json!({
+                    "ok": resp.ok,
+                    "python_dsl": render_single_step_dsl(&selector, &action),
+                    "settled_frames": resp.settled_frames,
+                    "elapsed_ms": resp.elapsed_ms,
+                    "matched_bounds": resp.matched_bounds,
+                    "verified_step_count": self.verified_steps.len(),
+                });
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&out).unwrap()
+                })])
+            }
+
+            "oxium_network_inspect" => {
+                let sess = self.ensure_session().await?;
+                let redact: Vec<String> = sess
+                    .config()
+                    .network
+                    .redact_headers
+                    .iter()
+                    .map(|h| h.to_ascii_lowercase())
+                    .collect();
+
+                let exchanges: Vec<Value> = sess
+                    .store()
+                    .captured_exchanges()
+                    .into_iter()
+                    .map(|ex| {
+                        let safe_req_headers: std::collections::HashMap<String, String> = ex
+                            .request_headers
+                            .into_iter()
+                            .map(|(k, v)| {
+                                if redact.contains(&k.to_ascii_lowercase()) {
+                                    (k, "[REDACTED]".into())
+                                } else {
+                                    (k, v)
+                                }
+                            })
+                            .collect();
+                        json!({
+                            "started_mono_ms": ex.started_mono_ms,
+                            "duration_ms": ex.duration_ms,
+                            "method": ex.method,
+                            "url": format!("{}://{}{}", ex.scheme, ex.host, ex.path_and_query),
+                            "status": ex.response_status,
+                            "matched_stub_id": ex.matched_stub_id,
+                            "request_headers": safe_req_headers,
+                            "request_body": ex.request_body,
+                            "response_body": ex.response_body,
+                        })
+                    })
+                    .collect();
+
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&json!({
+                        "mode": sess.store().mode(),
+                        "exchange_count": exchanges.len(),
+                        "exchanges": exchanges,
+                    })).unwrap()
+                })])
+            }
+
+            "oxium_network_stub" => {
+                let sess = self.ensure_session().await?;
+                let method = args["method"].as_str().unwrap_or("GET").to_uppercase();
+                let url_path = args["url_path"]
+                    .as_str()
+                    .ok_or_else(|| "missing 'url_path'".to_owned())?
+                    .to_owned();
+                let host = args["host"].as_str().map(str::to_owned);
+
+                let mut sequence = Vec::new();
+                if let Some(seq_arr) = args["sequence"].as_array() {
+                    for item in seq_arr {
+                        sequence.push(WireMockResponseDef {
+                            status: item["status"].as_u64().unwrap_or(200) as u16,
+                            json_body: item.get("json_body").cloned(),
+                            body: item["body"].as_str().map(str::to_owned),
+                            fixed_delay_milliseconds: item["delay_ms"].as_u64().unwrap_or(0),
+                            ..Default::default()
+                        });
+                    }
+                }
+
+                let primary = if !sequence.is_empty() {
+                    sequence[0].clone()
+                } else {
+                    WireMockResponseDef {
+                        status: args["status"].as_u64().unwrap_or(200) as u16,
+                        json_body: args.get("json_body").cloned(),
+                        body: args["body"].as_str().map(str::to_owned),
+                        fixed_delay_milliseconds: args["delay_ms"].as_u64().unwrap_or(0),
+                        ..Default::default()
+                    }
+                };
+
+                let stub_id = sess
+                    .store()
+                    .register_dynamic_stub(WireMockMapping {
+                        id: args["id"].as_str().map(str::to_owned),
+                        name: Some(format!("MCP Agent Stub {method} {url_path}")),
+                        priority: 1,
+                        request: WireMockRequestPattern {
+                            method: Some(method.clone()),
+                            host,
+                            url_path: Some(url_path.clone()),
+                            ..Default::default()
+                        },
+                        response: primary,
+                        response_sequence: if sequence.len() > 1 {
+                            sequence
+                        } else {
+                            Vec::new()
+                        },
+                    })
+                    .map_err(|e| e.to_string())?;
+
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&json!({
+                        "registered_stub_id": stub_id,
+                        "method": method,
+                        "url_path": url_path
+                    })).unwrap()
+                })])
+            }
+
+            "oxium_generate_spec" => {
+                let test_name = args["test_name"]
+                    .as_str()
+                    .unwrap_or("test_agent_authored_flow");
+                let out_spec_path = args["write_spec_path"].as_str();
+                let out_mocks_dir = args["write_mocks_dir"].as_str();
+
+                let (exchanges, redact_headers) = {
+                    let sess = self.ensure_session().await?;
+                    (
+                        sess.store().captured_exchanges(),
+                        sess.config().network.redact_headers.clone(),
+                    )
+                };
+
+                let recorder = CausalRecorder::new(redact_headers);
+                let artifacts = recorder.correlate_and_generate(
+                    test_name,
+                    self.verified_steps.clone(),
+                    exchanges,
+                );
+
+                let mut written_files = Vec::new();
+                if let Some(spec_p) = out_spec_path {
+                    let mocks_p = out_mocks_dir.unwrap_or("tests/recorded/mocks");
+                    let paths = recorder
+                        .write_to_disk(&artifacts, Path::new(spec_p), Path::new(mocks_p))
+                        .map_err(|e| e.to_string())?;
+                    written_files = paths
+                        .into_iter()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                }
+
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&json!({
+                        "test_name": test_name,
+                        "correlated_steps": artifacts.steps.len(),
+                        "wiremock_stub_count": artifacts.wiremock_mappings.len(),
+                        "written_files": written_files,
+                        "pytest_spec_code": artifacts.pytest_spec_code,
+                        "wiremock_mappings": artifacts.wiremock_mappings,
+                    })).unwrap()
+                })])
+            }
+
+            "oxium_reset_scope" => {
+                if let Some(sess) = &self.session {
+                    sess.reset_test_scope();
+                }
+                self.verified_steps.clear();
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": "{\"status\":\"reset\",\"verified_steps\":0}"
+                })])
+            }
+
+            other => Err(format!("unknown tool '{other}'")),
+        }
+    }
+}
+
+/// Converts a raw `UiArenaSnapshot` into a compact, token-efficient semantic JSON summary
+/// (~20x smaller than Appium XML), giving LLM agents exact ready-to-use Python selectors.
+pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
+    let mut elements = Vec::new();
+    for (idx, node) in arena.nodes.iter().enumerate() {
+        if !node.is_visible() || node.role_enum() == UiRole::Window {
+            continue;
+        }
+        let has_semantics = node.test_id_str != NONE_IDX
+            || node.text_str != NONE_IDX
+            || node.label_str != NONE_IDX
+            || node.placeholder_str != NONE_IDX
+            || node.is_clickable();
+        if !has_semantics {
+            continue;
+        }
+
+        let synth = synthesize_resilient_selector(arena, idx);
+        elements.push(json!({
+            "node_idx": idx,
+            "role": node.role_enum(),
+            "recommended_selector": synth.to_python_expr("app"),
+            "test_id": arena.node_test_id(idx),
+            "text": arena.node_text(idx),
+            "label": arena.node_label(idx),
+            "placeholder": arena.node_placeholder(idx),
+            "clickable": node.is_clickable(),
+            "enabled": node.is_enabled(),
+            "bounds": [node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h],
+        }));
+    }
+
+    json!({
+        "active_package": arena.active_package(),
+        "screen": [arena.screen_width, arena.screen_height],
+        "quiescence_hash": format!("0x{:016x}", arena.structural_quiescence_hash()),
+        "total_arena_nodes": arena.nodes.len(),
+        "semantic_elements": elements,
+    })
+}
+
+fn parse_tool_selector(args: &Value) -> Result<Selector, String> {
+    let by = args["by"].as_str().unwrap_or("test_id");
+    let value = args["value"]
+        .as_str()
+        .ok_or_else(|| "missing selector 'value' string".to_owned())?;
+
+    match by {
+        "id" | "test_id" => Ok(Selector::test_id(value)),
+        "text" => Ok(Selector::text(value)),
+        "text_contains" => Ok(Selector::text_contains(value)),
+        "label" => Ok(Selector::label(value)),
+        "placeholder" => Ok(Selector::placeholder(value)),
+        "role" => {
+            let role = match value.to_ascii_lowercase().as_str() {
+                "button" => UiRole::Button,
+                "text" => UiRole::Text,
+                "text_input" | "input" => UiRole::TextInput,
+                "switch" => UiRole::Switch,
+                "checkbox" => UiRole::Checkbox,
+                "alert" => UiRole::Alert,
+                "dialog" => UiRole::Dialog,
+                _ => UiRole::View,
+            };
+            if let Some(txt) = args["role_text"].as_str() {
+                Ok(Selector::role(role).and(Selector::text(txt)))
+            } else {
+                Ok(Selector::role(role))
+            }
+        }
+        other => Err(format!(
+            "unsupported selector 'by': '{other}' (use test_id, text, text_contains, label, placeholder, or role)"
+        )),
+    }
+}
+
+fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
+    let action = args["action"].as_str().unwrap_or("tap");
+    match action {
+        "tap" => Ok(AtomicAction::Tap),
+        "long_press" => Ok(AtomicAction::LongPress {
+            duration_ms: args["duration_ms"].as_u64().unwrap_or(600) as u32,
+        }),
+        "type_text" => {
+            let text = args["text"]
+                .as_str()
+                .ok_or_else(|| "type_text requires 'text' argument".to_owned())?;
+            Ok(AtomicAction::TypeText {
+                text: text.to_owned(),
+                clear_first: args["clear_first"].as_bool().unwrap_or(true),
+            })
+        }
+        "clear_text" => Ok(AtomicAction::ClearText),
+        "swipe" => Ok(AtomicAction::Swipe {
+            dx: args["dx"].as_i64().unwrap_or(0) as i16,
+            dy: args["dy"].as_i64().unwrap_or(-400) as i16,
+            duration_ms: args["duration_ms"].as_u64().unwrap_or(250) as u32,
+        }),
+        "assert_visible" => Ok(AtomicAction::AssertVisible),
+        "assert_not_visible" => Ok(AtomicAction::AssertNotVisible),
+        other => Err(format!("unsupported action '{other}'")),
+    }
+}
+
+fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String {
+    let base = selector.to_python_expr("app");
+    match action {
+        AtomicAction::Tap => format!("{base}.tap()"),
+        AtomicAction::TypeText { text, clear_first } => {
+            format!("{base}.type_text({text:?}, clear_first={clear_first})")
+        }
+        AtomicAction::ClearText => format!("{base}.clear_text()"),
+        AtomicAction::AssertVisible => format!("{base}.assert_visible()"),
+        AtomicAction::AssertNotVisible => format!("{base}.assert_not_visible()"),
+        AtomicAction::LongPress { duration_ms } => {
+            format!("{base}.long_press(duration_ms={duration_ms})")
+        }
+        AtomicAction::Swipe {
+            dx,
+            dy,
+            duration_ms,
+        } => format!("{base}.swipe(dx={dx}, dy={dy}, duration_ms={duration_ms})"),
+    }
+}
+
+fn pick_top_landmark(arena: &UiArenaSnapshot, acted_on: &Selector) -> Option<Selector> {
+    for idx in 0..arena.nodes.len() {
+        if !arena.nodes[idx].is_visible() || arena.nodes[idx].role_enum() == UiRole::Window {
+            continue;
+        }
+        if let Some(tid) = arena.node_test_id(idx) {
+            let short = tid.rsplit_once(":id/").map_or(tid, |(_, s)| s);
+            let candidate = Selector::test_id(short);
+            if &candidate != acted_on {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn mcp_tool_schemas() -> Vec<Value> {
+    vec![
+        json!({
+            "name": "oxium_session_connect",
+            "description": "Connect Oxium to a mobile runtime ('virtual', 'android', or 'ios') and start its isolated MITM WireMock proxy.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": { "type": "string", "enum": ["virtual", "android", "ios"], "default": "virtual" },
+                    "device": { "type": "string", "description": "Optional Android ADB serial or iOS daemon host:port" },
+                    "network_mode": { "type": "string", "enum": ["hybrid", "hermetic", "passthrough"] },
+                    "config_path": { "type": "string" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_inspect_ui",
+            "description": "Capture the binary FlatUiNode arena and return a token-efficient semantic UI snapshot with exact recommended `app.*` selectors for agentic spec authoring.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "oxium_screenshot",
+            "description": "Capture a live PNG screenshot from the mobile device as multimodal image/png content.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "oxium_act",
+            "description": "Execute a deterministic, 3-frame quiescence-gated mobile UI action and append it to the verified spec draft.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["by", "value", "action"],
+                "properties": {
+                    "by": { "type": "string", "enum": ["test_id", "text", "text_contains", "label", "placeholder", "role"] },
+                    "value": { "type": "string", "description": "Selector value (e.g. testID 'login_submit_btn', text 'Sign In', or role 'button')" },
+                    "role_text": { "type": "string", "description": "Optional text filter when `by == 'role'`" },
+                    "action": { "type": "string", "enum": ["tap", "type_text", "clear_text", "long_press", "swipe", "assert_visible", "assert_not_visible"] },
+                    "text": { "type": "string", "description": "Text to enter when `action == 'type_text'`" },
+                    "clear_first": { "type": "boolean", "default": true },
+                    "timeout_ms": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_network_inspect",
+            "description": "Inspect all HTTP/HTTPS API exchanges intercepted by Oxium's MITM proxy (headers redacted, status, latency, request/response bodies, matched WireMock stub).",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "oxium_network_stub",
+            "description": "Register or override a WireMock HTTP/HTTPS stub (or stateful sequence such as 503 -> 200) inside Oxium's MITM proxy to test edge cases live.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["method", "url_path"],
+                "properties": {
+                    "method": { "type": "string", "description": "HTTP method (GET, POST, PUT, DELETE, ANY)" },
+                    "url_path": { "type": "string", "description": "Exact URL path (e.g. '/v1/auth/login')" },
+                    "host": { "type": "string" },
+                    "status": { "type": "integer", "default": 200 },
+                    "json_body": { "description": "JSON response payload" },
+                    "body": { "type": "string" },
+                    "delay_ms": { "type": "integer", "default": 0 },
+                    "sequence": {
+                        "type": "array",
+                        "description": "Optional ordered sequence of responses (e.g. [{\"status\":503},{\"status\":200,\"json_body\":{...}}])",
+                        "items": { "type": "object" }
+                    }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_generate_spec",
+            "description": "Correlate all verified UI actions and intercepted MITM HTTP(S) exchanges into a deterministic `pytest` test file and sanitized WireMock JSON mappings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "test_name": { "type": "string", "default": "test_agent_authored_flow" },
+                    "write_spec_path": { "type": "string", "description": "Optional path to write the generated pytest file (e.g. 'tests/test_login.py')" },
+                    "write_mocks_dir": { "type": "string", "description": "Optional directory to write WireMock mappings/*.json" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_reset_scope",
+            "description": "Clear dynamic WireMock stubs, captured MITM traffic, and verified step history to start authoring a new test cleanly.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::BufReader;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn agentic_mcp_stdio_session_authors_verified_spec_and_wiremock_stubs() {
+        let (client_io, server_io) = tokio::io::duplex(256 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+        let mut client_lines = BufReader::new(client_r);
+
+        let server_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(server_r), server_w)
+                .await
+                .unwrap();
+        });
+
+        async fn rpc(
+            w: &mut (impl AsyncWrite + Unpin),
+            r: &mut (impl AsyncBufRead + Unpin),
+            req: Value,
+        ) -> Value {
+            let mut line = serde_json::to_vec(&req).unwrap();
+            line.push(b'\n');
+            w.write_all(&line).await.unwrap();
+            w.flush().await.unwrap();
+            let mut out = String::new();
+            r.read_line(&mut out).await.unwrap();
+            serde_json::from_str(&out).unwrap()
+        }
+
+        // 1. Initialize handshake
+        let init = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        )
+        .await;
+        assert_eq!(init["result"]["serverInfo"]["name"], "oxium-mcp");
+
+        // Send `notifications/initialized` (no id -> no response blocked)
+        client_w
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+            .await
+            .unwrap();
+
+        // 2. List tools -> 8 agentic tools exposed
+        let list = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+        )
+        .await;
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8);
+
+        // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
+        let ui = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"oxium_inspect_ui","arguments":{}}}),
+        )
+        .await;
+        let ui_txt = ui["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(ui_txt.contains("app.id(\\\"email_input\\\")") || ui_txt.contains("email_input"));
+
+        // 4. Agent stubs `POST /v1/auth/login` via `oxium_network_stub`
+        let _stub = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":4,"method":"tools/call",
+                "params":{
+                    "name":"oxium_network_stub",
+                    "arguments":{
+                        "method":"POST",
+                        "url_path":"/v1/auth/login",
+                        "status":200,
+                        "json_body":{"user":"Agentic QA","balance":"$77,000.00"}
+                    }
+                }
+            }),
+        )
+        .await;
+
+        // 5. Agent types email and taps Sign In via `oxium_act`
+        let _act1 = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":5,"method":"tools/call",
+                "params":{
+                    "name":"oxium_act",
+                    "arguments":{"by":"test_id","value":"email_input","action":"type_text","text":"agent@oxium.dev"}
+                }
+            }),
+        )
+        .await;
+        let act2 = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":6,"method":"tools/call",
+                "params":{
+                    "name":"oxium_act",
+                    "arguments":{"by":"test_id","value":"login_submit_btn","action":"tap"}
+                }
+            }),
+        )
+        .await;
+        assert!(!act2["result"]["isError"].as_bool().unwrap());
+
+        // 6. Agent captures multimodal screenshot
+        let shot = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"oxium_screenshot","arguments":{}}}),
+        )
+        .await;
+        assert_eq!(shot["result"]["content"][1]["mimeType"], "image/png");
+
+        // 7. Agent synthesizes verified pytest spec + sanitized WireMock JSON mappings!
+        let generated = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":8,"method":"tools/call",
+                "params":{"name":"oxium_generate_spec","arguments":{"test_name":"agent_login_e2e"}}
+            }),
+        )
+        .await;
+        let gen_payload: Value = serde_json::from_str(
+            generated["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        let code = gen_payload["pytest_spec_code"].as_str().unwrap();
+        assert!(code.contains("def test_agent_login_e2e(app, net):"));
+        assert!(code.contains("app.id(\"email_input\").type_text(\"agent@oxium.dev\""));
+        assert!(code.contains("app.id(\"login_submit_btn\").tap()"));
+        assert!(code.contains("net.assert_called(\"POST\", \"/v1/auth/login\")"));
+        assert_eq!(gen_payload["wiremock_stub_count"], 1);
+
+        client_w.shutdown().await.unwrap();
+        drop(client_w);
+        drop(client_lines);
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_resources_jsonrpc_error_codes_and_scope_reset() {
+        let (client_io, server_io) = tokio::io::duplex(128 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+        let mut client_lines = BufReader::new(client_r);
+
+        let server_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(server_r), server_w)
+                .await
+                .unwrap();
+        });
+
+        // 1. Malformed JSON -> JSON-RPC -32700 Parse error
+        client_w.write_all(b"{broken-json\n").await.unwrap();
+        client_w.flush().await.unwrap();
+        let mut line = String::new();
+        client_lines.read_line(&mut line).await.unwrap();
+        let err_resp: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(err_resp["error"]["code"], -32700);
+
+        // 2. Unknown method -> JSON-RPC -32601 Method not found
+        line.clear();
+        client_w
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"unknown/method\"}\n")
+            .await
+            .unwrap();
+        client_lines.read_line(&mut line).await.unwrap();
+        let m_err: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(m_err["error"]["code"], -32601);
+
+        // 3. resources/list & resources/read (`oxium://ui/current`)
+        line.clear();
+        client_w
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/list\"}\n")
+            .await
+            .unwrap();
+        client_lines.read_line(&mut line).await.unwrap();
+        let r_list: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(r_list["result"]["resources"].as_array().unwrap().len(), 3);
+
+        line.clear();
+        client_w
+            .write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"resources/read\",\"params\":{\"uri\":\"oxium://ui/current\"}}\n",
+            )
+            .await
+            .unwrap();
+        client_lines.read_line(&mut line).await.unwrap();
+        let r_read: Value = serde_json::from_str(&line).unwrap();
+        assert!(
+            r_read["result"]["contents"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("login_submit_btn")
+        );
+
+        // 4. Unknown tool -> graceful MCP `isError: true` (does not crash server!)
+        line.clear();
+        client_w
+            .write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"nonexistent_tool\",\"arguments\":{}}}\n",
+            )
+            .await
+            .unwrap();
+        client_lines.read_line(&mut line).await.unwrap();
+        let t_err: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(t_err["result"]["isError"], true);
+
+        client_w.shutdown().await.unwrap();
+        drop(client_w);
+        drop(client_lines);
+        server_task.await.unwrap();
+    }
+}

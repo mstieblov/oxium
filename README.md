@@ -1,0 +1,153 @@
+# Oxium
+
+[![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](LICENSE-APACHE)
+[![Rust](https://img.shields.io/badge/core-Rust%202024-orange.svg)](Cargo.toml)
+[![Python](https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg)](pyproject.toml)
+
+**Oxium** is an enterprise-grade, deterministic mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
+
+It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-internal hooks (Detox), and external JVM/Python proxy processes (WireMock + `mitmproxy`) with a **single Rust engine**, **flat binary memory arenas**, **embedded TLS MITM + WireMock stubbing**, **zero-I/O flight-recorder traces**, and a **built-in MCP server** for agentic spec authoring.
+
+---
+
+## Why Oxium?
+
+| Capability | Appium | Detox | Maestro | **Oxium** |
+| :--- | :--- | :--- | :--- | :--- |
+| **Host Runtime** | Node.js + Java drivers | Node.js | JVM | **Single static Rust engine (`Tokio`)** |
+| **Device Wire Protocol** | Chatty HTTP JSON + XML dumps (`400–1800ms`) | Custom WS + Grey-box RN hooks | gRPC | **16B Binary Multiplexed Stream + 48B `FlatUiNode` Arena (`2–8ms`)** |
+| **Native + React Native** | Black-box (flaky without sleeps) | Tightly coupled to RN internals | Black-box YAML | **Black-box 3-frame `XXH3` UI Quiescence + MITM Network Idle** |
+| **Test Authoring** | Multi-client boilerplate | JS/TS (`await` every line) | YAML only | **Synchronous Python (`pytest` + `PyO3` `abi3`, GIL-detached)** |
+| **Network Mocking / MITM** | External tools required | None built-in | None built-in | **Embedded Rust HTTPS MITM (`rustls` + `rcgen`) + WireMock JSON** |
+| **Causal UI + API Recorder** | UI-only inspector | None | UI-only studio | **Monotonic Touch + MITM Correlator -> `pytest` + WireMock `.json`** |
+| **CI Flight Recorder** | Heavy video/XML logs always | Basic artifacts | Cloud-centric | **In-RAM Ring Buffer (`0` disk writes on pass) -> HTML, Perfetto, HAR, JUnit** |
+| **Agentic AI MCP** | External slow XML wrappers | None | None | **Native `oxium mcp` (`~20x` smaller semantic UI digest + live MITM stubbing)** |
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    Specs["Python Specs (pytest: app, net)"] -->|"PyO3 abi3 (GIL Detached)"| Core["Oxium Rust Core (Tokio)"]
+    MCP["AI Agent (oxium mcp stdio)"] --> Core
+    Core <-->|"16B FrameHeader + 48B FlatUiNode"| Android["Android app_process Daemon (UID 2000)"]
+    Core <-->|"16B FrameHeader + 48B FlatUiNode"| IOS["iOS Swift XCTest Daemon"]
+    AndroidApp["Mobile App (Native / Compose / SwiftUI / RN)"] <-->|"HTTPS CONNECT MITM"| Proxy["Embedded Rust MITM + WireMock Engine"]
+    Proxy <--> Core
+    Core --> Reports["Reports: Offline HTML, Perfetto, HAR 1.2, JUnit XML"]
+```
+
+---
+
+## Quickstart
+
+### 1. Build & Run Diagnostics
+
+```bash
+# Run all Rust module unit & integration tests
+cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
+           -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core
+
+# Check environment, MITM Root CA, Android ADB, and iOS simctl
+cargo run -p oxium-cli -- doctor
+
+# Validate static WireMock JSON mappings
+cargo run -p oxium-cli -- mock-verify --dir tests/mocks
+```
+
+### 2. Install Python SDK (`PyO3` `abi3`) & Run `pytest` Specs
+
+```bash
+uv venv
+uv pip install --python .venv/bin/python pytest
+VIRTUAL_ENV="$PWD/.venv" maturin develop --uv
+
+# Execute test suite and generate reports/index.html, junit.xml, summary.json
+cargo run -p oxium-cli -- run -v
+cargo run -p oxium-cli -- report
+```
+
+### 3. Author Clean, Deterministic Specs (`tests/test_checkout.py`)
+
+```python
+def test_login_and_payment_retry(app, net):
+    # Scoped strictly to THIS device & THIS test; auto-reset on teardown.
+    # Static shared mappings in `tests/mocks/mappings/*.json` load automatically via `oxium.toml`.
+    payment_stub = (
+        net.sequence("POST", "/v2/payments")
+        .then_respond(503, json_body={"error": "gateway_timeout"})
+        .then_respond(200, json_body={"message": "Payment confirmed"})
+        .register()
+    )
+
+    # Works identically across Android Views/Compose, iOS UIKit/SwiftUI, and React Native
+    app.id("email_input").type_text("qa@oxium.dev")
+    app.id("login_submit_btn").tap()
+
+    app.text("Hello, Enterprise QA").assert_visible()
+    app.role("button", text="Pay Now").tap()
+    app.text("Payment confirmed").assert_visible()
+
+    assert payment_stub.call_count == 2
+    net.assert_called("POST", "/v2/payments", times=2)
+```
+
+### 4. Causal UI + MITM Recorder & Agentic MCP Server
+
+```bash
+# Record UI gestures + correlated MITM HTTP(S) traffic into pytest + WireMock JSON files
+cargo run -p oxium-cli -- record --demo \
+  --out tests/recorded/test_flow.py \
+  --mocks-out tests/recorded/mocks
+
+# Start the built-in MCP server over stdio (for Antigravity, Claude Code, Cursor)
+cargo run -p oxium-cli -- mcp
+```
+
+---
+
+## Documentation
+
+Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](context7.json) and static documentation sites):
+
+* [**System Overview & Design Principles**](docs/overview.md)
+* [**Getting Started, `oxium.toml` & CLI Reference**](docs/getting-started.md)
+* [**Crate Architecture & Binary Wire Protocol (`OX` / `OXUI`)**](docs/modules-and-protocol.md)
+* [**Writing Python Specs & WireMock MITM Stubbing**](docs/specs-and-wiremock.md)
+* [**Flight Recorder, Traces (Perfetto / HAR) & CI Reporters**](docs/reporting-and-traces.md)
+* [**Agentic Spec Authoring with `oxium mcp`**](docs/agentic-mcp.md)
+
+---
+
+## Workspace Crates & Agents
+
+| Path | Description |
+| :--- | :--- |
+| [`crates/oxium-protocol`](crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
+| [`crates/oxium-netmock`](crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` MITM proxy and WireMock JSON/sequence engine |
+| [`crates/oxium-adb`](crates/oxium-adb) | Pure-Rust async ADB smart-socket client (`127.0.0.1:5037`), reverse proxy tunnels, SHA-256 `app_process` DEX bootstrap |
+| [`crates/oxium-ios`](crates/oxium-ios) | iOS Simulator (`simctl`) lifecycle, zero-prompt keychain Root CA injection, `XCTest` socket transport |
+| [`crates/oxium-core`](crates/oxium-core) | Session supervisor, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, `VirtualLoopback` device |
+| [`crates/oxium-recorder`](crates/oxium-recorder) | Monotonic causal timeline correlator emitting `pytest` specs + sanitized WireMock `mappings/*.json` |
+| [`crates/oxium-reporter`](crates/oxium-reporter) | In-RAM flight-recorder ring buffer, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
+| [`crates/oxium-mcp`](crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (8 tools, 3 resources) for AI-driven mobile exploration and spec generation |
+| [`crates/oxium-cli`](crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `report`, `mcp`) |
+| [`crates/oxium-py`](crates/oxium-py) & [`python/oxium`](python/oxium) | Zero-logic `PyO3` (`abi3-py310`) bindings, typed Python DSL, and `pytest11` plugin |
+| [`agents/android-daemon`](agents/android-daemon) | Kotlin `app_process` (`UID 2000`) micro-daemon writing native `AccessibilityNodeInfo` directly to `OXUI` byte buffers |
+| [`agents/ios-daemon`](agents/ios-daemon) | Swift `XCTest` micro-daemon speaking the `OX` / `OXUI` binary frame protocol |
+
+---
+
+## License
+
+Licensed under either of:
+
+* **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
+* **MIT License** ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Oxium by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

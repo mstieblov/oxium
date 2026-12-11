@@ -1,0 +1,39 @@
+# Oxium Declarative Cross-Platform Configuration
+[project]
+name = "oxium-reference-suite"
+default_timeout_ms = 5000
+quiescence_frames = 3
+
+[app.android]
+package = "com.example.shop"
+apk = "artifacts/app-qa.apk"
+clear_state_each_test = true
+disable_animations = true
+
+[app.ios]
+bundle_id = "com.example.shop"
+app_path = "artifacts/Shop.app"
+simulator_device = "iPhone 16"
+simulator_os = "18.2"
+
+[network]
+mode = "hybrid" # "passthrough" | "hybrid" | "hermetic"
+wiremock_dirs = ["tests/mocks"]
+passthrough_hosts = ["127.0.0.1", "localhost"]
+redact_headers = ["Authorization", "Cookie", "X-Api-Key"]
+
+[reporting]
+output_dir = "reports"
+# Active reporters: "console", "html" (offline Trace & Screenshot Viewer), "junit", "json" (CTRF + Perfetto), "github"
+formats = ["console", "html", "junit", "json", "github"]
+# Artifact capture policies: "on-failure" | "each-step" | "always" | "never"
+screenshots = "on-failure"
+video = "on-failure"          # In-RAM ring buffer flushed to disk ONLY when triggered!
+trace = "on-failure"          # Perfetto / Chrome traceEvents (.perfetto.json)
+hierarchy = "on-failure"      # Formatted UI tree + binary .oxui dump
+network_har = "on-failure"    # Standard HAR 1.2 (.har) for Chrome DevTools / Proxyman
+ring_buffer_secs = 20
+max_ring_frames = 120
+
+[ci]
+parallel_workers = "auto"

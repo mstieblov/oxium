@@ -1,0 +1,14 @@
+[package]
+name = "oxium-protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Low-level multiplexed binary wire protocol and contiguous FlatUiNode arena for Oxium"
+
+[dependencies]
+bytes.workspace = true
+lz4_flex.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
+xxhash-rust.workspace = true

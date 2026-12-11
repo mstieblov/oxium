@@ -1,0 +1,63 @@
+use serde::{Deserialize, Serialize};
+
+use crate::arena::RectI16;
+use crate::selector::Selector;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlatformKind {
+    Android,
+    Ios,
+    VirtualLoopback,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct DeviceHandshake {
+    pub platform: PlatformKind,
+    pub device_id: String,
+    pub os_version: String,
+    pub screen_width: u16,
+    pub screen_height: u16,
+    pub agent_version: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum AtomicAction {
+    Tap,
+    LongPress { duration_ms: u32 },
+    TypeText { text: String, clear_first: bool },
+    ClearText,
+    Swipe { dx: i16, dy: i16, duration_ms: u32 },
+    AssertVisible,
+    AssertNotVisible,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActionRequest {
+    pub selector: Selector,
+    pub action: AtomicAction,
+    pub timeout_ms: u64,
+    pub quiescence_frames: u8,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActionResponse {
+    pub ok: bool,
+    pub settled_frames: u8,
+    pub elapsed_ms: u64,
+    pub matched_bounds: Option<RectI16>,
+    pub matched_text: Option<String>,
+    pub diagnostic: Option<String>,
+}
+
+/// Unsolicited event streamed from device micro-daemon during `oxium record`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RecordedTouchEvent {
+    pub mono_ms: u64,
+    pub x: i16,
+    pub y: i16,
+    pub action: AtomicAction,
+    pub selector: Selector,
+    pub post_landmark: Option<Selector>,
+}

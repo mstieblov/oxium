@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/oxium-protocol",
+    "crates/oxium-netmock",
+    "crates/oxium-adb",
+    "crates/oxium-ios",
+    "crates/oxium-core",
+    "crates/oxium-recorder",
+    "crates/oxium-reporter",
+    "crates/oxium-mcp",
+    "crates/oxium-cli",
+    "crates/oxium-py",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+
+[workspace.dependencies]
+base64 = "0.22"
+bytes = "1.10"
+clap = { version = "4.5", features = ["derive"] }
+http = "1.3"
+http-body-util = "0.1"
+hyper = { version = "1.6", features = ["http1", "http2", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "client-legacy"] }
+lz4_flex = { version = "0.11", default-features = false, features = ["std"] }
+parking_lot = "0.12"
+pyo3 = { version = "0.30", features = ["abi3-py310"] }
+rcgen = { version = "0.14", features = ["pem", "x509-parser"] }
+regex = "1.11"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+thiserror = "2.0"
+tokio = { version = "1.44", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+oxium-protocol = { path = "crates/oxium-protocol" }
+oxium-netmock = { path = "crates/oxium-netmock" }
+oxium-adb = { path = "crates/oxium-adb" }
+oxium-ios = { path = "crates/oxium-ios" }
+oxium-core = { path = "crates/oxium-core" }
+oxium-recorder = { path = "crates/oxium-recorder" }
+oxium-reporter = { path = "crates/oxium-reporter" }
+oxium-mcp = { path = "crates/oxium-mcp" }

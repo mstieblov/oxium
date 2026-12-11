@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Rust Core, PyO3 Wheel & E2E Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify SemVer release version sync
+        run: ./scripts/check-version.sh
+
+      - name: Run Rust module unit & integration tests
+        run: |
+          cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
+                     -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core -p oxium-cli
+
+      - name: Build CLI & verify WireMock mappings
+        run: |
+          cargo build -p oxium-cli
+          ./target/debug/oxium doctor
+          ./target/debug/oxium mock-verify --dir tests/mocks
+
+      - name: Build PyO3 abi3 extension & run pytest E2E suite
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python pytest maturin
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --uv
+          ./target/debug/oxium run -v
+          ./target/debug/oxium report
+
+      - name: Upload Oxium HTML Trace, JUnit XML & Flight Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oxium-flight-reports
+          path: reports/
