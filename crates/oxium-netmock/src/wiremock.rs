@@ -382,6 +382,15 @@ impl CompiledStub {
     }
 }
 
+fn extract_host_only(authority: &str) -> &str {
+    if let Some(rest) = authority.strip_prefix('[')
+        && let Some((ipv6, _)) = rest.split_once(']')
+    {
+        return ipv6;
+    }
+    authority.rsplit_once(':').map_or(authority, |(h, _)| h)
+}
+
 fn parse_query_map(query: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for pair in query.split('&') {
@@ -410,6 +419,8 @@ pub struct WireMockStore {
     mode: Arc<RwLock<NetworkMode>>,
     stubs: Arc<RwLock<Vec<Arc<CompiledStub>>>>,
     exchanges: Arc<RwLock<Vec<CapturedExchange>>>,
+    passthrough_hosts: Arc<RwLock<Vec<String>>>,
+    upstream_roots_der: Arc<RwLock<Vec<Vec<u8>>>>,
     ws_hub: WsHub,
     next_id: Arc<AtomicU64>,
     in_flight: Arc<AtomicU64>,
@@ -427,10 +438,68 @@ impl WireMockStore {
             mode: Arc::new(RwLock::new(mode)),
             stubs: Arc::new(RwLock::new(Vec::new())),
             exchanges: Arc::new(RwLock::new(Vec::new())),
+            passthrough_hosts: Arc::new(RwLock::new(Vec::new())),
+            upstream_roots_der: Arc::new(RwLock::new(Vec::new())),
             ws_hub: WsHub::new(),
             next_id: Arc::new(AtomicU64::new(1)),
             in_flight: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Configures hostnames or `*.domain.tld` wildcards that bypass TLS MITM leaf-cert termination
+    /// via transparent TCP splicing (used for cert-pinned third-party SDKs).
+    pub fn set_passthrough_hosts(&self, hosts: Vec<String>) {
+        let normalized: Vec<String> = hosts
+            .into_iter()
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+            .collect();
+        *self.passthrough_hosts.write() = normalized;
+    }
+
+    pub fn add_passthrough_host(&self, host_pattern: impl Into<String>) {
+        let pat = host_pattern.into().trim().to_ascii_lowercase();
+        if pat.is_empty() {
+            return;
+        }
+        let mut guard = self.passthrough_hosts.write();
+        if !guard.contains(&pat) {
+            guard.push(pat);
+        }
+    }
+
+    pub fn passthrough_hosts(&self) -> Vec<String> {
+        self.passthrough_hosts.read().clone()
+    }
+
+    /// Registers an additional trusted Root CA DER certificate for `Hybrid` / `Passthrough` upstream HTTPS calls.
+    pub fn add_upstream_root_der(&self, cert_der: Vec<u8>) {
+        self.upstream_roots_der.write().push(cert_der);
+    }
+
+    pub fn upstream_roots_der(&self) -> Vec<Vec<u8>> {
+        self.upstream_roots_der.read().clone()
+    }
+
+    /// Checks whether `authority` (`host` or `host:port`) matches any configured `passthrough_hosts` pattern.
+    pub fn is_passthrough_host(&self, authority: &str) -> bool {
+        let host_only = extract_host_only(authority).to_ascii_lowercase();
+        let guard = self.passthrough_hosts.read();
+        for pat in guard.iter() {
+            if pat == "*" || pat == &host_only || pat == &authority.to_ascii_lowercase() {
+                return true;
+            }
+            if let Some(suffix) = pat.strip_prefix("*.") {
+                if host_only == suffix || host_only.ends_with(&format!(".{suffix}")) {
+                    return true;
+                }
+            } else if let Some(suffix) = pat.strip_prefix('.')
+                && (host_only == suffix || host_only.ends_with(&format!(".{suffix}")))
+            {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn ws_hub(&self) -> &WsHub {

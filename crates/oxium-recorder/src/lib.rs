@@ -178,6 +178,7 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
         let expr = step.touch.selector.to_python_expr("app");
         match &step.touch.action {
             AtomicAction::Tap => out.push_str(&format!("    {expr}.tap()\n")),
+            AtomicAction::DoubleTap => out.push_str(&format!("    {expr}.double_tap()\n")),
             AtomicAction::LongPress { duration_ms } => {
                 out.push_str(&format!(
                     "    {expr}.long_press(duration_ms={duration_ms})\n"
@@ -199,6 +200,17 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                     "    {expr}.swipe(dx={dx}, dy={dy}, duration_ms={duration_ms})\n"
                 ));
             }
+            AtomicAction::ScrollUntilVisible {
+                max_swipes,
+                dx,
+                dy,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "    {expr}.scroll_until_visible(max_swipes={max_swipes}, dx={dx}, dy={dy}, duration_ms={duration_ms})\n"
+                ));
+            }
+            AtomicAction::PressBack => out.push_str("    app.press_back()\n"),
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,
@@ -284,6 +296,7 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
         let expr = step.touch.selector.to_ts_expr("app");
         match &step.touch.action {
             AtomicAction::Tap => out.push_str(&format!("  await {expr}.tap();\n")),
+            AtomicAction::DoubleTap => out.push_str(&format!("  await {expr}.doubleTap();\n")),
             AtomicAction::LongPress { duration_ms } => {
                 out.push_str(&format!("  await {expr}.longPress({duration_ms});\n"));
             }
@@ -302,6 +315,17 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                     "  await {expr}.swipe({dx}, {dy}, {duration_ms});\n"
                 ));
             }
+            AtomicAction::ScrollUntilVisible {
+                max_swipes,
+                dx,
+                dy,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "  await {expr}.scrollUntilVisible({{ maxSwipes: {max_swipes}, dx: {dx}, dy: {dy}, durationMs: {duration_ms} }});\n"
+                ));
+            }
+            AtomicAction::PressBack => out.push_str("  await app.pressBack();\n"),
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,

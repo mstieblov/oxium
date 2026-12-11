@@ -11,11 +11,15 @@ use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder as AutoServerBuilder;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::{ClientConfig, RootCertStore};
 use serde_json::json;
+use tokio::io::copy_bidirectional;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tokio_rustls::TlsAcceptor;
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use crate::ca::{CaError, MitmCa};
 use crate::websocket::{
@@ -146,6 +150,45 @@ async fn handle_outer_request(
             .authority()
             .map(|a| a.as_str().to_owned())
             .unwrap_or_else(|| "localhost:443".to_owned());
+
+        // Cert-pinned SDK bypass: splice raw TCP bytes directly to upstream without terminating TLS
+        if store.is_passthrough_host(&authority) {
+            let connect_target = if authority.contains(':') {
+                authority.clone()
+            } else {
+                format!("{authority}:443")
+            };
+            let started_mono_ms = epoch.elapsed().as_millis() as u64;
+            let started_inst = Instant::now();
+            tokio::spawn(async move {
+                if let Ok(upgraded) = hyper::upgrade::on(req).await {
+                    let mut client_io = TokioIo::new(upgraded);
+                    if let Ok(mut upstream_tcp) = TcpStream::connect(&connect_target).await {
+                        let _ = upstream_tcp.set_nodelay(true);
+                        let _ = copy_bidirectional(&mut client_io, &mut upstream_tcp).await;
+                        store.record_exchange(CapturedExchange {
+                            started_mono_ms,
+                            duration_ms: started_inst.elapsed().as_millis() as u64,
+                            method: "CONNECT_PASSTHROUGH".into(),
+                            scheme: "tls-tunnel".into(),
+                            host: authority,
+                            path_and_query: "/".into(),
+                            request_headers: HashMap::new(),
+                            request_body: String::new(),
+                            response_status: 200,
+                            response_headers: HashMap::new(),
+                            response_body: String::new(),
+                            matched_stub_id: Some("__passthrough__".into()),
+                        });
+                    }
+                }
+            });
+
+            return Response::builder()
+                .status(StatusCode::OK)
+                .body(Full::new(Bytes::new()))
+                .unwrap();
+        }
 
         tokio::spawn(async move {
             match hyper::upgrade::on(req).await {
@@ -447,12 +490,29 @@ async fn dispatch_http_exchange(
             .unwrap();
     }
 
-    // Hybrid or Passthrough upstream forwarding (HTTP plain upstream for local dev / staging services)
-    if scheme == "http"
-        && let Ok((status, resp_headers, resp_bytes)) =
-            forward_plain_http(&method_str, &host, &path_and_query, &req_headers, &req_body_bytes)
-                .await
-    {
+    // Hybrid or Passthrough upstream forwarding (HTTP plain & HTTPS TLS upstreams)
+    let upstream_res = if scheme == "https" {
+        forward_https_upstream(
+            &method_str,
+            &host,
+            &path_and_query,
+            &req_headers,
+            &req_body_bytes,
+            &store.upstream_roots_der(),
+        )
+        .await
+    } else {
+        forward_plain_http(
+            &method_str,
+            &host,
+            &path_and_query,
+            &req_headers,
+            &req_body_bytes,
+        )
+        .await
+    };
+
+    if let Ok((status, resp_headers, resp_bytes)) = upstream_res {
         let mut builder = Response::builder().status(status);
         for (k, v) in &resp_headers {
             builder = builder.header(k.as_str(), v.as_str());
@@ -496,6 +556,100 @@ async fn forward_plain_http(
     };
     let tcp = TcpStream::connect(&connect_target).await?;
     let io = TokioIo::new(tcp);
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(io)
+        .await
+        .map_err(std::io::Error::other)?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+
+    let mut req_builder = Request::builder().method(method).uri(path_and_query);
+    for (k, v) in headers {
+        if !k.eq_ignore_ascii_case("proxy-connection") {
+            req_builder = req_builder.header(k.as_str(), v.as_str());
+        }
+    }
+    if !headers.keys().any(|k| k.eq_ignore_ascii_case("host")) {
+        req_builder = req_builder.header("host", host);
+    }
+    let outbound = req_builder
+        .body(Full::new(Bytes::copy_from_slice(body)))
+        .map_err(std::io::Error::other)?;
+
+    let resp = sender
+        .send_request(outbound)
+        .await
+        .map_err(std::io::Error::other)?;
+    let status = resp.status().as_u16();
+    let mut out_headers = HashMap::new();
+    for (k, v) in resp.headers() {
+        if let Ok(val) = v.to_str() {
+            out_headers.insert(k.as_str().to_owned(), val.to_owned());
+        }
+    }
+    let bytes = resp
+        .into_body()
+        .collect()
+        .await
+        .map_err(std::io::Error::other)?
+        .to_bytes();
+    Ok((status, out_headers, bytes))
+}
+
+fn build_upstream_root_store(extra_der: &[Vec<u8>]) -> RootCertStore {
+    let mut roots = RootCertStore::empty();
+    for ca_bundle in [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+    ] {
+        if std::path::Path::new(ca_bundle).exists()
+            && let Ok(iter) = CertificateDer::pem_file_iter(ca_bundle)
+        {
+            for cert in iter.flatten() {
+                let _ = roots.add(cert);
+            }
+            break;
+        }
+    }
+    for raw in extra_der {
+        let _ = roots.add(CertificateDer::from(raw.clone()));
+    }
+    roots
+}
+
+async fn forward_https_upstream(
+    method: &str,
+    host: &str,
+    path_and_query: &str,
+    headers: &HashMap<String, String>,
+    body: &[u8],
+    extra_roots_der: &[Vec<u8>],
+) -> Result<(u16, HashMap<String, String>, Bytes), std::io::Error> {
+    let (sni_host, connect_target) = if let Some((h, port)) = host.rsplit_once(':') {
+        let bare = h.trim_start_matches('[').trim_end_matches(']');
+        (bare.to_owned(), format!("{h}:{port}"))
+    } else {
+        (host.to_owned(), format!("{host}:443"))
+    };
+
+    let roots = build_upstream_root_store(extra_roots_der);
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls_cfg = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(std::io::Error::other)?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(tls_cfg));
+    let server_name = ServerName::try_from(sni_host).map_err(std::io::Error::other)?;
+
+    let tcp = TcpStream::connect(&connect_target).await?;
+    let tls = connector
+        .connect(server_name, tcp)
+        .await
+        .map_err(std::io::Error::other)?;
+    let io = TokioIo::new(tls);
     let (mut sender, conn) = hyper::client::conn::http1::handshake(io)
         .await
         .map_err(std::io::Error::other)?;

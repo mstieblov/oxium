@@ -3,6 +3,8 @@ name = "oxium-py"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+publish = false
 description = "Zero-logic synchronous Python (PyO3 abi3) bindings for Oxium"
 
 [lib]

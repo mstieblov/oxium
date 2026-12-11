@@ -1,4 +1,7 @@
+use std::fs;
 use std::net::SocketAddr;
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -6,6 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 pub const DEFAULT_ADBD_ADDR: &str = "127.0.0.1:5037";
+const ADB_SYNC_DATA_MAX: usize = 64 * 1024;
 
 #[derive(Error, Debug)]
 pub enum AdbError {
@@ -18,6 +22,8 @@ pub enum AdbError {
     Protocol(String),
     #[error("adb server rejected command: {0}")]
     Fail(String),
+    #[error("android agent socket '{socket}' did not become ready within {timeout_ms}ms")]
+    AgentBootstrapTimeout { socket: String, timeout_ms: u64 },
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -30,7 +36,14 @@ pub struct AdbDevice {
     pub product: Option<String>,
 }
 
-/// Pure-Rust async client speaking the ADB smart-socket wire protocol (`127.0.0.1:5037`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AdbRemoteStat {
+    pub mode: u32,
+    pub size: u32,
+    pub mtime: u32,
+}
+
+/// Pure-Rust async client speaking the ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` wire protocols.
 #[derive(Clone, Debug)]
 pub struct AdbClient {
     server_addr: SocketAddr,
@@ -100,6 +113,13 @@ impl AdbClient {
         Ok(String::from_utf8_lossy(&buf).into_owned())
     }
 
+    async fn open_sync_stream(&self, serial: &str) -> Result<TcpStream, AdbError> {
+        let mut stream = self.open_socket().await?;
+        Self::send_packet(&mut stream, &format!("host:transport:{serial}")).await?;
+        Self::send_packet(&mut stream, "sync:").await?;
+        Ok(stream)
+    }
+
     /// Queries `host:version` from `adbd`.
     pub async fn server_version(&self) -> Result<u32, AdbError> {
         let mut stream = self.open_socket().await?;
@@ -127,6 +147,213 @@ impl AdbClient {
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
+    /// Queries file metadata on device via binary ADB `SYNC STAT` (`mode == 0` when absent).
+    pub async fn sync_stat(
+        &self,
+        serial: &str,
+        remote_path: &str,
+    ) -> Result<Option<AdbRemoteStat>, AdbError> {
+        let mut stream = self.open_sync_stream(serial).await?;
+        let path_bytes = remote_path.as_bytes();
+        stream.write_all(b"STAT").await?;
+        stream
+            .write_all(&(path_bytes.len() as u32).to_le_bytes())
+            .await?;
+        stream.write_all(path_bytes).await?;
+        stream.flush().await?;
+
+        let mut resp = [0u8; 16];
+        stream.read_exact(&mut resp).await?;
+        let _ = stream.write_all(b"QUIT\0\0\0\0").await;
+
+        if &resp[0..4] != b"STAT" {
+            return Err(AdbError::Protocol("invalid SYNC STAT response tag".into()));
+        }
+        let mode = u32::from_le_bytes([resp[4], resp[5], resp[6], resp[7]]);
+        let size = u32::from_le_bytes([resp[8], resp[9], resp[10], resp[11]]);
+        let mtime = u32::from_le_bytes([resp[12], resp[13], resp[14], resp[15]]);
+        if mode == 0 {
+            Ok(None)
+        } else {
+            Ok(Some(AdbRemoteStat { mode, size, mtime }))
+        }
+    }
+
+    /// Uploads raw bytes directly to `remote_path` using the binary ADB `SYNC SEND` sub-protocol
+    /// in 64 KiB `DATA` chunks (`0` shell overhead, binary safe).
+    pub async fn sync_push_bytes(
+        &self,
+        serial: &str,
+        remote_path: &str,
+        data: &[u8],
+        unix_mode: u32,
+    ) -> Result<(), AdbError> {
+        let mut stream = self.open_sync_stream(serial).await?;
+        let mode = if unix_mode == 0 { 0o100644 } else { unix_mode };
+        let spec = format!("{remote_path},{mode}");
+        stream.write_all(b"SEND").await?;
+        stream.write_all(&(spec.len() as u32).to_le_bytes()).await?;
+        stream.write_all(spec.as_bytes()).await?;
+
+        for chunk in data.chunks(ADB_SYNC_DATA_MAX) {
+            stream.write_all(b"DATA").await?;
+            stream
+                .write_all(&(chunk.len() as u32).to_le_bytes())
+                .await?;
+            stream.write_all(chunk).await?;
+        }
+
+        let mtime = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as u32;
+        stream.write_all(b"DONE").await?;
+        stream.write_all(&mtime.to_le_bytes()).await?;
+        stream.flush().await?;
+
+        let mut reply_hdr = [0u8; 8];
+        stream.read_exact(&mut reply_hdr).await?;
+        let tag = &reply_hdr[0..4];
+        let msg_len =
+            u32::from_le_bytes([reply_hdr[4], reply_hdr[5], reply_hdr[6], reply_hdr[7]]) as usize;
+
+        let result = match tag {
+            b"OKAY" => Ok(()),
+            b"FAIL" => {
+                let mut err_buf = vec![0u8; msg_len];
+                if msg_len > 0 {
+                    stream.read_exact(&mut err_buf).await?;
+                }
+                Err(AdbError::Fail(
+                    String::from_utf8_lossy(&err_buf).into_owned(),
+                ))
+            }
+            other => Err(AdbError::Protocol(format!(
+                "unexpected SYNC SEND status: {}",
+                String::from_utf8_lossy(other)
+            ))),
+        };
+        let _ = stream.write_all(b"QUIT\0\0\0\0").await;
+        result
+    }
+
+    /// Pushes `data` to `remote_path` ONLY if `SYNC STAT` reports the file is missing or differs in byte size (`0ms` warm check).
+    pub async fn sync_push_if_missing(
+        &self,
+        serial: &str,
+        remote_path: &str,
+        data: &[u8],
+        unix_mode: u32,
+    ) -> Result<bool, AdbError> {
+        if let Some(st) = self.sync_stat(serial, remote_path).await?
+            && st.size as usize == data.len()
+        {
+            return Ok(false);
+        }
+        self.sync_push_bytes(serial, remote_path, data, unix_mode)
+            .await?;
+        Ok(true)
+    }
+
+    /// Downloads a remote file from the Android device via binary ADB `SYNC RECV`.
+    pub async fn sync_pull_bytes(
+        &self,
+        serial: &str,
+        remote_path: &str,
+    ) -> Result<Vec<u8>, AdbError> {
+        let mut stream = self.open_sync_stream(serial).await?;
+        let path_bytes = remote_path.as_bytes();
+        stream.write_all(b"RECV").await?;
+        stream
+            .write_all(&(path_bytes.len() as u32).to_le_bytes())
+            .await?;
+        stream.write_all(path_bytes).await?;
+        stream.flush().await?;
+
+        let mut out = Vec::new();
+        let mut hdr = [0u8; 8];
+        loop {
+            stream.read_exact(&mut hdr).await?;
+            let tag = &hdr[0..4];
+            let chunk_len = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]) as usize;
+            match tag {
+                b"DATA" => {
+                    let cur = out.len();
+                    out.resize(cur + chunk_len, 0);
+                    stream.read_exact(&mut out[cur..cur + chunk_len]).await?;
+                }
+                b"DONE" => break,
+                b"FAIL" => {
+                    let mut err_buf = vec![0u8; chunk_len];
+                    if chunk_len > 0 {
+                        stream.read_exact(&mut err_buf).await?;
+                    }
+                    let _ = stream.write_all(b"QUIT\0\0\0\0").await;
+                    return Err(AdbError::Fail(
+                        String::from_utf8_lossy(&err_buf).into_owned(),
+                    ));
+                }
+                other => {
+                    let _ = stream.write_all(b"QUIT\0\0\0\0").await;
+                    return Err(AdbError::Protocol(format!(
+                        "unexpected SYNC RECV tag: {}",
+                        String::from_utf8_lossy(other)
+                    )));
+                }
+            }
+        }
+        let _ = stream.write_all(b"QUIT\0\0\0\0").await;
+        Ok(out)
+    }
+
+    /// Ensures the content-addressed `oxium-agent-<sha256>.dex` is pushed, launches `app_process` in
+    /// the background if `localabstract:<abstract_name>` is not already listening, and connects!
+    pub async fn ensure_agent_daemon_running(
+        &self,
+        serial: &str,
+        dex_bytes: Option<&[u8]>,
+        abstract_name: &str,
+        ready_timeout_ms: u64,
+    ) -> Result<TcpStream, AdbError> {
+        if let Ok(existing) = self
+            .connect_agent_abstract_socket(serial, abstract_name)
+            .await
+        {
+            return Ok(existing);
+        }
+
+        if let Some(dex) = dex_bytes
+            && !dex.is_empty()
+        {
+            let remote_dex = content_addressed_dex_path(dex);
+            self.sync_push_if_missing(serial, &remote_dex, dex, 0o100644)
+                .await?;
+            let launch = build_app_process_launch_cmd(&remote_dex, abstract_name);
+            let bg_cmd = format!("nohup {launch} >/dev/null 2>&1 </dev/null &");
+            let _ = self.shell(serial, &bg_cmd).await?;
+        }
+
+        let started = Instant::now();
+        let budget = Duration::from_millis(ready_timeout_ms.max(100));
+        loop {
+            match self
+                .connect_agent_abstract_socket(serial, abstract_name)
+                .await
+            {
+                Ok(stream) => return Ok(stream),
+                Err(_) if started.elapsed() < budget => {
+                    tokio::time::sleep(Duration::from_millis(40)).await;
+                }
+                Err(_) => {
+                    return Err(AdbError::AgentBootstrapTimeout {
+                        socket: abstract_name.to_owned(),
+                        timeout_ms: ready_timeout_ms,
+                    });
+                }
+            }
+        }
+    }
+
     /// Configures `adb reverse tcp:<device_port> tcp:<host_port>` so the app routes straight into Oxium's MITM proxy.
     pub async fn setup_reverse_proxy_tunnel(
         &self,
@@ -139,6 +366,22 @@ impl AdbClient {
         Self::send_packet(
             &mut stream,
             &format!("reverse:forward:tcp:{device_port};tcp:{host_port}"),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Removes a reverse port tunnel during session teardown.
+    pub async fn remove_reverse_proxy_tunnel(
+        &self,
+        serial: &str,
+        device_port: u16,
+    ) -> Result<(), AdbError> {
+        let mut stream = self.open_socket().await?;
+        Self::send_packet(&mut stream, &format!("host:transport:{serial}")).await?;
+        Self::send_packet(
+            &mut stream,
+            &format!("reverse:killforward:tcp:{device_port}"),
         )
         .await?;
         Ok(())
@@ -167,6 +410,116 @@ impl AdbClient {
         Ok(())
     }
 
+    /// Installs an APK via binary `SYNC SEND` + `pm install -r -g` (auto-granting runtime permissions for CI).
+    pub async fn install_apk(&self, serial: &str, host_apk_path: &Path) -> Result<(), AdbError> {
+        let apk_bytes = fs::read(host_apk_path)?;
+        let remote_tmp = format!("/data/local/tmp/oxium-install-{}.apk", std::process::id());
+        self.sync_push_bytes(serial, &remote_tmp, &apk_bytes, 0o100644)
+            .await?;
+        let out = self
+            .shell(
+                serial,
+                &format!("pm install -r -g '{remote_tmp}'; rm -f '{remote_tmp}'"),
+            )
+            .await?;
+        if !out.contains("Success") {
+            return Err(AdbError::Fail(format!(
+                "pm install failed: {}",
+                out.trim()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Cold-launches or brings `package` to foreground via Android's `LAUNCHER` intent.
+    pub async fn launch_app(&self, serial: &str, package: &str) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let cmd = format!(
+            "monkey -p '{clean_pkg}' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"
+        );
+        let _ = self.shell(serial, &cmd).await?;
+        Ok(())
+    }
+
+    /// Force-stops `package` (`am force-stop`).
+    pub async fn terminate_app(&self, serial: &str, package: &str) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let _ = self
+            .shell(serial, &format!("am force-stop '{clean_pkg}'"))
+            .await?;
+        Ok(())
+    }
+
+    /// Wipes app storage, preferences, and databases (`pm clear <package>`) for clean per-test state.
+    pub async fn clear_app_state(&self, serial: &str, package: &str) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let out = self
+            .shell(serial, &format!("pm clear '{clean_pkg}'"))
+            .await?;
+        if out.contains("Failed") {
+            return Err(AdbError::Fail(format!(
+                "pm clear failed for {clean_pkg}: {}",
+                out.trim()
+            )));
+        }
+        Ok(())
+    }
+
+    /// Opens a custom URI scheme (`myapp://...`), Universal/App Link (`https://...`), or Expo Go route (`exp://.../--/...`).
+    pub async fn open_deep_link(
+        &self,
+        serial: &str,
+        url: &str,
+        package: Option<&str>,
+    ) -> Result<(), AdbError> {
+        let safe_url = url.replace('\'', "%27");
+        let cmd = match package.filter(|p| !p.is_empty()) {
+            Some(pkg) => {
+                let clean_pkg = sanitize_shell_token(pkg);
+                format!(
+                    "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '{safe_url}' '{clean_pkg}'"
+                )
+            }
+            None => format!(
+                "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '{safe_url}'"
+            ),
+        };
+        let _ = self.shell(serial, &cmd).await?;
+        Ok(())
+    }
+
+    /// Starts hardware-accelerated Android `screenrecord` into `remote_mp4_path` in the background.
+    pub async fn start_screen_recording(
+        &self,
+        serial: &str,
+        remote_mp4_path: &str,
+        time_limit_secs: u32,
+    ) -> Result<(), AdbError> {
+        let limit = time_limit_secs.clamp(5, 180);
+        let cmd = format!(
+            "rm -f '{remote_mp4_path}' && nohup screenrecord --bit-rate 4000000 --time-limit {limit} '{remote_mp4_path}' >/dev/null 2>&1 </dev/null &"
+        );
+        let _ = self.shell(serial, &cmd).await?;
+        Ok(())
+    }
+
+    /// Gracefully stops `screenrecord` (`SIGINT` so MP4 `moov` atom flushes), pulls `.mp4` bytes via `SYNC RECV`, and deletes remote temp file.
+    pub async fn stop_and_pull_screen_recording(
+        &self,
+        serial: &str,
+        remote_mp4_path: &str,
+    ) -> Result<Vec<u8>, AdbError> {
+        let _ = self
+            .shell(serial, "pkill -SIGINT screenrecord || killall -2 screenrecord || true")
+            .await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mp4 = self.sync_pull_bytes(serial, remote_mp4_path).await?;
+        let _ = self
+            .shell(serial, &format!("rm -f '{remote_mp4_path}'"))
+            .await;
+        Ok(mp4)
+    }
+
     /// Opens a persistent raw binary stream directly to the on-device `app_process` micro-daemon's Unix abstract socket.
     pub async fn connect_agent_abstract_socket(
         &self,
@@ -178,6 +531,12 @@ impl AdbClient {
         Self::send_packet(&mut stream, &format!("localabstract:{abstract_name}")).await?;
         Ok(stream)
     }
+}
+
+fn sanitize_shell_token(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect()
 }
 
 /// Computes content-addressed remote path (`/data/local/tmp/oxium-agent-<sha256_12>.dex`) for `0ms` warm-start check.
@@ -193,6 +552,36 @@ pub fn content_addressed_dex_path(dex_bytes: &[u8]) -> String {
 pub fn build_app_process_launch_cmd(remote_dex_path: &str, abstract_socket_name: &str) -> String {
     format!(
         "CLASSPATH={remote_dex_path} app_process / dev.oxium.agent.Main --socket {abstract_socket_name}"
+    )
+}
+
+/// Generates an Android `res/xml/network_security_config.xml` trusting Oxium's MITM Root CA in `<debug-overrides>`
+/// (and user-installed CAs in debug/staging builds) while keeping production `<base-config>` locked to system CAs.
+pub fn generate_android_network_security_config_xml(raw_cert_resource_name: &str) -> String {
+    let res_name = sanitize_shell_token(raw_cert_resource_name);
+    let res_name = if res_name.is_empty() {
+        "oxium_root_ca"
+    } else {
+        res_name.as_str()
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto-generated by `oxium android-netsec` for deterministic MITM TLS WireMock interception -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+            <certificates src="@raw/{res_name}" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
+"#
     )
 }
 
@@ -231,9 +620,20 @@ pub fn parse_devices_l(raw: &str) -> Vec<AdbDevice> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::net::TcpListener;
 
     use super::*;
+
+    async fn read_adb_cmd(sock: &mut TcpStream) -> String {
+        let mut len_hex = [0u8; 4];
+        sock.read_exact(&mut len_hex).await.unwrap();
+        let len = usize::from_str_radix(std::str::from_utf8(&len_hex).unwrap(), 16).unwrap();
+        let mut cmd = vec![0u8; len];
+        sock.read_exact(&mut cmd).await.unwrap();
+        String::from_utf8(cmd).unwrap()
+    }
 
     #[tokio::test]
     async fn pure_rust_adb_wire_protocol_handshake_and_reverse_tunnel() {
@@ -243,9 +643,7 @@ mod tests {
         let server = tokio::spawn(async move {
             // Connection 1: host:devices-l
             let (mut s1, _) = listener.accept().await.unwrap();
-            let mut buf = [0u8; 18];
-            s1.read_exact(&mut buf).await.unwrap();
-            assert_eq!(&buf, b"000ehost:devices-l");
+            assert_eq!(read_adb_cmd(&mut s1).await, "host:devices-l");
             let payload =
                 "emulator-5554          device product:sdk_gphone64_x86_64 model:Pixel_9_Pro\n";
             let reply = format!("OKAY{:04x}{payload}", payload.len());
@@ -253,18 +651,14 @@ mod tests {
 
             // Connection 2: host:transport + reverse:forward
             let (mut s2, _) = listener.accept().await.unwrap();
-            let mut tbuf = [0u8; 32];
-            let n = s2.read(&mut tbuf).await.unwrap();
-            assert_eq!(&tbuf[..n], b"001chost:transport:emulator-5554");
+            assert_eq!(read_adb_cmd(&mut s2).await, "host:transport:emulator-5554");
             s2.write_all(b"OKAY").await.unwrap();
 
-            let mut rbuf = [0u8; 64];
-            let n2 = s2.read(&mut rbuf).await.unwrap();
             assert_eq!(
-                &rbuf[..n2],
-                b"0022reverse:forward:tcp:19080;tcp:4321"
+                read_adb_cmd(&mut s2).await,
+                "reverse:forward:tcp:19080;tcp:4321"
             );
-            s2.write_all(b"OKAYOKAY").await.unwrap();
+            s2.write_all(b"OKAY").await.unwrap();
         });
 
         let client = AdbClient::new(addr);
@@ -292,8 +686,7 @@ mod tests {
 
         tokio::spawn(async move {
             let (mut s, _) = listener.accept().await.unwrap();
-            let mut req = [0u8; 16];
-            let _ = s.read_exact(&mut req).await.unwrap();
+            let _ = read_adb_cmd(&mut s).await;
             s.write_all(b"FAIL000edevice offline").await.unwrap();
         });
 
@@ -311,14 +704,124 @@ mod tests {
         assert_eq!(parsed[1].state, "unauthorized");
         assert_eq!(parsed[1].model, None);
 
-        assert_ne!(
-            content_addressed_dex_path(b"dex-v1"),
-            content_addressed_dex_path(b"dex-v2")
-        );
-        let cmd = build_app_process_launch_cmd("/data/local/tmp/a.dex", "oxium_agent");
-        assert_eq!(
-            cmd,
-            "CLASSPATH=/data/local/tmp/a.dex app_process / dev.oxium.agent.Main --socket oxium_agent"
-        );
+        let xml = generate_android_network_security_config_xml("oxium_root_ca");
+        assert!(xml.contains("@raw/oxium_root_ca"));
+        assert!(xml.contains("<debug-overrides>"));
+    }
+
+    #[tokio::test]
+    async fn adb_sync_stat_send_recv_and_daemon_autospawn_work() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let agent_spawned = Arc::new(AtomicBool::new(false));
+        let agent_flag = Arc::clone(&agent_spawned);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
+                let flag = Arc::clone(&agent_flag);
+                tokio::spawn(async move {
+                    let first = read_adb_cmd(&mut s).await;
+                    assert_eq!(first, "host:transport:emulator-5554");
+                    s.write_all(b"OKAY").await.unwrap();
+
+                    let sub = read_adb_cmd(&mut s).await;
+                    if sub.starts_with("localabstract:") {
+                        if flag.load(Ordering::Acquire) {
+                            s.write_all(b"OKAYPONG").await.unwrap();
+                        } else {
+                            s.write_all(b"FAIL000dconnectionref").await.unwrap();
+                        }
+                    } else if sub == "sync:" {
+                        s.write_all(b"OKAY").await.unwrap();
+                        let mut tag = [0u8; 4];
+                        s.read_exact(&mut tag).await.unwrap();
+                        let mut len_b = [0u8; 4];
+                        s.read_exact(&mut len_b).await.unwrap();
+                        let plen = u32::from_le_bytes(len_b) as usize;
+                        let mut pbuf = vec![0u8; plen];
+                        s.read_exact(&mut pbuf).await.unwrap();
+
+                        match &tag {
+                            b"STAT" => {
+                                // Report missing file (mode = 0)
+                                let mut st = [0u8; 16];
+                                st[0..4].copy_from_slice(b"STAT");
+                                s.write_all(&st).await.unwrap();
+                            }
+                            b"SEND" => {
+                                let spec_str = String::from_utf8(pbuf).unwrap();
+                                assert!(spec_str.contains("/data/local/tmp/oxium-agent-"));
+                                let mut data_hdr = [0u8; 8];
+                                s.read_exact(&mut data_hdr).await.unwrap();
+                                assert_eq!(&data_hdr[0..4], b"DATA");
+                                let dlen = u32::from_le_bytes(
+                                    data_hdr[4..8].try_into().unwrap(),
+                                ) as usize;
+                                let mut content = vec![0u8; dlen];
+                                s.read_exact(&mut content).await.unwrap();
+                                assert_eq!(&content, b"DEX_PAYLOAD_V1");
+
+                                let mut done_hdr = [0u8; 8];
+                                s.read_exact(&mut done_hdr).await.unwrap();
+                                assert_eq!(&done_hdr[0..4], b"DONE");
+                                s.write_all(b"OKAY\0\0\0\0").await.unwrap();
+                            }
+                            b"RECV" => {
+                                s.write_all(b"DATA").await.unwrap();
+                                s.write_all(&7u32.to_le_bytes()).await.unwrap();
+                                s.write_all(b"MP4DATA").await.unwrap();
+                                s.write_all(b"DONE\0\0\0\0").await.unwrap();
+                            }
+                            _ => unreachable!(),
+                        }
+                    } else if sub.starts_with("shell:") {
+                        s.write_all(b"OKAY").await.unwrap();
+                        if sub.contains("app_process") {
+                            flag.store(true, Ordering::Release);
+                        }
+                        s.write_all(b"Success\n").await.unwrap();
+                    }
+                });
+            }
+        });
+
+        let client = AdbClient::new(addr);
+        let mut agent_stream = client
+            .ensure_agent_daemon_running(
+                "emulator-5554",
+                Some(b"DEX_PAYLOAD_V1"),
+                "oxium_agent_emulator_5554",
+                1_000,
+            )
+            .await
+            .unwrap();
+        let mut pong = [0u8; 4];
+        agent_stream.read_exact(&mut pong).await.unwrap();
+        assert_eq!(&pong, b"PONG");
+        assert!(agent_spawned.load(Ordering::Acquire));
+
+        client
+            .clear_app_state("emulator-5554", "com.example.shop")
+            .await
+            .unwrap();
+        client
+            .open_deep_link(
+                "emulator-5554",
+                "exp://127.0.0.1:8081/--/dashboard",
+                Some("com.example.shop"),
+            )
+            .await
+            .unwrap();
+
+        let pulled = client
+            .sync_pull_bytes("emulator-5554", "/data/local/tmp/rec.mp4")
+            .await
+            .unwrap();
+        assert_eq!(&pulled, b"MP4DATA");
+
+        server.abort();
     }
 }

@@ -10,6 +10,7 @@ members = [
     "crates/oxium-reporter",
     "crates/oxium-mcp",
     "crates/oxium-cli",
+    "crates/oxium-sdk",
     "crates/oxium-py",
     "crates/oxium-node",
 ]
@@ -18,8 +19,10 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
-description = "An open-source, Rust-powered mobile UI & network automation engine for Native (Android/iOS) and React Native."
 repository = "https://github.com/mstieblov/oxium"
+readme = "README.md"
+keywords = ["mobile", "automation", "testing", "android", "wiremock"]
+categories = ["development-tools::testing", "command-line-utilities"]
 
 [workspace.dependencies]
 base64 = "0.23.1"
@@ -52,11 +55,11 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
-oxium-protocol = { path = "crates/oxium-protocol" }
-oxium-netmock = { path = "crates/oxium-netmock" }
-oxium-adb = { path = "crates/oxium-adb" }
-oxium-ios = { path = "crates/oxium-ios" }
-oxium-core = { path = "crates/oxium-core" }
-oxium-recorder = { path = "crates/oxium-recorder" }
-oxium-reporter = { path = "crates/oxium-reporter" }
-oxium-mcp = { path = "crates/oxium-mcp" }
+oxium-protocol = { version = "0.1.0", path = "crates/oxium-protocol" }
+oxium-netmock = { version = "0.1.0", path = "crates/oxium-netmock" }
+oxium-adb = { version = "0.1.0", path = "crates/oxium-adb" }
+oxium-ios = { version = "0.1.0", path = "crates/oxium-ios" }
+oxium-core = { version = "0.1.0", path = "crates/oxium-core" }
+oxium-recorder = { version = "0.1.0", path = "crates/oxium-recorder" }
+oxium-reporter = { version = "0.1.0", path = "crates/oxium-reporter" }
+oxium-mcp = { version = "0.1.0", path = "crates/oxium-mcp" }

@@ -1,0 +1,20 @@
+[package]
+name = "oxium-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Official Rust SDK umbrella crate for Oxium deterministic mobile UI & MITM WireMock automation (Android, iOS, React Native)"
+
+[dependencies]
+oxium-adb.workspace = true
+oxium-core.workspace = true
+oxium-ios.workspace = true
+oxium-mcp.workspace = true
+oxium-netmock.workspace = true
+oxium-protocol.workspace = true
+oxium-recorder.workspace = true
+oxium-reporter.workspace = true

@@ -3,6 +3,10 @@ name = "oxium-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Single static CLI binary for Oxium mobile automation, CI execution, WireMock verification, and causal recording"
 
 [[bin]]

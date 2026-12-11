@@ -24,6 +24,7 @@ pub enum ReporterError {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TestArtifacts {
     pub screenshot_path: Option<String>,
+    pub video_mp4_path: Option<String>,
     pub recording_frames_dir: Option<String>,
     pub recording_frame_count: usize,
     pub perfetto_trace_path: Option<String>,
@@ -79,6 +80,7 @@ impl SuiteReportManager {
         duration_ms: u64,
         failure_message: Option<String>,
         final_screenshot_png: Option<Vec<u8>>,
+        native_video_mp4: Option<Vec<u8>>,
         final_arena: Option<&UiArenaSnapshot>,
         exchanges: Vec<CapturedExchange>,
         ws_frames: Vec<CapturedWsFrame>,
@@ -104,28 +106,38 @@ impl SuiteReportManager {
             artifacts.screenshot_path = Some(path.to_string_lossy().into_owned());
         }
 
-        // 2. In-RAM Video / Frame Ring-Buffer Policy (Zero disk I/O unless triggered!)
-        if self.config.video.should_flush(passed) && !flight.frames().is_empty() {
-            let frames_dir = test_art_dir.join("recording_frames");
-            fs::create_dir_all(&frames_dir)?;
-            for (idx, frame) in flight.frames().iter().enumerate() {
-                let fpath = frames_dir.join(format!(
-                    "frame_{:04}_{}ms.png",
-                    idx + 1,
-                    frame.captured_mono_ms
-                ));
-                fs::write(&fpath, &frame.png_bytes)?;
-                // Embed up to 12 frames directly in the offline HTML viewer scrubber
-                if recording_preview_b64.len() < 12 {
-                    recording_preview_b64.push((
-                        frame.captured_mono_ms,
-                        frame.label.clone(),
-                        BASE64.encode(&frame.png_bytes),
-                    ));
-                }
+        // 2. Native H.264 `.mp4` + In-RAM Frame Ring-Buffer Policy (Zero disk I/O unless triggered!)
+        if self.config.video.should_flush(passed) {
+            if let Some(mp4_bytes) = native_video_mp4
+                && !mp4_bytes.is_empty()
+            {
+                fs::create_dir_all(&test_art_dir)?;
+                let mp4_path = test_art_dir.join("recording.mp4");
+                fs::write(&mp4_path, &mp4_bytes)?;
+                artifacts.video_mp4_path = Some(mp4_path.to_string_lossy().into_owned());
             }
-            artifacts.recording_frame_count = flight.frames().len();
-            artifacts.recording_frames_dir = Some(frames_dir.to_string_lossy().into_owned());
+            if !flight.frames().is_empty() {
+                let frames_dir = test_art_dir.join("recording_frames");
+                fs::create_dir_all(&frames_dir)?;
+                for (idx, frame) in flight.frames().iter().enumerate() {
+                    let fpath = frames_dir.join(format!(
+                        "frame_{:04}_{}ms.png",
+                        idx + 1,
+                        frame.captured_mono_ms
+                    ));
+                    fs::write(&fpath, &frame.png_bytes)?;
+                    // Embed up to 12 frames directly in the offline HTML viewer scrubber
+                    if recording_preview_b64.len() < 12 {
+                        recording_preview_b64.push((
+                            frame.captured_mono_ms,
+                            frame.label.clone(),
+                            BASE64.encode(&frame.png_bytes),
+                        ));
+                    }
+                }
+                artifacts.recording_frame_count = flight.frames().len();
+                artifacts.recording_frames_dir = Some(frames_dir.to_string_lossy().into_owned());
+            }
         }
 
         // 3. Perfetto Trace Policy (`trace.perfetto.json`)
@@ -286,6 +298,9 @@ fn render_junit_xml(records: &[CompletedTestRecord]) -> String {
         // CI attachment conventions supported natively by GitLab CI, Jenkins JUnit Attachments, and Azure DevOps
         let mut attachments = Vec::new();
         if let Some(p) = &rec.artifacts.screenshot_path {
+            attachments.push(p.as_str());
+        }
+        if let Some(p) = &rec.artifacts.video_mp4_path {
             attachments.push(p.as_str());
         }
         if let Some(p) = &rec.artifacts.perfetto_trace_path {

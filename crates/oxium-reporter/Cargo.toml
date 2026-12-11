@@ -3,6 +3,10 @@ name = "oxium-reporter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Enterprise flight-recorder ring buffer and multi-format reporters (HTML Trace Viewer, JUnit XML, Perfetto, HAR 1.2, GitHub Actions)"
 
 [dependencies]

@@ -36,7 +36,8 @@ jobs:
       - name: Run Rust module unit & integration tests
         run: |
           cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
-                     -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core -p oxium-cli
+                     -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core \
+                     -p oxium-cli -p oxium-sdk
 
       - name: Build CLI & verify WireMock mappings
         run: |
@@ -63,6 +64,7 @@ jobs:
           cp target/debug/liboxium_node.so packages/oxium/oxium.node
           npm --prefix packages/oxium install
           npm --prefix packages/oxium run typecheck
+          npm --prefix packages/oxium run build
           npm --prefix packages/oxium test
 
       - name: Upload Oxium HTML Trace, JUnit XML & Flight Reports

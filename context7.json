@@ -19,7 +19,8 @@
     "Use `app` and `net` pytest fixtures provided automatically by `oxium`'s pytest plugin (`def test_flow(app, net):`).",
     "Prefer cross-platform semantic selectors in order: `app.id('<test_id>')`, `app.label('<accessibility_label>')`, `app.role('<role>', text='<copy>')`, and `app.placeholder('<hint>')`.",
     "Oxium's Python API is synchronous (`app.id('pay_btn').tap()`) and releases the GIL into Rust's async Tokio engine; never prefix `app.*` or `net.*` calls with `await`.",
-    "Use `net.stub(...)` for single dynamic WireMock overrides, `net.sequence(...).then_respond(...).register()` for stateful retry sequences (e.g., 503 -> 200), and `[network] wiremock_dirs` in `oxium.toml` for shared `mappings/*.json` stubs.",
+    "Use `net.stub(...)` for single dynamic WireMock overrides, `net.sequence(...).then_respond(...).register()` for stateful retry sequences (e.g., 503 -> 200), `net.ws('/path')` for live `ws://` / `wss://` server-push mocking, and `net.add_passthrough_host('*.domain.tld')` for cert-pinned third-party SDKs.",
+    "Use `app.id('<item>').scroll_until_visible()` for virtualized lists (`RecyclerView`, `LazyColumn`, `FlatList`, `UITableView`) and `app.open_deep_link('myapp://...')` (or Expo `exp://127.0.0.1:8081/--/...`) for direct route navigation.",
     "When authoring specs with an AI agent, connect to `oxium mcp` and inspect `oxium_inspect_ui` rather than guessing selectors from static app code."
   ]
 }

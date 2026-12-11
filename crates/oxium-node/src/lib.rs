@@ -244,6 +244,51 @@ impl NativeNodeSession {
     }
 
     #[napi]
+    pub fn add_passthrough_host(&self, host_pattern: String) {
+        self.inner.store().add_passthrough_host(host_pattern);
+    }
+
+    #[napi]
+    pub async fn install_app(&self, app_path: String) -> Result<()> {
+        self.inner
+            .install_app(Path::new(&app_path))
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn launch_app(&self, app_id: Option<String>) -> Result<()> {
+        self.inner
+            .launch_app(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn terminate_app(&self, app_id: Option<String>) -> Result<()> {
+        self.inner
+            .terminate_app(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn clear_app_state(&self, app_id: Option<String>) -> Result<()> {
+        self.inner
+            .clear_app_state(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn open_deep_link(&self, url: String) -> Result<()> {
+        self.inner
+            .open_deep_link(&url)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
     pub fn begin_test(&self, test_name: String) {
         self.inner.begin_test(&test_name);
     }

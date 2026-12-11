@@ -16,20 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Dynamic ECDSA P-256 Root CA and per-host cached TLS leaf certificate generation (`rcgen` + `rustls`).
   - HTTP & HTTPS `CONNECT` MITM proxy (`hyper` 1.x) with WireMock `mappings/*.json` + `__files/*` compatibility, stateful response sequences (`503 -> 200`), per-device port isolation, and Hermetic CI leak blocking (`599`).
   - Full `ws://` and `wss://` (`CONNECT` TLS MITM) WebSocket support: deterministic server-push mock channels (`net.ws(...).push_json(...)`), auto-reply rules, bidirectional upstream relaying, zero HTTP `in_flight` quiescence interference, and auto-retrying `expect(ws)` assertions.
+  - Transparent `passthrough_hosts` raw TCP tunneling (`*.domain.tld` wildcard & exact host) for cert-pinned third-party SDKs, plus `Hybrid` HTTPS upstream TLS forwarding.
 - **Mobile Transports & Native Micro-Daemons (`oxium-adb`, `oxium-ios`, `agents/*`):**
-  - Pure-Rust async ADB smart-socket client (`127.0.0.1:5037`) with SHA-256 content-addressed `app_process` (`UID 2000`) bootstrap, reverse proxy tunneling, and animation disabling.
-  - Android Kotlin `app_process` micro-daemon (`Main.kt`) and iOS Swift `XCTest` micro-daemon (`OxiumDaemonServer.swift`) speaking the identical `OX` / `OXUI` binary protocol.
-  - iOS `simctl` device manager and zero-prompt Simulator keychain Root CA provisioning.
-- **Core Session Engine & Virtual Loopback Device (`oxium-core`):**
+  - Pure-Rust async ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` (`STAT`, `SEND`, `RECV`) client with `0ms` warm-check DEX push, auto-spawned `app_process` (`UID 2000`), APK installation (`pm install -r -g`), app lifecycle (`launch`, `terminate`, `clear_state`, `open_deep_link`), native H.264 `screenrecord` `.mp4` pull, clean proxy teardown on `Drop`, and `network_security_config.xml` generation (`oxium android-netsec`).
+  - Complete Android Kotlin `app_process` micro-daemon (`Main.kt`) and iOS Swift `XCTest` micro-daemon (`OxiumDaemonServer.swift`) implementing dynamic display resolution, LZ4 size-prepended decompression, `OP_EXECUTE_ACTION` 3-frame quiescence + gesture synthesis (`tap`, `double_tap`, `long_press`, `swipe`, `scroll_until_visible`, `type_text`, `clear_text`, `press_back`, `expect`), and live `AccessibilityEvent` touch recording (`OP_EVENT_TOUCH_CAPTURED`).
+  - iOS `simctl` + `xcodebuild test-without-building` manager with silent Simulator keychain Root CA provisioning, `SIMCTL_CHILD_HTTP_PROXY` launch injection, deep links (`openurl`), and `recordVideo` `.mp4` capture.
+- **Core Session Engine, Multi-Device Pool & Virtual Loopback (`oxium-core`, `oxium-sdk`):**
+  - Cross-process + in-process `DevicePool` lease coordinator (`pytest-xdist` & `Vitest` multi-worker safe) with automatic stale-PID lock reclamation and per-device isolated sockets/ports.
   - Declarative `oxium.toml` configuration loader, multiplexed async `AgentConnection`, 3-frame `XXH3` UI quiescence action state machine, network-idle synchronization, and built-in `VirtualLoopback` mobile target.
 - **Causal UI + Network Recorder (`oxium-recorder`):**
-  - Monotonic timeline correlator merging raw touch hit-tests with intercepted MITM HTTP(S) exchanges into replayable `pytest` specs and sanitized WireMock JSON mappings.
+  - Monotonic timeline correlator merging raw touch hit-tests with intercepted MITM HTTP(S) exchanges into replayable Python (`pytest`) and TypeScript (`Vitest`) specs (`--lang py|ts`) and sanitized WireMock JSON mappings.
 - **Zero-Overhead Flight Recorder & Multi-Reporter (`oxium-reporter`):**
-  - Bounded in-RAM frame ring buffer (`0` disk writes when tests pass under `on-failure`) flushing PNG failure screenshots, ring-buffer frames, Google Perfetto traces (`trace.perfetto.json`), redacted HAR 1.2 archives, UI hierarchy dumps, JUnit XML (with CI attachments), GitHub Actions summaries, and a single-file offline HTML Trace & Frame-Scrubber Viewer (`reports/index.html`).
+  - Bounded in-RAM frame ring buffer (`0` disk writes when tests pass under `on-failure`) flushing PNG failure screenshots, native `.mp4` video + ring-buffer frames, Google Perfetto traces (`trace.perfetto.json`), redacted HAR 1.2 archives, UI hierarchy dumps, JUnit XML (with CI attachments), GitHub Actions summaries, and a single-file offline HTML Trace & Frame-Scrubber Viewer (`reports/index.html`).
 - **Agentic Spec Authoring MCP Server (`oxium-mcp` / `oxium mcp`):**
-  - Built-in JSON-RPC 2.0 `stdio` MCP server exposing 8 agentic tools and 3 live resources for zero-hallucination AI test authoring and self-healing.
+  - Built-in JSON-RPC 2.0 `stdio` MCP server exposing 10 agentic tools (including `oxium_ws_control` and `oxium_app_lifecycle`) and 3 live resources for zero-hallucination AI test authoring and self-healing.
 - **Zero-Logic Python & TypeScript SDKs + Rust `expect(...)` Engine (`oxium-py`, `oxium-node`, `oxium-cli`):**
-  - Rust-backed auto-retrying UI (`to_be_visible`, `to_be_enabled`, `to_be_checked`, `to_have_text`, `to_contain_text`, `to_match_text`, `to_have_count`) and network (`to_have_been_called`, `to_have_called`, `to_have_no_unmocked_requests`) assertions.
-  - `PyO3` (`abi3-py310`) GIL-detaching Python SDK + `pytest11` plugin (`app` & `net` fixtures).
-  - `napi-rs` asynchronous Node.js native addon (`crates/oxium-node`) + strongly typed TypeScript (`Vitest`) SDK (`packages/oxium`).
-  - `oxium` CLI (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `report`, `mcp`).
+  - Rust-backed auto-retrying UI, WireMock, and WebSocket `expect(...)` assertions, plus `scroll_until_visible`, `double_tap`, `press_back`, `open_deep_link` (custom URI schemes, Universal/App Links, and Expo `exp://.../--/...`), and `clear_state`.
+  - `PyO3` (`abi3-py310`) GIL-detaching Python SDK (`pypi.org/project/oxium`) + `pytest11` plugin (`app` & `net` fixtures).
+  - `napi-rs` asynchronous Node.js native addon (`crates/oxium-node`) + strongly typed TypeScript (`Vitest`) SDK (`npmjs.com/package/oxium`).
+  - `oxium` CLI (`doctor`, `run --runner auto|pytest|vitest`, `record --lang py|ts`, `mock-verify`, `ca-export`, `android-netsec`, `report`, `mcp`).

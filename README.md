@@ -132,13 +132,24 @@ test("login and payment retry", async () => {
 });
 ```
 
-### 4. Causal UI + MITM Recorder & Agentic MCP Server
+### 4. Causal UI + MITM Recorder, Android TLS Helper & Agentic MCP Server
 
 ```bash
-# Record UI gestures + correlated MITM HTTP(S) traffic into pytest + WireMock JSON files
-cargo run -p oxium-cli -- record --demo \
+# Record live Android/iOS or Virtual (`--demo`) UI gestures + MITM HTTP(S) traffic into Python or TypeScript specs
+cargo run -p oxium-cli -- record --demo --lang py \
   --out tests/recorded/test_flow.py \
   --mocks-out tests/recorded/mocks
+
+cargo run -p oxium-cli -- record --demo --lang ts \
+  --out tests/recorded/flow.test.ts \
+  --mocks-out tests/recorded/mocks
+
+# Run Python (`pytest`) or TypeScript (`Vitest`) test suites
+cargo run -p oxium-cli -- run -v
+cargo run -p oxium-cli -- run --runner vitest
+
+# Generate Android debug `network_security_config.xml` + `oxium_root_ca.pem` in one step
+cargo run -p oxium-cli -- android-netsec --res-dir android/app/src/debug/res
 
 # Start the built-in MCP server over stdio (for Antigravity, Claude Code, Cursor)
 cargo run -p oxium-cli -- mcp
@@ -164,14 +175,15 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 | Path | Description |
 | :--- | :--- |
 | [`crates/oxium-protocol`](crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
-| [`crates/oxium-netmock`](crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` MITM proxy, WireMock engine, and live WebSocket server-push channels |
-| [`crates/oxium-adb`](crates/oxium-adb) | Pure-Rust async ADB smart-socket client (`127.0.0.1:5037`), reverse proxy tunnels, SHA-256 `app_process` DEX bootstrap |
-| [`crates/oxium-ios`](crates/oxium-ios) | iOS Simulator (`simctl`) lifecycle, zero-prompt keychain Root CA injection, `XCTest` socket transport |
-| [`crates/oxium-core`](crates/oxium-core) | Session supervisor, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, `VirtualLoopback` device |
-| [`crates/oxium-recorder`](crates/oxium-recorder) | Monotonic causal timeline correlator emitting `pytest` specs + sanitized WireMock `mappings/*.json` |
-| [`crates/oxium-reporter`](crates/oxium-reporter) | In-RAM flight-recorder ring buffer, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
-| [`crates/oxium-mcp`](crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (8 tools, 3 resources) for AI-driven mobile exploration and spec generation |
-| [`crates/oxium-cli`](crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `report`, `mcp`) |
+| [`crates/oxium-netmock`](crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` MITM proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, WireMock engine, and live WebSocket server-push channels |
+| [`crates/oxium-adb`](crates/oxium-adb) | Pure-Rust async ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` (`STAT`/`SEND`/`RECV`) client, auto-pushing SHA-256 `app_process` DEX, app lifecycle, deep links, and `screenrecord` pull |
+| [`crates/oxium-ios`](crates/oxium-ios) | iOS Simulator (`simctl`) & `xcodebuild` lifecycle, silent keychain Root CA injection, `SIMCTL_CHILD_HTTP_PROXY` app launch, `recordVideo`, and `XCTest` socket transport |
+| [`crates/oxium-core`](crates/oxium-core) | Session supervisor, cross-process `DevicePool` parallel sharding, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, and `VirtualLoopback` device |
+| [`crates/oxium-recorder`](crates/oxium-recorder) | Monotonic causal timeline correlator emitting both Python (`pytest`) and TypeScript (`Vitest`) specs + sanitized WireMock `mappings/*.json` |
+| [`crates/oxium-reporter`](crates/oxium-reporter) | In-RAM flight-recorder ring buffer, native `.mp4` + frame scrubber, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
+| [`crates/oxium-mcp`](crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (10 tools, 3 resources) for AI-driven mobile exploration, lifecycle control, and spec generation |
+| [`crates/oxium-cli`](crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `android-netsec`, `report`, `mcp`) |
+| [`crates/oxium-sdk`](crates/oxium-sdk) | Official Rust umbrella SDK crate (`crates.io/crates/oxium-sdk`) re-exporting all Oxium engine modules |
 | [`crates/oxium-py`](crates/oxium-py) & [`python/oxium`](python/oxium) | Zero-logic `PyO3` (`abi3-py310`) bindings, `expect()` Python DSL, and `pytest11` plugin |
 | [`crates/oxium-node`](crates/oxium-node) & [`packages/oxium`](packages/oxium) | Zero-logic `napi-rs` Node.js bindings and strongly typed TypeScript (`Vitest`) `expect()` SDK |
 | [`agents/android-daemon`](agents/android-daemon) | Kotlin `app_process` (`UID 2000`) micro-daemon writing native `AccessibilityNodeInfo` directly to `OXUI` byte buffers |

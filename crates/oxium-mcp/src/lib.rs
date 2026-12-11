@@ -630,6 +630,54 @@ impl OxiumMcpServer {
                 })])
             }
 
+            "oxium_app_lifecycle" => {
+                let op = args["op"]
+                    .as_str()
+                    .ok_or_else(|| "missing 'op' parameter".to_owned())?;
+                let sess = self.ensure_session().await?;
+                match op {
+                    "launch" => {
+                        sess.launch_app(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "terminate" => {
+                        sess.terminate_app(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "clear_state" => {
+                        sess.clear_app_state(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "install" => {
+                        let p = args["app_path"]
+                            .as_str()
+                            .ok_or_else(|| "install requires 'app_path'".to_owned())?;
+                        sess.install_app(Path::new(p))
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "open_deep_link" => {
+                        let url = args["url"]
+                            .as_str()
+                            .ok_or_else(|| "open_deep_link requires 'url'".to_owned())?;
+                        sess.open_deep_link(url).await.map_err(|e| e.to_string())?;
+                    }
+                    "press_back" => {
+                        sess.press_back(args["timeout_ms"].as_u64())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    other => return Err(format!("unsupported oxium_app_lifecycle op '{other}'")),
+                }
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&json!({ "ok": true, "op": op })).unwrap()
+                })])
+            }
+
             other => Err(format!("unknown tool '{other}'")),
         }
     }
@@ -715,6 +763,14 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
     let action = args["action"].as_str().unwrap_or("tap");
     match action {
         "tap" => Ok(AtomicAction::Tap),
+        "double_tap" => Ok(AtomicAction::DoubleTap),
+        "press_back" => Ok(AtomicAction::PressBack),
+        "scroll_until_visible" => Ok(AtomicAction::ScrollUntilVisible {
+            max_swipes: args["max_swipes"].as_u64().unwrap_or(5) as u8,
+            dx: args["dx"].as_i64().unwrap_or(0) as i16,
+            dy: args["dy"].as_i64().unwrap_or(-500) as i16,
+            duration_ms: args["duration_ms"].as_u64().unwrap_or(250) as u32,
+        }),
         "long_press" => Ok(AtomicAction::LongPress {
             duration_ms: args["duration_ms"].as_u64().unwrap_or(600) as u32,
         }),
@@ -783,6 +839,14 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
     let base = selector.to_python_expr("app");
     match action {
         AtomicAction::Tap => format!("{base}.tap()"),
+        AtomicAction::DoubleTap => format!("{base}.double_tap()"),
+        AtomicAction::PressBack => "app.press_back()".to_owned(),
+        AtomicAction::ScrollUntilVisible {
+            max_swipes,
+            dx,
+            dy,
+            duration_ms,
+        } => format!("{base}.scroll_until_visible(max_swipes={max_swipes}, dx={dx}, dy={dy}, duration_ms={duration_ms})"),
         AtomicAction::TypeText { text, clear_first } => {
             format!("{base}.type_text({text:?}, clear_first={clear_first})")
         }
@@ -855,7 +919,8 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "action": {
                         "type": "string",
                         "enum": [
-                            "tap", "type_text", "clear_text", "long_press", "swipe",
+                            "tap", "double_tap", "type_text", "clear_text", "long_press", "swipe",
+                            "scroll_until_visible", "press_back",
                             "assert_visible", "assert_not_visible",
                             "expect_visible", "expect_not_visible", "expect_enabled",
                             "expect_disabled", "expect_checked", "expect_have_text",
@@ -932,6 +997,24 @@ fn mcp_tool_schemas() -> Vec<Value> {
             "description": "Clear dynamic WireMock stubs, captured MITM traffic, and verified step history to start authoring a new test cleanly.",
             "inputSchema": { "type": "object", "properties": {} }
         }),
+        json!({
+            "name": "oxium_app_lifecycle",
+            "description": "Manage target mobile app lifecycle: cold-launch, terminate, clear_state, install (.apk/.app), open_deep_link (custom scheme, Universal Link, or Expo exp:// route), or press_back.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["op"],
+                "properties": {
+                    "op": {
+                        "type": "string",
+                        "enum": ["launch", "terminate", "clear_state", "install", "open_deep_link", "press_back"]
+                    },
+                    "app_id": { "type": "string", "description": "Optional Android package or iOS bundleId override" },
+                    "app_path": { "type": "string", "description": "Path to .apk or .app when op == 'install'" },
+                    "url": { "type": "string", "description": "Deep link URL when op == 'open_deep_link' (e.g. 'myapp://details' or 'exp://127.0.0.1:8081/--/dashboard')" },
+                    "timeout_ms": { "type": "integer" }
+                }
+            }
+        }),
     ]
 }
 
@@ -984,14 +1067,14 @@ mod tests {
             .await
             .unwrap();
 
-        // 2. List tools -> 9 agentic tools exposed
+        // 2. List tools -> 10 agentic tools exposed
         let list = rpc(
             &mut client_w,
             &mut client_lines,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 10);
 
         // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
         let ui = rpc(

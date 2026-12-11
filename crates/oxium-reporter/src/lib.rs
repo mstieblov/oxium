@@ -124,6 +124,7 @@ mod tests {
                 40,
                 Some("Failed on <tag> & </script>".into()),
                 Some(vec![137, 80, 78, 71, 13, 10, 26, 10]),
+                Some(b"FAKE_MP4".to_vec()),
                 Some(&arena),
                 exchanges,
                 Vec::new(),

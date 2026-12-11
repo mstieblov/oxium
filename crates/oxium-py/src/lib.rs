@@ -300,6 +300,53 @@ impl PyOxiumSession {
         self.inner.reset_test_scope();
     }
 
+    pub fn add_passthrough_host(&self, host_pattern: &str) {
+        self.inner.store().add_passthrough_host(host_pattern);
+    }
+
+    pub fn install_app(&self, py: Python<'_>, app_path: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let p = Path::new(app_path).to_path_buf();
+        py.detach(|| rt.block_on(inner.install_app(&p)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn launch_app(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.launch_app(owned.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn terminate_app(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.terminate_app(owned.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn clear_app_state(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.clear_app_state(owned.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn open_deep_link(&self, py: Python<'_>, url: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned = url.to_owned();
+        py.detach(|| rt.block_on(inner.open_deep_link(&owned)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
     pub fn start_recording(&self, py: Python<'_>) -> PyResult<()> {
         let inner = Arc::clone(&self.inner);
         let rt = Arc::clone(&self.rt);

@@ -2,22 +2,166 @@ import Foundation
 #if canImport(Network)
 import Network
 #endif
+#if canImport(XCTest) && os(iOS)
+import XCTest
+import UIKit
+#endif
 
 /// Oxium iOS XCTest Micro-Daemon Binary Protocol Server.
 ///
 /// Embedded inside the prebuilt `OxiumRunner.xctest` bundle for iOS Simulator and physical iOS devices.
-/// Speaks the exact same 16-byte Little-Endian `FrameHeader` (`0x4F58` "OX") and 48-byte `FlatUiNode`
-/// (`OXUI`) binary wire protocol as the Rust host (`oxium-protocol`) and Android daemon.
+/// Speaks the exact same 16-byte Little-Endian `FrameHeader` (`0x4F58` "OX"), LZ4 size-prepended framing,
+/// and 48-byte `FlatUiNode` (`OXUI`) binary wire protocol as the Rust host (`oxium-protocol`) and Android daemon.
 public final class OxiumDaemonServer: @unchecked Sendable {
     public static let magic: UInt16 = 0x4F58
     public static let protocolVersion: UInt8 = 1
+    public static let maxFramePayloadBytes: Int = 16 * 1024 * 1024
+
     public static let flagResponse: UInt8 = 1 << 0
     public static let flagError: UInt8 = 1 << 1
+    public static let flagStreamEvent: UInt8 = 1 << 2
+    public static let flagLz4Compressed: UInt8 = 1 << 3
+
+    public static let opPing: UInt16 = 0x0001
+    public static let opDeviceInfo: UInt16 = 0x0002
+    public static let opCaptureArena: UInt16 = 0x0010
+    public static let opCaptureScreenshot: UInt16 = 0x0011
+    public static let opExecuteAction: UInt16 = 0x0020
+    public static let opSetRecordMode: UInt16 = 0x0030
+    public static let opEventTouchCaptured: UInt16 = 0x0100
+
+    public static let noneIdx: UInt32 = UInt32.max
 
     public let port: UInt16
+    public let targetBundleId: String?
+    private let epochUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var recordMode: Bool = false
 
-    public init(port: UInt16 = 27951) {
-        self.port = port
+    #if canImport(Network)
+    private var listener: NWListener?
+    private let queue = DispatchQueue(label: "dev.oxium.ios.daemon", qos: .userInteractive)
+    #endif
+
+    public init(port: UInt16? = nil, targetBundleId: String? = nil) {
+        if let explicit = port {
+            self.port = explicit
+        } else if let envPort = ProcessInfo.processInfo.environment["OXIUM_DAEMON_PORT"],
+                  let parsed = UInt16(envPort) {
+            self.port = parsed
+        } else {
+            self.port = 27951
+        }
+        self.targetBundleId = targetBundleId
+            ?? ProcessInfo.processInfo.environment["OXIUM_TARGET_BUNDLE_ID"]
+    }
+
+    #if canImport(Network)
+    /// Starts the persistent `NWListener` binary RPC loop on `127.0.0.1:<port>`.
+    public func start() throws {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            throw NSError(domain: "OxiumIOSDaemon", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid TCP port \(port)"])
+        }
+        let params = NWParameters.tcp
+        if let tcpOpts = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
+            tcpOpts.noDelay = true
+        }
+        let nwListener = try NWListener(using: params, on: nwPort)
+        nwListener.newConnectionHandler = { [weak self] conn in
+            self?.handleConnection(conn)
+        }
+        nwListener.start(queue: queue)
+        self.listener = nwListener
+    }
+
+    public func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    private func handleConnection(_ conn: NWConnection) {
+        conn.start(queue: queue)
+        readNextFrame(on: conn)
+    }
+
+    private func readNextFrame(on conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 16, maximumLength: 16) { [weak self] data, _, isComplete, error in
+            guard let self = self, error == nil, let hdrData = data, hdrData.count == 16 else {
+                if isComplete || error != nil { conn.cancel() }
+                return
+            }
+            guard let header = Self.decodeHeader(hdrData) else {
+                conn.cancel()
+                return
+            }
+            let payloadLen = Int(header.payloadLen)
+            if payloadLen == 0 {
+                self.dispatchFrame(header: header, wirePayload: Data(), on: conn)
+                return
+            }
+            conn.receive(minimumIncompleteLength: payloadLen, maximumLength: payloadLen) { body, _, _, bodyErr in
+                guard bodyErr == nil, let wireBody = body, wireBody.count == payloadLen else {
+                    conn.cancel()
+                    return
+                }
+                self.dispatchFrame(header: header, wirePayload: wireBody, on: conn)
+            }
+        }
+    }
+
+    private func dispatchFrame(header: DecodedHeader, wirePayload: Data, on conn: NWConnection) {
+        let responseFrame: Data
+        do {
+            let payload: Data
+            if (header.flags & Self.flagLz4Compressed) != 0 {
+                payload = try Self.decompressLz4SizePrepended(wirePayload)
+            } else {
+                payload = wirePayload
+            }
+            let replyPayload = try executeOpcode(header.opcode, payload: payload)
+            responseFrame = Self.encodeFrame(
+                opcode: header.opcode,
+                requestId: header.requestId,
+                flags: Self.flagResponse,
+                payload: replyPayload
+            )
+        } catch {
+            let msg = Data(error.localizedDescription.utf8)
+            responseFrame = Self.encodeFrame(
+                opcode: header.opcode,
+                requestId: header.requestId,
+                flags: Self.flagResponse | Self.flagError,
+                payload: msg
+            )
+        }
+
+        conn.send(content: responseFrame, completion: .contentProcessed { [weak self] sendErr in
+            guard sendErr == nil else {
+                conn.cancel()
+                return
+            }
+            self?.readNextFrame(on: conn)
+        })
+    }
+    #endif
+
+    public struct DecodedHeader: Sendable {
+        public let flags: UInt8
+        public let requestId: UInt32
+        public let opcode: UInt16
+        public let payloadLen: UInt32
+    }
+
+    public static func decodeHeader(_ data: Data) -> DecodedHeader? {
+        guard data.count == 16 else { return nil }
+        let b = [UInt8](data)
+        let magicVal = UInt16(b[0]) | (UInt16(b[1]) << 8)
+        guard magicVal == magic, b[2] == protocolVersion else { return nil }
+        let flags = b[3]
+        let reqId = UInt32(b[4]) | (UInt32(b[5]) << 8) | (UInt32(b[6]) << 16) | (UInt32(b[7]) << 24)
+        let opcode = UInt16(b[8]) | (UInt16(b[9]) << 8)
+        let len = UInt32(b[12]) | (UInt32(b[13]) << 8) | (UInt32(b[14]) << 16) | (UInt32(b[15]) << 24)
+        guard Int(len) <= maxFramePayloadBytes else { return nil }
+        return DecodedHeader(flags: flags, requestId: reqId, opcode: opcode, payloadLen: len)
     }
 
     /// Encodes a 16-byte Little-Endian `FrameHeader` + payload matching `oxium_protocol::FrameHeader`.
@@ -42,6 +186,622 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         withUnsafeBytes(of: &leReserved) { out.append(contentsOf: $0) }
         withUnsafeBytes(of: &leLen) { out.append(contentsOf: $0) }
         out.append(payload)
+        return out
+    }
+
+    /// Pure-Swift decoder for `lz4_flex::compress_prepend_size` (4-byte LE uncompressed length + raw LZ4 block).
+    public static func decompressLz4SizePrepended(_ srcData: Data) throws -> Data {
+        let src = [UInt8](srcData)
+        guard src.count >= 4 else {
+            throw NSError(domain: "OxiumLZ4", code: 1, userInfo: [NSLocalizedDescriptionKey: "Truncated LZ4 header"])
+        }
+        let expectedLen = Int(UInt32(src[0]) | (UInt32(src[1]) << 8) | (UInt32(src[2]) << 16) | (UInt32(src[3]) << 24))
+        guard expectedLen >= 0 && expectedLen <= maxFramePayloadBytes else {
+            throw NSError(domain: "OxiumLZ4", code: 2, userInfo: [NSLocalizedDescriptionKey: "LZ4 size exceeds limit"])
+        }
+        var dst = [UInt8](repeating: 0, count: expectedLen)
+        var s = 4
+        var d = 0
+        while s < src.count && d < expectedLen {
+            let token = Int(src[s])
+            s += 1
+            var literalLen = token >> 4
+            if literalLen == 15 {
+                while s < src.count {
+                    let extra = Int(src[s])
+                    s += 1
+                    literalLen += extra
+                    if extra != 255 { break }
+                }
+            }
+            for _ in 0..<literalLen {
+                dst[d] = src[s]
+                s += 1
+                d += 1
+            }
+            if s >= src.count || d >= expectedLen { break }
+
+            let offset = Int(src[s]) | (Int(src[s + 1]) << 8)
+            s += 2
+            guard offset > 0 && offset <= d else {
+                throw NSError(domain: "OxiumLZ4", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid LZ4 offset"])
+            }
+            var matchLen = (token & 0x0F) + 4
+            if matchLen == 19 {
+                while s < src.count {
+                    let extra = Int(src[s])
+                    s += 1
+                    matchLen += extra
+                    if extra != 255 { break }
+                }
+            }
+            var matchPos = d - offset
+            for _ in 0..<matchLen {
+                dst[d] = dst[matchPos]
+                d += 1
+                matchPos += 1
+            }
+        }
+        return Data(dst)
+    }
+
+    private func executeOpcode(_ opcode: UInt16, payload: Data) throws -> Data {
+        switch opcode {
+        case Self.opPing:
+            return Data("PONG".utf8)
+        case Self.opDeviceInfo:
+            return try buildDeviceInfoJson()
+        case Self.opCaptureArena:
+            return try captureArenaOnMainThread().wireBytes
+        case Self.opCaptureScreenshot:
+            return try capturePngScreenshotOnMainThread()
+        case Self.opExecuteAction:
+            return try executeAtomicActionJson(payload)
+        case Self.opSetRecordMode:
+            recordMode = !(payload.first == 0 || payload.isEmpty)
+            return Data([recordMode ? 1 : 0])
+        default:
+            throw NSError(domain: "OxiumIOSDaemon", code: 404, userInfo: [NSLocalizedDescriptionKey: "Unsupported opcode \(opcode)"])
+        }
+    }
+
+    private func buildDeviceInfoJson() throws -> Data {
+        #if canImport(XCTest) && os(iOS)
+        let bounds = DispatchQueue.main.sync { UIScreen.main.bounds }
+        let deviceName = DispatchQueue.main.sync { UIDevice.current.name }
+        let systemVer = DispatchQueue.main.sync { UIDevice.current.systemVersion }
+        let w = Int(bounds.width)
+        let h = Int(bounds.height)
+        #else
+        let deviceName = "iPhone 16 Simulator"
+        let systemVer = "18.2"
+        let w = 393
+        let h = 852
+        #endif
+        let dict: [String: Any] = [
+            "platform": "ios",
+            "device_id": deviceName,
+            "os_version": "iOS \(systemVer)",
+            "screen_width": w,
+            "screen_height": h,
+            "agent_version": "0.1.0"
+        ]
+        return try JSONSerialization.data(withJSONObject: dict)
+    }
+
+    private struct CapturedIosNode {
+        let idx: Int
+        let parentIdx: Int
+        let flags: UInt32
+        let role: UInt16
+        let layer: UInt8
+        let x: Int16
+        let y: Int16
+        let w: Int16
+        let h: Int16
+        let testId: String?
+        let label: String?
+        let text: String?
+        let placeholder: String?
+        let className: String
+
+        var isVisible: Bool { (flags & 1) != 0 && w > 0 && h > 0 }
+        var isEnabled: Bool { (flags & 2) != 0 }
+        var isFocused: Bool { (flags & 16) != 0 }
+        var isChecked: Bool { (flags & 32) != 0 }
+    }
+
+    private struct LiveIosSnapshot {
+        let screenWidth: Int16
+        let screenHeight: Int16
+        let nodes: [CapturedIosNode]
+        let wireBytes: Data
+        let structuralHash: UInt64
+    }
+
+    private func captureArenaOnMainThread() throws -> LiveIosSnapshot {
+        let monoMs = UInt64(max(0, (ProcessInfo.processInfo.systemUptime - epochUptime) * 1000.0))
+        var stringMap: [String: UInt32] = [:]
+        var endOffsets: [UInt32] = []
+        var stringBytes = Data()
+
+        func intern(_ s: String?) -> UInt32 {
+            guard let s = s, !s.isEmpty else { return Self.noneIdx }
+            if let existing = stringMap[s] { return existing }
+            stringBytes.append(contentsOf: s.utf8)
+            let id = UInt32(endOffsets.count)
+            endOffsets.append(UInt32(stringBytes.count))
+            stringMap[s] = id
+            return id
+        }
+
+        var captured: [CapturedIosNode] = []
+        var rawRecords: [Data] = []
+        var hash: UInt64 = 14695981039346656037
+        func mix(_ v: UInt64) { hash = (hash ^ v) &* 1099511628211 }
+
+        #if canImport(XCTest) && os(iOS)
+        return DispatchQueue.main.sync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let screenBounds = UIScreen.main.bounds
+            let sw = Int16(clamping: Int(screenBounds.width))
+            let sh = Int16(clamping: Int(screenBounds.height))
+            let pkgId = intern(targetBundleId ?? "ios.foreground.app")
+            let deadline = Date().addingTimeInterval(1.5) // Bounded traversal guard against continuous Lottie/SwiftUI animations
+
+            if let rootSnap = try? app.snapshot() {
+                func visit(_ snap: XCUIElementSnapshot, parent: Int, depth: Int) -> Int {
+                    if depth > 80 || rawRecords.count >= 16384 || Date() > deadline { return -1 }
+                    let myIdx = rawRecords.count
+                    rawRecords.append(Data(count: 48))
+
+                    let frame = snap.frame
+                    let x = Int16(clamping: Int(frame.origin.x))
+                    let y = Int16(clamping: Int(frame.origin.y))
+                    let w = Int16(clamping: max(0, Int(frame.size.width)))
+                    let h = Int16(clamping: max(0, Int(frame.size.height)))
+
+                    var flags: UInt32 = 0
+                    if w > 0 && h > 0 { flags |= (1 << 0) }
+                    if snap.isEnabled { flags |= (1 << 1) }
+                    let role = Self.mapElementType(snap.elementType)
+                    if role == 3 || role == 5 || role == 8 || role == 9 { flags |= (1 << 2) }
+                    if snap.hasFocus { flags |= (1 << 4) }
+                    if snap.isSelected { flags |= (1 << 5) }
+
+                    let tid = snap.identifier.isEmpty ? nil : snap.identifier
+                    let lbl = snap.label.isEmpty ? nil : snap.label
+                    let valStr = (snap.value as? String)?.isEmpty == false ? (snap.value as? String) : lbl
+                    let ph = snap.placeholderValue
+                    let cls = "XCUIElementType(\(snap.elementType.rawValue))"
+                    let layer: UInt8 = snap.elementType == .alert ? 2 : (snap.elementType == .keyboard ? 3 : 0)
+
+                    captured.append(CapturedIosNode(
+                        idx: myIdx, parentIdx: parent, flags: flags, role: role, layer: layer,
+                        x: x, y: y, w: w, h: h, testId: tid, label: lbl, text: valStr, placeholder: ph, className: cls
+                    ))
+
+                    if w > 0 && h > 0 {
+                        mix(UInt64(role))
+                        mix(UInt64(flags))
+                        mix(UInt64(bitPattern: Int64(x)))
+                        mix(UInt64(bitPattern: Int64(y)))
+                        mix(UInt64(bitPattern: Int64(w)))
+                        mix(UInt64(bitPattern: Int64(h)))
+                    }
+
+                    var firstChild: UInt32 = Self.noneIdx
+                    var prevChildIdx: Int? = nil
+                    for child in snap.children {
+                        let cIdx = visit(child, parent: myIdx, depth: depth + 1)
+                        if cIdx >= 0 {
+                            if firstChild == Self.noneIdx { firstChild = UInt32(cIdx) }
+                            if let prev = prevChildIdx {
+                                Self.patchU32(&rawRecords[prev], offset: 8, value: UInt32(cIdx))
+                            }
+                            prevChildIdx = cIdx
+                        }
+                    }
+
+                    rawRecords[myIdx] = Self.packFlatNode(
+                        parent: parent < 0 ? Self.noneIdx : UInt32(parent),
+                        firstChild: firstChild,
+                        nextSibling: Self.noneIdx,
+                        flags: flags,
+                        role: role,
+                        layer: layer,
+                        x: x, y: y, w: w, h: h,
+                        testId: intern(tid),
+                        label: intern(lbl),
+                        text: intern(valStr),
+                        placeholder: intern(ph),
+                        className: intern(cls)
+                    )
+                    return myIdx
+                }
+                _ = visit(rootSnap, parent: -1, depth: 0)
+            }
+
+            let wire = Self.packArenaHeaderAndPools(
+                monoMs: monoMs, width: UInt16(max(1, sw)), height: UInt16(max(1, sh)),
+                pkgId: pkgId, records: rawRecords, endOffsets: endOffsets, stringBytes: stringBytes
+            )
+            return LiveIosSnapshot(screenWidth: sw, screenHeight: sh, nodes: captured, wireBytes: wire, structuralHash: hash)
+        }
+        #else
+        let pkgId = intern(targetBundleId ?? "com.example.ios")
+        let wire = Self.packArenaHeaderAndPools(
+            monoMs: monoMs, width: 393, height: 852,
+            pkgId: pkgId, records: rawRecords, endOffsets: endOffsets, stringBytes: stringBytes
+        )
+        return LiveIosSnapshot(screenWidth: 393, screenHeight: 852, nodes: captured, wireBytes: wire, structuralHash: hash)
+        #endif
+    }
+
+    private func capturePngScreenshotOnMainThread() throws -> Data {
+        #if canImport(XCTest) && os(iOS)
+        return DispatchQueue.main.sync {
+            XCUIScreen.main.screenshot().pngRepresentation
+        }
+        #else
+        return Data()
+        #endif
+    }
+
+    private func executeAtomicActionJson(_ payload: Data) throws -> Data {
+        guard let req = try JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let selectorObj = req["selector"] as? [String: Any],
+              let actionObj = req["action"] as? [String: Any],
+              let op = actionObj["op"] as? String else {
+            throw NSError(domain: "OxiumIOSDaemon", code: 400, userInfo: [NSLocalizedDescriptionKey: "Invalid ActionRequest JSON"])
+        }
+
+        let timeoutMs = max(50, (req["timeout_ms"] as? Int) ?? 5000)
+        let requiredStable = max(1, (req["quiescence_frames"] as? Int) ?? 3)
+        let started = ProcessInfo.processInfo.systemUptime
+
+        var stableStreak = 0
+        var prevHash: UInt64? = nil
+        var prevBounds: (Int16, Int16, Int16, Int16)? = nil
+        var swipesPerformed = 0
+        var lastReason: String? = nil
+
+        while true {
+            let snap = try captureArenaOnMainThread()
+            let matches = resolveSelector(snap: snap, sel: selectorObj)
+
+            if op == "scroll_until_visible" && matches.isEmpty {
+                let maxSwipes = (actionObj["max_swipes"] as? Int) ?? 5
+                if swipesPerformed < maxSwipes {
+                    swipesPerformed += 1
+                    let dx = (actionObj["dx"] as? Int) ?? 0
+                    let dy = (actionObj["dy"] as? Int) ?? -320
+                    let dur = (actionObj["duration_ms"] as? Int) ?? 260
+                    performIosSwipe(
+                        x0: Double(snap.screenWidth) / 2.0,
+                        y0: Double(snap.screenHeight) * 0.65,
+                        x1: Double(snap.screenWidth) / 2.0 + Double(dx),
+                        y1: max(40.0, min(Double(snap.screenHeight) - 40.0, Double(snap.screenHeight) * 0.65 + Double(dy))),
+                        durationMs: dur
+                    )
+                    stableStreak = 0
+                    prevHash = nil
+                    prevBounds = nil
+                    Thread.sleep(forTimeInterval: 0.045)
+                    continue
+                }
+            }
+
+            let eval = evaluateCandidate(snap: snap, matches: matches, actionObj: actionObj)
+            if eval.satisfiedNoElement {
+                if prevHash == snap.structuralHash { stableStreak += 1 }
+                else { stableStreak = 1; prevHash = snap.structuralHash }
+                if stableStreak >= requiredStable {
+                    let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+                    return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: nil)
+                }
+            } else if let target = eval.matchedNode {
+                let b = (target.x, target.y, target.w, target.h)
+                if prevHash == snap.structuralHash, let pb = prevBounds, pb == b {
+                    stableStreak += 1
+                } else {
+                    stableStreak = 1
+                    prevHash = snap.structuralHash
+                    prevBounds = b
+                }
+                if stableStreak >= requiredStable {
+                    if op != "assert_visible" && op != "expect" && op != "scroll_until_visible" {
+                        performIosGesture(on: target, actionObj: actionObj)
+                    }
+                    let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+                    return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: target, diagnostic: nil)
+                }
+            } else {
+                stableStreak = 0
+                prevHash = nil
+                prevBounds = nil
+                lastReason = eval.mismatchReason
+            }
+
+            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+            if elapsedMs >= timeoutMs {
+                let ids = snap.nodes.compactMap { $0.testId }.prefix(20)
+                let detail = lastReason ?? "selector matched \(matches.count) nodes"
+                return try encodeActionResponse(
+                    ok: false,
+                    settled: stableStreak,
+                    elapsedMs: elapsedMs,
+                    node: nil,
+                    diagnostic: "\(detail) after \(elapsedMs)ms (visible identifiers: \(Array(ids)))"
+                )
+            }
+            Thread.sleep(forTimeInterval: 0.016)
+        }
+    }
+
+    private func resolveSelector(snap: LiveIosSnapshot, sel: [String: Any]) -> [Int] {
+        guard let kind = sel["kind"] as? String else { return [] }
+        if kind == "within", let val = sel["value"] as? [String: Any],
+           let ancSel = val["ancestor"] as? [String: Any],
+           let tgtSel = val["target"] as? [String: Any] {
+            let ancestors = resolveSelector(snap: snap, sel: ancSel)
+            if ancestors.isEmpty { return [] }
+            return resolveSelector(snap: snap, sel: tgtSel).filter { idx in
+                ancestors.contains { anc in isAncestor(snap: snap, ancestor: anc, nodeIdx: idx) }
+            }
+        }
+        return snap.nodes.filter { $0.isVisible && matchesSingle(snap: snap, node: $0, sel: sel) }.map { $0.idx }
+    }
+
+    private func isAncestor(snap: LiveIosSnapshot, ancestor: Int, nodeIdx: Int) -> Bool {
+        var cur = nodeIdx
+        var hops = 0
+        while hops <= snap.nodes.count {
+            let p = snap.nodes[cur].parentIdx
+            if p < 0 { return false }
+            if p == ancestor { return true }
+            cur = p
+            hops += 1
+        }
+        return false
+    }
+
+    private func matchesSingle(snap: LiveIosSnapshot, node: CapturedIosNode, sel: [String: Any]) -> Bool {
+        guard let kind = sel["kind"] as? String else { return false }
+        switch kind {
+        case "test_id":
+            guard let exp = sel["value"] as? String, let tid = node.testId else { return false }
+            return tid == exp || tid.hasSuffix(":id/\(exp)")
+        case "text":
+            return node.text == (sel["value"] as? String)
+        case "text_contains":
+            guard let sub = sel["value"] as? String, let t = node.text else { return false }
+            return t.contains(sub)
+        case "label":
+            return node.label == (sel["value"] as? String)
+        case "placeholder":
+            return node.placeholder == (sel["value"] as? String)
+        case "role":
+            return Self.roleSnakeName(node.role) == (sel["value"] as? String)
+        case "all":
+            guard let arr = sel["value"] as? [[String: Any]] else { return false }
+            return arr.allSatisfy { matchesSingle(snap: snap, node: node, sel: $0) }
+        default:
+            return false
+        }
+    }
+
+    private func evaluateCandidate(
+        snap: LiveIosSnapshot,
+        matches: [Int],
+        actionObj: [String: Any]
+    ) -> (satisfiedNoElement: Bool, matchedNode: CapturedIosNode?, mismatchReason: String?) {
+        let op = (actionObj["op"] as? String) ?? "tap"
+        if op == "press_back" { return (true, nil, nil) }
+        if op == "assert_not_visible" || (op == "expect" && (actionObj["condition"] as? String) == "not_to_be_visible") {
+            return matches.isEmpty ? (true, nil, nil) : (false, nil, "expected element not to be visible")
+        }
+        if op == "expect", let cond = actionObj["condition"] as? String {
+            if cond == "to_have_count", let expCount = actionObj["count"] as? Int {
+                if matches.count == expCount {
+                    return matches.count == 1 ? (false, snap.nodes[matches[0]], nil) : (true, nil, nil)
+                }
+                return (false, nil, "expected count \(expCount), actual \(matches.count)")
+            }
+            guard matches.count == 1 else {
+                return (false, nil, "expected 1 matching visible element for \(cond), got \(matches.count)")
+            }
+            let n = snap.nodes[matches[0]]
+            let txt = n.text ?? ""
+            switch cond {
+            case "to_be_visible": return (false, n, nil)
+            case "to_be_enabled": return n.isEnabled ? (false, n, nil) : (false, nil, "element is disabled")
+            case "to_be_disabled": return !n.isEnabled ? (false, n, nil) : (false, nil, "element is enabled")
+            case "to_be_checked": return n.isChecked ? (false, n, nil) : (false, nil, "element is unchecked")
+            case "not_to_be_checked": return !n.isChecked ? (false, n, nil) : (false, nil, "element is checked")
+            case "to_be_focused": return n.isFocused ? (false, n, nil) : (false, nil, "element is not focused")
+            case "to_have_text":
+                let exp = (actionObj["expected"] as? String) ?? ""
+                return txt == exp ? (false, n, nil) : (false, nil, "expected '\(exp)', got '\(txt)'")
+            case "to_contain_text":
+                let sub = (actionObj["substring"] as? String) ?? ""
+                return txt.contains(sub) ? (false, n, nil) : (false, nil, "expected substring '\(sub)', got '\(txt)'")
+            case "to_match_text":
+                let pat = (actionObj["pattern"] as? String) ?? ""
+                if txt.range(of: pat, options: .regularExpression) != nil { return (false, n, nil) }
+                return (false, nil, "text '\(txt)' did not match /\(pat)/")
+            default:
+                return (false, nil, "unsupported condition \(cond)")
+            }
+        }
+        return matches.count == 1 ? (false, snap.nodes[matches[0]], nil) : (false, nil, "expected unique element, matched \(matches.count)")
+    }
+
+    private func performIosGesture(on target: CapturedIosNode, actionObj: [String: Any]) {
+        #if canImport(XCTest) && os(iOS)
+        let cx = Double(target.x) + Double(target.w) / 2.0
+        let cy = Double(target.y) + Double(target.h) / 2.0
+        let op = (actionObj["op"] as? String) ?? "tap"
+        DispatchQueue.main.sync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            let pt = origin.withOffset(CGVector(dx: cx, dy: cy))
+            switch op {
+            case "tap":
+                pt.tap()
+            case "double_tap":
+                pt.doubleTap()
+            case "long_press":
+                let dur = Double((actionObj["duration_ms"] as? Int) ?? 600) / 1000.0
+                pt.press(forDuration: max(0.1, dur))
+            case "swipe":
+                let dx = Double((actionObj["dx"] as? Int) ?? 0)
+                let dy = Double((actionObj["dy"] as? Int) ?? -320)
+                let dst = origin.withOffset(CGVector(dx: cx + dx, dy: cy + dy))
+                pt.press(forDuration: 0.02, thenDragTo: dst)
+            case "type_text":
+                let text = (actionObj["text"] as? String) ?? ""
+                pt.tap()
+                app.typeText(text)
+            default:
+                break
+            }
+        }
+        #endif
+    }
+
+    private func performIosSwipe(x0: Double, y0: Double, x1: Double, y1: Double, durationMs: Int) {
+        #if canImport(XCTest) && os(iOS)
+        let _ = durationMs
+        DispatchQueue.main.sync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            let start = origin.withOffset(CGVector(dx: x0, dy: y0))
+            let end = origin.withOffset(CGVector(dx: x1, dy: y1))
+            start.press(forDuration: 0.02, thenDragTo: end)
+        }
+        #endif
+    }
+
+    private func encodeActionResponse(
+        ok: Bool,
+        settled: Int,
+        elapsedMs: Int,
+        node: CapturedIosNode?,
+        diagnostic: String?
+    ) throws -> Data {
+        var dict: [String: Any] = [
+            "ok": ok,
+            "settled_frames": settled,
+            "elapsed_ms": max(0, elapsedMs),
+            "matched_text": node?.text as Any? ?? NSNull(),
+            "diagnostic": diagnostic as Any? ?? NSNull()
+        ]
+        if let n = node {
+            dict["matched_bounds"] = ["x": n.x, "y": n.y, "w": n.w, "h": n.h]
+        } else {
+            dict["matched_bounds"] = NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: dict)
+    }
+
+    private static func roleSnakeName(_ role: UInt16) -> String {
+        switch role {
+        case 1: return "window"
+        case 2: return "view"
+        case 3: return "button"
+        case 4: return "text"
+        case 5: return "text_input"
+        case 6: return "image"
+        case 7: return "scroll_view"
+        case 8: return "switch"
+        case 9: return "checkbox"
+        case 10: return "list"
+        case 11: return "list_item"
+        case 12: return "dialog"
+        case 13: return "alert"
+        case 14: return "keyboard"
+        default: return "unknown"
+        }
+    }
+
+    #if canImport(XCTest) && os(iOS)
+    private static func mapElementType(_ t: XCUIElement.ElementType) -> UInt16 {
+        switch t {
+        case .window: return 1
+        case .button: return 3
+        case .staticText: return 4
+        case .textField, .secureTextField, .textView, .searchField: return 5
+        case .image: return 6
+        case .scrollView, .collectionView: return 7
+        case .switch, .toggle: return 8
+        case .checkBox: return 9
+        case .table: return 10
+        case .cell: return 11
+        case .sheet: return 12
+        case .alert: return 13
+        case .keyboard: return 14
+        default: return 2
+        }
+    }
+    #endif
+
+    private static func patchU32(_ buf: inout Data, offset: Int, value: UInt32) {
+        var le = value.littleEndian
+        withUnsafeBytes(of: &le) { bytes in
+            buf.replaceSubrange(offset..<(offset + 4), with: bytes)
+        }
+    }
+
+    private static func packFlatNode(
+        parent: UInt32, firstChild: UInt32, nextSibling: UInt32, flags: UInt32,
+        role: UInt16, layer: UInt8, x: Int16, y: Int16, w: Int16, h: Int16,
+        testId: UInt32, label: UInt32, text: UInt32, placeholder: UInt32, className: UInt32
+    ) -> Data {
+        var d = Data(capacity: 48)
+        func put32(_ v: UInt32) { var le = v.littleEndian; withUnsafeBytes(of: &le) { d.append(contentsOf: $0) } }
+        func put16(_ v: UInt16) { var le = v.littleEndian; withUnsafeBytes(of: &le) { d.append(contentsOf: $0) } }
+        func putI16(_ v: Int16) { var le = v.littleEndian; withUnsafeBytes(of: &le) { d.append(contentsOf: $0) } }
+
+        put32(parent)
+        put32(firstChild)
+        put32(nextSibling)
+        put32(flags)
+        put16(role)
+        d.append(layer)
+        d.append(255)
+        putI16(x)
+        putI16(y)
+        putI16(w)
+        putI16(h)
+        put32(testId)
+        put32(label)
+        put32(text)
+        put32(placeholder)
+        put32(className)
+        return d
+    }
+
+    private static func packArenaHeaderAndPools(
+        monoMs: UInt64, width: UInt16, height: UInt16, pkgId: UInt32,
+        records: [Data], endOffsets: [UInt32], stringBytes: Data
+    ) -> Data {
+        var out = Data(capacity: 32 + records.count * 48 + endOffsets.count * 4 + stringBytes.count)
+        out.append(contentsOf: "OXUI".utf8)
+        func put64(_ v: UInt64) { var le = v.littleEndian; withUnsafeBytes(of: &le) { out.append(contentsOf: $0) } }
+        func put32(_ v: UInt32) { var le = v.littleEndian; withUnsafeBytes(of: &le) { out.append(contentsOf: $0) } }
+        func put16(_ v: UInt16) { var le = v.littleEndian; withUnsafeBytes(of: &le) { out.append(contentsOf: $0) } }
+
+        put64(monoMs)
+        put16(width)
+        put16(height)
+        put32(pkgId)
+        put32(UInt32(records.count))
+        put32(UInt32(endOffsets.count))
+        put32(UInt32(stringBytes.count))
+        for rec in records { out.append(rec) }
+        for off in endOffsets { put32(off) }
+        out.append(stringBytes)
         return out
     }
 }

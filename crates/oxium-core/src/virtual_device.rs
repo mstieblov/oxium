@@ -34,6 +34,7 @@ enum VirtualScreen {
         user_name: String,
         balance_text: String,
         biometrics_enabled: bool,
+        scroll_page: u8,
         payment_status: Option<String>,
         live_ws_banner: Option<String>,
     },
@@ -58,6 +59,50 @@ impl VirtualDeviceController {
         let mut guard = self.state.lock();
         if let VirtualScreen::Login { anim_offset_y, .. } = &mut *guard {
             *anim_offset_y = 24;
+        }
+    }
+
+    /// Resets the virtual app to a clean cold-launch `Login` screen (`clear_state`).
+    pub fn reset_app_state(&self) {
+        *self.state.lock() = VirtualScreen::Login {
+            email: String::new(),
+            anim_offset_y: 0,
+            error_banner: None,
+        };
+    }
+
+    /// Opens a deep link (`myapp://...`, `com.example.shop://...`, `https://...`, or Expo `exp://.../--/...`).
+    pub fn open_deep_link(&self, url: &str) {
+        let route_part = if let Some((_, expo_subpath)) = url.split_once("/--/") {
+            expo_subpath
+        } else if let Some((_, after_scheme)) = url.split_once("://") {
+            after_scheme
+        } else {
+            url
+        };
+        let (path_part, query_part) = route_part
+            .split_once('?')
+            .unwrap_or((route_part, ""));
+        let user = query_part
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("user="))
+            .unwrap_or("DeepLink User");
+        let balance = query_part
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("balance="))
+            .unwrap_or("$3,750.00");
+
+        if path_part.contains("dashboard") {
+            *self.state.lock() = VirtualScreen::Dashboard {
+                user_name: user.replace("%20", " "),
+                balance_text: balance.to_owned(),
+                biometrics_enabled: false,
+                scroll_page: 0,
+                payment_status: None,
+                live_ws_banner: None,
+            };
+        } else if path_part.contains("login") {
+            self.reset_app_state();
         }
     }
 }
@@ -209,10 +254,35 @@ async fn execute_atomic_on_device(
     let mut prev_hash: Option<u64> = None;
     let mut prev_bounds: Option<RectI16> = None;
     let mut last_failure_reason: Option<String>;
+    let mut swipes_performed: u8 = 0;
 
     loop {
         let arena = build_arena(&mut state.lock(), epoch);
         let matches = req.selector.resolve(&arena);
+
+        if let AtomicAction::ScrollUntilVisible {
+            max_swipes, dy, ..
+        } = req.action
+            && matches.is_empty()
+            && swipes_performed < max_swipes
+        {
+            swipes_performed += 1;
+            {
+                let mut guard = state.lock();
+                if let VirtualScreen::Dashboard { scroll_page, .. } = &mut *guard {
+                    if dy < 0 {
+                        *scroll_page = scroll_page.saturating_add(1).min(4);
+                    } else if dy > 0 {
+                        *scroll_page = scroll_page.saturating_sub(1);
+                    }
+                }
+            }
+            stable_streak = 0;
+            prev_hash = None;
+            prev_bounds = None;
+            tokio::time::sleep(Duration::from_millis(8)).await;
+            continue;
+        }
 
         let eval = evaluate_action_candidate(&arena, &matches, &req.action);
         match eval {
@@ -225,6 +295,16 @@ async fn execute_atomic_on_device(
                     prev_hash = Some(tree_hash);
                 }
                 if stable_streak >= required_stable {
+                    if matches!(req.action, AtomicAction::PressBack) {
+                        let mut guard = state.lock();
+                        if matches!(*guard, VirtualScreen::Dashboard { .. }) {
+                            *guard = VirtualScreen::Login {
+                                email: String::new(),
+                                anim_offset_y: 0,
+                                error_banner: None,
+                            };
+                        }
+                    }
                     return ActionResponse {
                         ok: true,
                         settled_frames: stable_streak,
@@ -252,7 +332,9 @@ async fn execute_atomic_on_device(
                     let matched_text = arena.node_text(idx).map(str::to_owned);
                     if !matches!(
                         req.action,
-                        AtomicAction::AssertVisible | AtomicAction::Expect { .. }
+                        AtomicAction::AssertVisible
+                            | AtomicAction::Expect { .. }
+                            | AtomicAction::ScrollUntilVisible { .. }
                     ) {
                         apply_interaction(state, idx, &arena, &req.action, proxy_addr).await;
                     }
@@ -316,6 +398,7 @@ fn evaluate_action_candidate(
     action: &AtomicAction,
 ) -> CandidateEval {
     match action {
+        AtomicAction::PressBack => CandidateEval::SatisfiedNoElement,
         AtomicAction::AssertNotVisible
         | AtomicAction::Expect {
             condition: ExpectCondition::NotToBeVisible,
@@ -464,7 +547,7 @@ async fn apply_interaction(
                 email.clear();
             }
         }
-        AtomicAction::Tap => {
+        AtomicAction::Tap | AtomicAction::DoubleTap => {
             if tid == "login_submit_btn" {
                 let email_val = {
                     let guard = state.lock();
@@ -490,6 +573,7 @@ async fn apply_interaction(
                             user_name,
                             balance_text: balance,
                             biometrics_enabled: false,
+                            scroll_page: 0,
                             payment_status: None,
                             live_ws_banner: None,
                         };
@@ -558,6 +642,16 @@ async fn apply_interaction(
                 });
                 // Yield briefly so handshake completes cleanly
                 tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        AtomicAction::Swipe { dy, .. } => {
+            let mut guard = state.lock();
+            if let VirtualScreen::Dashboard { scroll_page, .. } = &mut *guard {
+                if *dy < 0 {
+                    *scroll_page = scroll_page.saturating_add(1).min(4);
+                } else if *dy > 0 {
+                    *scroll_page = scroll_page.saturating_sub(1);
+                }
             }
         }
         _ => {}
@@ -672,6 +766,7 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
             user_name,
             balance_text,
             biometrics_enabled,
+            scroll_page,
             payment_status,
             live_ws_banner,
         } => {
@@ -734,11 +829,13 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
                     ..Default::default()
                 });
             }
-            for idx in 1..=3 {
+            let base_item = usize::from(*scroll_page) * 3;
+            for offset in 1..=3 {
+                let idx = base_item + offset;
                 arena.push_node(NodeBuilder {
                     parent_idx: Some(root),
                     role: UiRole::ListItem,
-                    bounds: RectI16::new(80, 1120 + (idx * 90), 920, 80),
+                    bounds: RectI16::new(80, 1120 + ((offset as i16) * 90), 920, 80),
                     test_id: Some(&format!("recent_tx_{idx}")),
                     text: Some(&format!("Invoice #{idx}04")),
                     ..Default::default()

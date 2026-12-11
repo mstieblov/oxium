@@ -31,6 +31,12 @@ export interface NativeNodeSessionBinding {
   capturedWsFramesJson(): string;
   setNetworkMode(mode: NetworkMode): void;
   resetTestScope(): void;
+  addPassthroughHost(hostPattern: string): void;
+  installApp(appPath: string): Promise<void>;
+  launchApp(appId?: string): Promise<void>;
+  terminateApp(appId?: string): Promise<void>;
+  clearAppState(appId?: string): Promise<void>;
+  openDeepLink(url: string): Promise<void>;
   beginTest(testName: string): void;
   finishTest(passed: boolean, failureMessage?: string): Promise<string | null>;
   flushSuiteReports(): string[];
@@ -93,6 +99,13 @@ export interface TypeTextOptions extends ActionOptions {
   clearFirst?: boolean;
 }
 
+export interface ScrollUntilVisibleOptions extends ActionOptions {
+  maxSwipes?: number;
+  dx?: number;
+  dy?: number;
+  durationMs?: number;
+}
+
 export class ElementLocator {
   /** @internal */
   public readonly _session: NativeNodeSessionBinding;
@@ -109,6 +122,25 @@ export class ElementLocator {
 
   async tap(opts?: ActionOptions): Promise<ActionResponse> {
     return this._act({ op: "tap" }, opts?.timeoutMs);
+  }
+
+  async doubleTap(opts?: ActionOptions): Promise<ActionResponse> {
+    return this._act({ op: "double_tap" }, opts?.timeoutMs);
+  }
+
+  async scrollUntilVisible(
+    opts?: ScrollUntilVisibleOptions,
+  ): Promise<ActionResponse> {
+    return this._act(
+      {
+        op: "scroll_until_visible",
+        max_swipes: opts?.maxSwipes ?? 5,
+        dx: opts?.dx ?? 0,
+        dy: opts?.dy ?? -500,
+        duration_ms: opts?.durationMs ?? 250,
+      },
+      opts?.timeoutMs,
+    );
   }
 
   async longPress(
@@ -176,6 +208,35 @@ export class AppDriver {
 
   async screenshot(savePath?: string): Promise<Buffer> {
     return this._session.screenshot(savePath);
+  }
+
+  async install(appPath: string): Promise<void> {
+    await this._session.installApp(appPath);
+  }
+
+  async launch(appId?: string): Promise<void> {
+    await this._session.launchApp(appId);
+  }
+
+  async terminate(appId?: string): Promise<void> {
+    await this._session.terminateApp(appId);
+  }
+
+  async clearState(appId?: string): Promise<void> {
+    await this._session.clearAppState(appId);
+  }
+
+  async openDeepLink(url: string): Promise<void> {
+    await this._session.openDeepLink(url);
+  }
+
+  async pressBack(opts?: ActionOptions): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__system_back__" }),
+      JSON.stringify({ op: "press_back" }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
   }
 
   id(testId: string): ElementLocator {
@@ -387,6 +448,10 @@ export class NetworkController {
 
   setMode(mode: NetworkMode): void {
     this._session.setNetworkMode(mode);
+  }
+
+  addPassthroughHost(hostPattern: string): void {
+    this._session.addPassthroughHost(hostPattern);
   }
 
   loadWiremockDir(dirPath: string): number {

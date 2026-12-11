@@ -3,6 +3,10 @@ name = "oxium-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Model Context Protocol (MCP) server enabling AI agents to inspect mobile UI arenas, intercept/stub MITM APIs, and author verified Oxium specs"
 
 [dependencies]

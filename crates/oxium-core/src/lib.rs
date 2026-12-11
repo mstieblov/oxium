@@ -1,10 +1,12 @@
 pub mod config;
 pub mod connection;
+pub mod pool;
 pub mod session;
 pub mod virtual_device;
 
 pub use config::{ConfigError, OxiumConfig};
 pub use connection::{AgentConnection, TransportError};
+pub use pool::{DeviceLease, DevicePool, PoolError};
 pub use session::{OxiumError, OxiumSession, TargetDevice};
 pub use virtual_device::VirtualDeviceController;
 
@@ -190,5 +192,98 @@ mod tests {
             }
             other => panic!("expected ActionFailed, got {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn device_pool_parallel_leasing_lazy_scroll_deep_links_and_back_nav_work() {
+        use oxium_protocol::{ExpectCondition, PlatformKind};
+
+        // 1. Verify DevicePool leases distinct emulators without collision and reclaims on drop
+        let tmp_lease_dir =
+            std::env::temp_dir().join(format!("oxium-leases-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_lease_dir);
+        let pool = DevicePool::new(&tmp_lease_dir);
+        let candidates = vec!["emulator-5554".to_owned(), "emulator-5556".to_owned()];
+
+        let l1 = pool
+            .acquire_any(PlatformKind::Android, &candidates, Some("gw0"), 200)
+            .await
+            .unwrap();
+        let l2 = pool
+            .acquire_any(PlatformKind::Android, &candidates, Some("gw1"), 200)
+            .await
+            .unwrap();
+        assert_ne!(l1.device_id(), l2.device_id());
+        assert_ne!(l1.android_abstract_socket(), l2.android_abstract_socket());
+
+        // 3rd worker times out cleanly while both devices are leased
+        let exhausted = pool
+            .acquire_any(PlatformKind::Android, &candidates, Some("gw2"), 60)
+            .await;
+        assert!(matches!(exhausted, Err(PoolError::Exhausted { .. })));
+
+        // Dropping `l1` immediately frees its slot for `gw2`!
+        let freed_id = l1.device_id().to_owned();
+        drop(l1);
+        let l3 = pool
+            .acquire_any(PlatformKind::Android, &candidates, Some("gw2"), 200)
+            .await
+            .unwrap();
+        assert_eq!(l3.device_id(), freed_id);
+        drop(l2);
+        drop(l3);
+        let _ = std::fs::remove_dir_all(&tmp_lease_dir);
+
+        // 2. Verify Expo / custom deep link (`exp://.../--/dashboard`), lazy `ScrollUntilVisible`, and `press_back`
+        let session = OxiumSession::connect(OxiumConfig::default(), TargetDevice::VirtualLoopback)
+            .await
+            .unwrap();
+        session
+            .open_deep_link("exp://127.0.0.1:8081/--/dashboard?user=ExpoQA")
+            .await
+            .unwrap();
+
+        let greeting = session
+            .act(
+                Selector::test_id("dashboard_greeting"),
+                AtomicAction::Expect {
+                    condition: ExpectCondition::ToHaveText {
+                        expected: "Hello, ExpoQA".into(),
+                    },
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(greeting.ok);
+
+        // Item `recent_tx_9` is off-screen on page 0 -> `ScrollUntilVisible` scrolls until materialized!
+        let scrolled = session
+            .act(
+                Selector::test_id("recent_tx_9"),
+                AtomicAction::ScrollUntilVisible {
+                    max_swipes: 5,
+                    dx: 0,
+                    dy: -500,
+                    duration_ms: 200,
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(scrolled.ok);
+        assert_eq!(scrolled.matched_text.as_deref(), Some("Invoice #904"));
+
+        // `press_back` navigates back to Login screen
+        session.press_back(None).await.unwrap();
+        let back_on_login = session
+            .act(
+                Selector::test_id("login_submit_btn"),
+                AtomicAction::AssertVisible,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(back_on_login.ok);
     }
 }

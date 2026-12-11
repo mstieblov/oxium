@@ -998,6 +998,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxium-sdk"
+version = "0.1.0"
+dependencies = [
+ "oxium-adb",
+ "oxium-core",
+ "oxium-ios",
+ "oxium-mcp",
+ "oxium-netmock",
+ "oxium-protocol",
+ "oxium-recorder",
+ "oxium-reporter",
+]
+
+[[package]]
 name = "parking_lot"
 version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

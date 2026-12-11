@@ -1,24 +1,35 @@
 package dev.oxium.agent
 
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Bitmap
+import android.graphics.Point
 import android.graphics.Rect
 import android.net.LocalServerSocket
 import android.net.LocalSocket
+import android.os.Build
+import android.os.Bundle
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.regex.Pattern
 
 /**
  * Oxium Android Shell-Privilege Micro-Daemon (`UID 2000` via `app_process`).
@@ -26,14 +37,18 @@ import java.nio.charset.StandardCharsets
  * Launched directly over ADB without installing or resigning any APK:
  *   `CLASSPATH=/data/local/tmp/oxium-agent-<sha256>.dex app_process / dev.oxium.agent.Main --socket oxium_agent`
  *
- * Speaks Oxium's 16-byte Little-Endian `FrameHeader` (0x4F58 "OX") and 48-byte `FlatUiNode` ("OXUI")
- * binary wire protocol directly over a persistent Unix abstract socket.
+ * Speaks Oxium's 16-byte Little-Endian `FrameHeader` (0x4F58 "OX"), LZ4 size-prepended framing,
+ * and 48-byte `FlatUiNode` ("OXUI") binary wire protocol directly over a persistent Unix abstract socket.
  */
 object Main {
     private const val OXIUM_MAGIC: Short = 0x4F58
     private const val PROTOCOL_VERSION: Byte = 1
+    private const val MAX_FRAME_PAYLOAD_BYTES: Int = 16 * 1024 * 1024
+
     private const val FLAG_RESPONSE: Int = 1 shl 0
     private const val FLAG_ERROR: Int = 1 shl 1
+    private const val FLAG_STREAM_EVENT: Int = 1 shl 2
+    private const val FLAG_LZ4_COMPRESSED: Int = 1 shl 3
 
     private const val OP_PING: Short = 0x0001
     private const val OP_DEVICE_INFO: Short = 0x0002
@@ -41,19 +56,62 @@ object Main {
     private const val OP_CAPTURE_SCREENSHOT: Short = 0x0011
     private const val OP_EXECUTE_ACTION: Short = 0x0020
     private const val OP_SET_RECORD_MODE: Short = 0x0030
+    private const val OP_EVENT_TOUCH_CAPTURED: Short = 0x0100
 
     private const val NONE_IDX: Int = -1 // 0xFFFF_FFFF unsigned u32
+
+    private val recordMode = AtomicBoolean(false)
+    private val activeOutputs = CopyOnWriteArrayList<DataOutputStream>()
+    private val daemonEpochMs: Long = SystemClock.uptimeMillis()
+
+    private data class CapturedNode(
+        val idx: Int,
+        val parentIdx: Int,
+        val flags: Int,
+        val role: Short,
+        val layer: Int,
+        val bounds: Rect,
+        val testId: String?,
+        val label: String?,
+        val text: String?,
+        val placeholder: String?,
+        val className: String?,
+        val liveRef: AccessibilityNodeInfo?
+    ) {
+        val isVisible: Boolean get() = (flags and 1) != 0 && bounds.width() > 0 && bounds.height() > 0
+        val isEnabled: Boolean get() = (flags and 2) != 0
+        val isClickable: Boolean get() = (flags and 4) != 0
+        val isScrollable: Boolean get() = (flags and 8) != 0
+        val isFocused: Boolean get() = (flags and 16) != 0
+        val isChecked: Boolean get() = (flags and 32) != 0
+        val isEditable: Boolean get() = (flags and 64) != 0
+    }
+
+    private data class LiveSnapshot(
+        val screenWidth: Int,
+        val screenHeight: Int,
+        val activePackage: String?,
+        val nodes: List<CapturedNode>,
+        val wireBytes: ByteArray,
+        val structuralHash: Long
+    )
 
     @JvmStatic
     fun main(args: Array<String>) {
         var socketName = "oxium_agent"
+        var coexistingServices = true
         var i = 0
         while (i < args.size) {
-            if (args[i] == "--socket" && i + 1 < args.size) {
-                socketName = args[i + 1]
-                i += 2
-            } else {
-                i++
+            when {
+                args[i] == "--socket" && i + 1 < args.size -> {
+                    socketName = args[i + 1]
+                    i += 2
+                }
+                args[i] == "--exclusive-a11y" -> {
+                    coexistingServices = false
+                    i++
+                }
+                else -> i++
             }
         }
 
@@ -62,7 +120,8 @@ object Main {
         }
 
         val handlerThread = HandlerThread("OxiumUiAutomationThread").apply { start() }
-        val uiAutomation = connectShellUiAutomation(handlerThread.looper)
+        val uiAutomation = connectShellUiAutomation(handlerThread.looper, coexistingServices)
+        installLiveRecorderListener(uiAutomation)
 
         val server = LocalServerSocket(socketName)
         while (true) {
@@ -78,14 +137,15 @@ object Main {
      * Binds hidden Android `UiAutomationConnection` directly under `shell` (`UID 2000`),
      * matching Android's `uiautomator` / `scrcpy` pattern across API 28–36.
      */
-    private fun connectShellUiAutomation(looper: Looper): UiAutomation {
+    private fun connectShellUiAutomation(looper: Looper, coexisting: Boolean): UiAutomation {
         val connClass = Class.forName("android.app.UiAutomationConnection")
         val iConnClass = Class.forName("android.app.IUiAutomationConnection")
         val connInstance = connClass.getDeclaredConstructor().newInstance()
         val ctor = UiAutomation::class.java.getDeclaredConstructor(Looper::class.java, iConnClass)
         val uiAuto = ctor.newInstance(looper, connInstance)
         val connectMethod = UiAutomation::class.java.getDeclaredMethod("connect", Int::class.javaPrimitiveType)
-        connectMethod.invoke(uiAuto, UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        val connectFlags = if (coexisting) UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES else 0
+        connectMethod.invoke(uiAuto, connectFlags)
 
         uiAuto.serviceInfo = uiAuto.serviceInfo?.apply {
             flags = flags or
@@ -96,42 +156,117 @@ object Main {
         return uiAuto
     }
 
+    /**
+     * Streams live human interactions (`TYPE_VIEW_CLICKED`, `TYPE_VIEW_LONG_CLICKED`, `TYPE_VIEW_TEXT_CHANGED`)
+     * as `OP_EVENT_TOUCH_CAPTURED` (`0x0100`) binary stream frames whenever `recordMode` is active.
+     */
+    private fun installLiveRecorderListener(uiAuto: UiAutomation) {
+        uiAuto.setOnAccessibilityEventListener { event ->
+            if (!recordMode.get() || event == null) return@setOnAccessibilityEventListener
+            val type = event.eventType
+            if (type != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+                type != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED &&
+                type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+            ) {
+                return@setOnAccessibilityEventListener
+            }
+
+            try {
+                val src = event.source ?: return@setOnAccessibilityEventListener
+                val rect = Rect()
+                src.getBoundsInScreen(rect)
+                val cx = rect.centerX()
+                val cy = rect.centerY()
+
+                val testId = extractNodeTestId(src)
+                val label = src.contentDescription?.toString()?.takeIf { it.isNotEmpty() }
+                val text = src.text?.toString()?.takeIf { it.isNotEmpty() }
+                val roleName = roleSnakeName(classifyRole(src.className?.toString()))
+                val selectorJson = synthesizeSelectorJson(testId, label, text, roleName)
+
+                val actionJson = when (type) {
+                    AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ->
+                        JSONObject().put("op", "long_press").put("duration_ms", 600)
+                    AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ->
+                        JSONObject()
+                            .put("op", "type_text")
+                            .put("text", event.text.joinToString("") { it.toString() })
+                            .put("clear_first", true)
+                    else -> JSONObject().put("op", "tap")
+                }
+
+                val evJson = JSONObject()
+                    .put("mono_ms", (SystemClock.uptimeMillis() - daemonEpochMs).coerceAtLeast(0L))
+                    .put("x", cx.coerceIn(-32768, 32767))
+                    .put("y", cy.coerceIn(-32768, 32767))
+                    .put("action", actionJson)
+                    .put("selector", selectorJson)
+                    .put("post_landmark", JSONObject.NULL)
+
+                val payload = evJson.toString().toByteArray(StandardCharsets.UTF_8)
+                for (out in activeOutputs) {
+                    try {
+                        writeFrame(out, OP_EVENT_TOUCH_CAPTURED, 0, FLAG_STREAM_EVENT, payload)
+                    } catch (_: Throwable) {
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun handleClient(socket: LocalSocket, uiAuto: UiAutomation) {
         socket.use { sock ->
             val input = DataInputStream(sock.inputStream)
             val output = DataOutputStream(sock.outputStream)
+            activeOutputs.add(output)
             val hdrBytes = ByteArray(16)
 
-            while (true) {
-                input.readFully(hdrBytes)
-                val hdr = ByteBuffer.wrap(hdrBytes).order(ByteOrder.LITTLE_ENDIAN)
-                val magic = hdr.short
-                if (magic != OXIUM_MAGIC) break
-                val version = hdr.get()
-                if (version != PROTOCOL_VERSION) break
-                val _flags = hdr.get()
-                val reqId = hdr.int
-                val opcode = hdr.short
-                val _reserved = hdr.short
-                val payloadLen = hdr.int
+            try {
+                while (true) {
+                    input.readFully(hdrBytes)
+                    val hdr = ByteBuffer.wrap(hdrBytes).order(ByteOrder.LITTLE_ENDIAN)
+                    val magic = hdr.short
+                    if (magic != OXIUM_MAGIC) break
+                    val version = hdr.get()
+                    if (version != PROTOCOL_VERSION) break
+                    val frameFlags = hdr.get().toInt() and 0xFF
+                    val reqId = hdr.int
+                    val opcode = hdr.short
+                    val _reserved = hdr.short
+                    val payloadLen = hdr.int
+                    if (payloadLen < 0 || payloadLen > MAX_FRAME_PAYLOAD_BYTES) break
 
-                val payload = ByteArray(payloadLen)
-                if (payloadLen > 0) input.readFully(payload)
-
-                try {
-                    val replyPayload: ByteArray = when (opcode) {
-                        OP_PING -> "PONG".toByteArray(StandardCharsets.UTF_8)
-                        OP_DEVICE_INFO -> buildDeviceInfoJson()
-                        OP_CAPTURE_ARENA -> serializeLiveArena(uiAuto)
-                        OP_CAPTURE_SCREENSHOT -> capturePngScreenshot(uiAuto)
-                        OP_SET_RECORD_MODE -> byteArrayOf(1)
-                        else -> ByteArray(0)
+                    val wirePayload = ByteArray(payloadLen)
+                    if (payloadLen > 0) input.readFully(wirePayload)
+                    val payload = if ((frameFlags and FLAG_LZ4_COMPRESSED) != 0) {
+                        decompressLz4SizePrepended(wirePayload)
+                    } else {
+                        wirePayload
                     }
-                    writeFrame(output, opcode, reqId, FLAG_RESPONSE, replyPayload)
-                } catch (t: Throwable) {
-                    val err = (t.message ?: "daemon exception").toByteArray(StandardCharsets.UTF_8)
-                    writeFrame(output, opcode, reqId, FLAG_RESPONSE or FLAG_ERROR, err)
+
+                    try {
+                        val replyPayload: ByteArray = when (opcode) {
+                            OP_PING -> "PONG".toByteArray(StandardCharsets.UTF_8)
+                            OP_DEVICE_INFO -> buildDeviceInfoJson(uiAuto)
+                            OP_CAPTURE_ARENA -> captureLiveSnapshot(uiAuto, retainRefs = false).wireBytes
+                            OP_CAPTURE_SCREENSHOT -> capturePngScreenshot(uiAuto)
+                            OP_EXECUTE_ACTION -> executeAtomicActionJson(uiAuto, payload)
+                            OP_SET_RECORD_MODE -> {
+                                val enabled = payload.isNotEmpty() && payload[0].toInt() != 0
+                                recordMode.set(enabled)
+                                byteArrayOf(if (enabled) 1 else 0)
+                            }
+                            else -> throw IllegalArgumentException("Unsupported opcode: $opcode")
+                        }
+                        writeFrame(output, opcode, reqId, FLAG_RESPONSE, replyPayload)
+                    } catch (t: Throwable) {
+                        val err = (t.message ?: "daemon exception").toByteArray(StandardCharsets.UTF_8)
+                        writeFrame(output, opcode, reqId, FLAG_RESPONSE or FLAG_ERROR, err)
+                    }
                 }
+            } finally {
+                activeOutputs.remove(output)
             }
         }
     }
@@ -158,18 +293,144 @@ object Main {
         }
     }
 
-    private fun buildDeviceInfoJson(): ByteArray {
-        val sdk = android.os.Build.VERSION.SDK_INT
-        val model = android.os.Build.MODEL.replace("\"", "")
-        val json = """{"platform":"android","device_id":"$model","os_version":"API $sdk","screen_width":1080,"screen_height":2400,"agent_version":"0.1.0"}"""
+    /**
+     * Decodes `lz4_flex::compress_prepend_size` frames (4-byte LE uncompressed length + raw LZ4 tokens).
+     */
+    private fun decompressLz4SizePrepended(src: ByteArray): ByteArray {
+        require(src.size >= 4) { "truncated LZ4 size header" }
+        val uncompressedLen = ByteBuffer.wrap(src, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+        require(uncompressedLen in 0..MAX_FRAME_PAYLOAD_BYTES) {
+            "LZ4 uncompressed size $uncompressedLen exceeds safety limit"
+        }
+        val dst = ByteArray(uncompressedLen)
+        var s = 4
+        var d = 0
+        while (s < src.size && d < uncompressedLen) {
+            val token = src[s++].toInt() and 0xFF
+            var literalLen = token ushr 4
+            if (literalLen == 15) {
+                while (s < src.size) {
+                    val extra = src[s++].toInt() and 0xFF
+                    literalLen += extra
+                    if (extra != 255) break
+                }
+            }
+            System.arraycopy(src, s, dst, d, literalLen)
+            s += literalLen
+            d += literalLen
+            if (s >= src.size || d >= uncompressedLen) break
+
+            val offset = (src[s].toInt() and 0xFF) or ((src[s + 1].toInt() and 0xFF) shl 8)
+            s += 2
+            require(offset > 0 && offset <= d) { "corrupt LZ4 match offset $offset" }
+
+            var matchLen = (token and 0x0F) + 4
+            if (matchLen == 19) {
+                while (s < src.size) {
+                    val extra = src[s++].toInt() and 0xFF
+                    matchLen += extra
+                    if (extra != 255) break
+                }
+            }
+            var matchPos = d - offset
+            repeat(matchLen) {
+                dst[d++] = dst[matchPos++]
+            }
+        }
+        return dst
+    }
+
+    private fun resolveDisplaySize(uiAuto: UiAutomation): Point {
+        try {
+            val dmGlobalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
+            val instance = dmGlobalClass.getDeclaredMethod("getInstance").invoke(null)
+            val realDisplay = dmGlobalClass
+                .getDeclaredMethod("getRealDisplay", Int::class.javaPrimitiveType)
+                .invoke(instance, Display.DEFAULT_DISPLAY) as? Display
+            if (realDisplay != null) {
+                val pt = Point()
+                @Suppress("DEPRECATION")
+                realDisplay.getRealSize(pt)
+                if (pt.x > 0 && pt.y > 0) return pt
+            }
+        } catch (_: Throwable) {
+        }
+
+        var maxW = 0
+        var maxH = 0
+        for (win in uiAuto.windows) {
+            val b = Rect()
+            win.getBoundsInScreen(b)
+            if (b.right > maxW) maxW = b.right
+            if (b.bottom > maxH) maxH = b.bottom
+        }
+        return if (maxW > 0 && maxH > 0) Point(maxW, maxH) else Point(1080, 2400)
+    }
+
+    private fun buildDeviceInfoJson(uiAuto: UiAutomation): ByteArray {
+        val sdk = Build.VERSION.SDK_INT
+        val model = Build.MODEL.replace("\"", "")
+        val size = resolveDisplaySize(uiAuto)
+        val json = JSONObject()
+            .put("platform", "android")
+            .put("device_id", model)
+            .put("os_version", "API $sdk")
+            .put("screen_width", size.x)
+            .put("screen_height", size.y)
+            .put("agent_version", "0.1.0")
+            .toString()
         return json.toByteArray(StandardCharsets.UTF_8)
     }
 
+    private fun extractNodeTestId(node: AccessibilityNodeInfo): String? {
+        node.viewIdResourceName?.takeIf { it.isNotEmpty() }?.let { return it }
+        // Jetpack Compose semantics `Modifier.testTag(...)` fallback when `testTagsAsResourceId` is not set
+        val extras = node.extras
+        for (key in arrayOf("androidx.compose.ui.semantics.testTag", "testTag", "testID")) {
+            val v = extras?.getCharSequence(key)?.toString() ?: extras?.getString(key)
+            if (!v.isNullOrEmpty()) return v
+        }
+        return null
+    }
+
+    private fun classifyRole(clsName: String?): Short = when {
+        clsName == null -> 0
+        clsName.contains("EditText") -> 5
+        clsName.contains("Button") -> 3
+        clsName.contains("Switch") || clsName.contains("ToggleButton") -> 8
+        clsName.contains("CheckBox") || clsName.contains("RadioButton") -> 9
+        clsName.contains("ScrollView") || clsName.contains("RecyclerView") || clsName.contains("ViewPager") -> 7
+        clsName.contains("ListView") -> 10
+        clsName.contains("ImageView") -> 6
+        clsName.contains("Dialog") -> 12
+        clsName.contains("TextView") -> 4
+        else -> 2
+    }
+
+    private fun roleSnakeName(role: Short): String = when (role.toInt()) {
+        1 -> "window"
+        2 -> "view"
+        3 -> "button"
+        4 -> "text"
+        5 -> "text_input"
+        6 -> "image"
+        7 -> "scroll_view"
+        8 -> "switch"
+        9 -> "checkbox"
+        10 -> "list"
+        11 -> "list_item"
+        12 -> "dialog"
+        13 -> "alert"
+        14 -> "keyboard"
+        else -> "unknown"
+    }
+
     /**
-     * Serializes all interactive windows (`AccessibilityWindowInfo` + `AccessibilityNodeInfo`)
-     * directly into Oxium's contiguous 48-byte `FlatUiNode` ("OXUI") binary arena.
+     * Captures all interactive windows (`AccessibilityWindowInfo` + `AccessibilityNodeInfo`)
+     * into both an in-memory `CapturedNode` list (for `OP_EXECUTE_ACTION`) and Oxium's 48-byte `OXUI` wire arena.
      */
-    private fun serializeLiveArena(uiAuto: UiAutomation): ByteArray {
+    private fun captureLiveSnapshot(uiAuto: UiAutomation, retainRefs: Boolean): LiveSnapshot {
+        val displaySize = resolveDisplaySize(uiAuto)
         val stringMap = HashMap<String, Int>()
         val endOffsets = ArrayList<Int>()
         val strBytes = ByteArrayOutputStream(8192)
@@ -186,14 +447,22 @@ object Main {
             return id
         }
 
-        val nodes = ArrayList<ByteBuffer>(256)
+        val nodeBuffers = ArrayList<ByteBuffer>(256)
+        val capturedNodes = ArrayList<CapturedNode>(256)
         val windows = uiAuto.windows
+        var activePkgName: String? = null
         var activePkgId = NONE_IDX
+        var hash = -3750763034362895579L // 64-bit FNV-1a offset basis
 
-        fun traverse(node: AccessibilityNodeInfo, parentIdx: Int, layer: Int): Int {
-            val myIdx = nodes.size
+        fun mixHash(v: Long) {
+            hash = (hash xor v) * 1099511628211L
+        }
+
+        fun traverse(node: AccessibilityNodeInfo, parentIdx: Int, layer: Int, depth: Int): Int {
+            if (depth > 96 || nodeBuffers.size >= 16384) return NONE_IDX
+            val myIdx = nodeBuffers.size
             val nodeBuf = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
-            nodes.add(nodeBuf)
+            nodeBuffers.add(nodeBuf)
 
             val rect = Rect()
             node.getBoundsInScreen(rect)
@@ -208,34 +477,50 @@ object Main {
             if (node.isEditable) bitFlags = bitFlags or (1 shl 6)
 
             val clsName = node.className?.toString()
-            val role: Short = when {
-                clsName == null -> 0
-                clsName.contains("EditText") -> 5
-                clsName.contains("Button") -> 3
-                clsName.contains("Switch") -> 8
-                clsName.contains("CheckBox") -> 9
-                clsName.contains("ScrollView") || clsName.contains("RecyclerView") -> 7
-                clsName.contains("ImageView") -> 6
-                clsName.contains("TextView") -> 4
-                else -> 2
-            }
+            val role = classifyRole(clsName)
+            val testId = extractNodeTestId(node)
+            val label = node.contentDescription?.toString()
+            val text = node.text?.toString()
+            val hint = if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString() else null
 
-            // Captures Android resource-id, React Native testID, and Jetpack Compose testTag
-            val testId = node.viewIdResourceName
-            val label = node.contentDescription
-            val text = node.text
-            val hint = if (android.os.Build.VERSION.SDK_INT >= 26) node.hintText else null
+            capturedNodes.add(
+                CapturedNode(
+                    idx = myIdx,
+                    parentIdx = parentIdx,
+                    flags = bitFlags,
+                    role = role,
+                    layer = layer,
+                    bounds = rect,
+                    testId = testId,
+                    label = label,
+                    text = text,
+                    placeholder = hint,
+                    className = clsName,
+                    liveRef = if (retainRefs) node else null
+                )
+            )
+
+            if ((bitFlags and 1) != 0 && rect.width() > 0 && rect.height() > 0) {
+                mixHash(role.toLong())
+                mixHash(bitFlags.toLong())
+                mixHash(rect.left.toLong())
+                mixHash(rect.top.toLong())
+                mixHash(rect.width().toLong())
+                mixHash(rect.height().toLong())
+                if (testId != null) mixHash(testId.hashCode().toLong())
+                if (text != null) mixHash(text.hashCode().toLong())
+            }
 
             var firstChild = NONE_IDX
             var prevChildBuf: ByteBuffer? = null
             for (c in 0 until node.childCount) {
                 val child = node.getChild(c) ?: continue
-                val childIdx = traverse(child, myIdx, layer)
-                if (firstChild == NONE_IDX) {
-                    firstChild = childIdx
+                val childIdx = traverse(child, myIdx, layer, depth + 1)
+                if (childIdx != NONE_IDX) {
+                    if (firstChild == NONE_IDX) firstChild = childIdx
+                    prevChildBuf?.putInt(8, childIdx)
+                    prevChildBuf = nodeBuffers[childIdx]
                 }
-                prevChildBuf?.putInt(8, childIdx) // patch next_sibling_idx
-                prevChildBuf = nodes[childIdx]
             }
 
             nodeBuf.putInt(0, parentIdx)
@@ -260,30 +545,393 @@ object Main {
         for (win in windows) {
             val root = win.root ?: continue
             if (activePkgId == NONE_IDX && root.packageName != null) {
-                activePkgId = intern(root.packageName)
+                activePkgName = root.packageName.toString()
+                activePkgId = intern(activePkgName)
             }
             val layer = when (win.type) {
                 AccessibilityWindowInfo.TYPE_INPUT_METHOD -> 3
                 AccessibilityWindowInfo.TYPE_SYSTEM -> 2
                 else -> 0
             }
-            traverse(root, NONE_IDX, layer)
+            traverse(root, NONE_IDX, layer, 0)
         }
 
-        val totalSize = 32 + (nodes.size * 48) + (endOffsets.size * 4) + strBytes.size()
+        val totalSize = 32 + (nodeBuffers.size * 48) + (endOffsets.size * 4) + strBytes.size()
         val out = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN)
         out.put("OXUI".toByteArray(StandardCharsets.US_ASCII))
-        out.putLong(SystemClock.uptimeMillis())
-        out.putShort(1080)
-        out.putShort(2400)
+        out.putLong((SystemClock.uptimeMillis() - daemonEpochMs).coerceAtLeast(0L))
+        out.putShort(displaySize.x.coerceIn(1, 32767).toShort())
+        out.putShort(displaySize.y.coerceIn(1, 32767).toShort())
         out.putInt(activePkgId)
-        out.putInt(nodes.size)
+        out.putInt(nodeBuffers.size)
         out.putInt(endOffsets.size)
         out.putInt(strBytes.size())
-        for (n in nodes) out.put(n.array())
+        for (n in nodeBuffers) out.put(n.array())
         for (off in endOffsets) out.putInt(off)
         out.put(strBytes.toByteArray())
-        return out.array()
+
+        return LiveSnapshot(
+            screenWidth = displaySize.x,
+            screenHeight = displaySize.y,
+            activePackage = activePkgName,
+            nodes = capturedNodes,
+            wireBytes = out.array(),
+            structuralHash = hash
+        )
+    }
+
+    /**
+     * Executes an atomic `ActionRequest` (`OP_EXECUTE_ACTION`) with on-device 3-frame quiescence loop.
+     */
+    private fun executeAtomicActionJson(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val selectorObj = req.getJSONObject("selector")
+        val actionObj = req.getJSONObject("action")
+        val timeoutMs = req.optLong("timeout_ms", 5000L).coerceAtLeast(50L)
+        val requiredStable = req.optInt("quiescence_frames", 3).coerceAtLeast(1)
+
+        val op = actionObj.getString("op")
+        val startedMs = SystemClock.uptimeMillis()
+
+        var stableStreak = 0
+        var prevHash: Long? = null
+        var prevBounds: Rect? = null
+        var lastMismatchReason: String? = null
+        var swipesPerformed = 0
+
+        while (true) {
+            val snap = captureLiveSnapshot(uiAuto, retainRefs = true)
+            val matches = resolveSelector(snap, selectorObj)
+
+            if (op == "scroll_until_visible" && matches.isEmpty()) {
+                val maxSwipes = actionObj.optInt("max_swipes", 5)
+                if (swipesPerformed < maxSwipes) {
+                    swipesPerformed++
+                    val dx = actionObj.optInt("dx", 0).toFloat()
+                    val dy = actionObj.optInt("dy", -600).toFloat()
+                    val duration = actionObj.optLong("duration_ms", 260L)
+                    val cx = (snap.screenWidth / 2).toFloat()
+                    val cy = (snap.screenHeight * 0.65f)
+                    injectSwipe(uiAuto, cx, cy, cx + dx, (cy + dy).coerceIn(40f, snap.screenHeight - 40f), duration)
+                    stableStreak = 0
+                    prevHash = null
+                    prevBounds = null
+                    Thread.sleep(45L)
+                    continue
+                }
+            }
+
+            val eval = evaluateCandidate(snap, matches, actionObj)
+            when {
+                eval.satisfiedNoElement -> {
+                    if (prevHash == snap.structuralHash) {
+                        stableStreak++
+                    } else {
+                        stableStreak = 1
+                        prevHash = snap.structuralHash
+                    }
+                    if (stableStreak >= requiredStable) {
+                        if (op == "press_back") {
+                            uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                        }
+                        return buildActionResponseJson(
+                            ok = true,
+                            settledFrames = stableStreak,
+                            elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                            bounds = null,
+                            matchedText = null,
+                            diagnostic = null
+                        )
+                    }
+                    lastMismatchReason = null
+                }
+                eval.matchedNode != null -> {
+                    val target = eval.matchedNode
+                    if (prevHash == snap.structuralHash && prevBounds == target.bounds) {
+                        stableStreak++
+                    } else {
+                        stableStreak = 1
+                        prevHash = snap.structuralHash
+                        prevBounds = Rect(target.bounds)
+                    }
+
+                    if (stableStreak >= requiredStable) {
+                        if (op != "assert_visible" && op != "expect" && op != "scroll_until_visible") {
+                            performGestureOnTarget(uiAuto, target, actionObj)
+                        }
+                        return buildActionResponseJson(
+                            ok = true,
+                            settledFrames = stableStreak,
+                            elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                            bounds = target.bounds,
+                            matchedText = target.text,
+                            diagnostic = null
+                        )
+                    }
+                    lastMismatchReason = null
+                }
+                else -> {
+                    stableStreak = 0
+                    prevHash = null
+                    prevBounds = null
+                    lastMismatchReason = eval.mismatchReason
+                }
+            }
+
+            val elapsed = SystemClock.uptimeMillis() - startedMs
+            if (elapsed >= timeoutMs) {
+                val visibleIds = snap.nodes.mapNotNull { it.testId }.distinct().take(20)
+                val reason = lastMismatchReason ?: "selector matched ${matches.size} nodes"
+                return buildActionResponseJson(
+                    ok = false,
+                    settledFrames = stableStreak,
+                    elapsedMs = elapsed,
+                    bounds = null,
+                    matchedText = null,
+                    diagnostic = "$reason after ${elapsed}ms (visible test_ids: $visibleIds)"
+                )
+            }
+            Thread.sleep(16L)
+        }
+    }
+
+    private data class EvalOutcome(
+        val satisfiedNoElement: Boolean = false,
+        val matchedNode: CapturedNode? = null,
+        val mismatchReason: String? = null
+    )
+
+    private fun evaluateCandidate(
+        snap: LiveSnapshot,
+        matches: List<Int>,
+        actionObj: JSONObject
+    ): EvalOutcome {
+        val op = actionObj.getString("op")
+        if (op == "press_back") return EvalOutcome(satisfiedNoElement = true)
+
+        if (op == "assert_not_visible" || (op == "expect" && actionObj.optString("condition") == "not_to_be_visible")) {
+            return if (matches.isEmpty()) {
+                EvalOutcome(satisfiedNoElement = true)
+            } else {
+                EvalOutcome(mismatchReason = "expected element not to be visible, matched ${matches.size}")
+            }
+        }
+
+        if (op == "expect") {
+            val cond = actionObj.getString("condition")
+            if (cond == "to_have_count") {
+                val expectedCount = actionObj.getInt("count")
+                return if (matches.size == expectedCount) {
+                    if (matches.size == 1) EvalOutcome(matchedNode = snap.nodes[matches[0]])
+                    else EvalOutcome(satisfiedNoElement = true)
+                } else {
+                    EvalOutcome(mismatchReason = "expected count $expectedCount, actual count ${matches.size}")
+                }
+            }
+
+            if (matches.size != 1) {
+                return EvalOutcome(mismatchReason = "expected 1 matching visible element for $cond, got ${matches.size}")
+            }
+            val node = snap.nodes[matches[0]]
+            val txt = node.text ?: ""
+            return when (cond) {
+                "to_be_visible" -> EvalOutcome(matchedNode = node)
+                "to_be_enabled" -> if (node.isEnabled) EvalOutcome(matchedNode = node)
+                else EvalOutcome(mismatchReason = "expected element to be enabled, but it is disabled")
+                "to_be_disabled" -> if (!node.isEnabled) EvalOutcome(matchedNode = node)
+                else EvalOutcome(mismatchReason = "expected element to be disabled, but it is enabled")
+                "to_be_checked" -> if (node.isChecked) EvalOutcome(matchedNode = node)
+                else EvalOutcome(mismatchReason = "expected element to be checked, but it is unchecked")
+                "not_to_be_checked" -> if (!node.isChecked) EvalOutcome(matchedNode = node)
+                else EvalOutcome(mismatchReason = "expected element not to be checked, but it is checked")
+                "to_be_focused" -> if (node.isFocused) EvalOutcome(matchedNode = node)
+                else EvalOutcome(mismatchReason = "expected element to be focused")
+                "to_have_text" -> {
+                    val exp = actionObj.getString("expected")
+                    if (txt == exp) EvalOutcome(matchedNode = node)
+                    else EvalOutcome(mismatchReason = "expected text '$exp', actual '$txt'")
+                }
+                "to_contain_text" -> {
+                    val sub = actionObj.getString("substring")
+                    if (txt.contains(sub)) EvalOutcome(matchedNode = node)
+                    else EvalOutcome(mismatchReason = "expected text containing '$sub', actual '$txt'")
+                }
+                "to_match_text" -> {
+                    val pat = actionObj.getString("pattern")
+                    if (Pattern.compile(pat).matcher(txt).find()) EvalOutcome(matchedNode = node)
+                    else EvalOutcome(mismatchReason = "expected text matching /$pat/, actual '$txt'")
+                }
+                else -> EvalOutcome(mismatchReason = "unknown expect condition '$cond'")
+            }
+        }
+
+        return if (matches.size == 1) {
+            EvalOutcome(matchedNode = snap.nodes[matches[0]])
+        } else {
+            EvalOutcome(mismatchReason = "expected unique visible element, matched ${matches.size}")
+        }
+    }
+
+    private fun resolveSelector(snap: LiveSnapshot, sel: JSONObject): List<Int> {
+        val kind = sel.getString("kind")
+        if (kind == "within") {
+            val valueObj = sel.getJSONObject("value")
+            val ancestors = resolveSelector(snap, valueObj.getJSONObject("ancestor"))
+            if (ancestors.isEmpty()) return emptyList()
+            val candidates = resolveSelector(snap, valueObj.getJSONObject("target"))
+            return candidates.filter { idx -> ancestors.any { anc -> isAncestor(snap, anc, idx) } }
+        }
+        val out = ArrayList<Int>()
+        for (node in snap.nodes) {
+            if (node.isVisible && matchesSingleNode(snap, node, sel)) {
+                out.add(node.idx)
+            }
+        }
+        return out
+    }
+
+    private fun isAncestor(snap: LiveSnapshot, ancestorIdx: Int, nodeIdx: Int): Boolean {
+        var cur = nodeIdx
+        var hops = 0
+        while (hops <= snap.nodes.size) {
+            val p = snap.nodes[cur].parentIdx
+            if (p == NONE_IDX) return false
+            if (p == ancestorIdx) return true
+            cur = p
+            hops++
+        }
+        return false
+    }
+
+    private fun matchesSingleNode(snap: LiveSnapshot, node: CapturedNode, sel: JSONObject): Boolean {
+        return when (sel.getString("kind")) {
+            "test_id" -> {
+                val exp = sel.getString("value")
+                val tid = node.testId ?: return false
+                tid == exp || tid.endsWith(":id/$exp")
+            }
+            "text" -> node.text == sel.getString("value")
+            "text_contains" -> node.text?.contains(sel.getString("value")) == true
+            "label" -> node.label == sel.getString("value")
+            "placeholder" -> node.placeholder == sel.getString("value")
+            "role" -> roleSnakeName(node.role) == sel.getString("value")
+            "all" -> {
+                val arr: JSONArray = sel.getJSONArray("value")
+                for (i in 0 until arr.length()) {
+                    if (!matchesSingleNode(snap, node, arr.getJSONObject(i))) return false
+                }
+                true
+            }
+            "within" -> {
+                val v = sel.getJSONObject("value")
+                matchesSingleNode(snap, node, v.getJSONObject("target")) &&
+                    resolveSelector(snap, v.getJSONObject("ancestor")).any { anc -> isAncestor(snap, anc, node.idx) }
+            }
+            else -> false
+        }
+    }
+
+    private fun performGestureOnTarget(uiAuto: UiAutomation, target: CapturedNode, actionObj: JSONObject) {
+        val cx = target.bounds.exactCenterX()
+        val cy = target.bounds.exactCenterY()
+        when (actionObj.getString("op")) {
+            "tap" -> injectTap(uiAuto, cx, cy)
+            "double_tap" -> {
+                injectTap(uiAuto, cx, cy)
+                Thread.sleep(55L)
+                injectTap(uiAuto, cx, cy)
+            }
+            "long_press" -> {
+                val duration = actionObj.optLong("duration_ms", 600L)
+                injectHold(uiAuto, cx, cy, duration)
+            }
+            "swipe" -> {
+                val dx = actionObj.optInt("dx", 0).toFloat()
+                val dy = actionObj.optInt("dy", -400).toFloat()
+                val duration = actionObj.optLong("duration_ms", 250L)
+                injectSwipe(uiAuto, cx, cy, cx + dx, cy + dy, duration)
+            }
+            "type_text" -> {
+                val text = actionObj.getString("text")
+                val clearFirst = actionObj.optBoolean("clear_first", true)
+                val live = target.liveRef
+                if (live != null) {
+                    live.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                    val newValue = if (clearFirst || target.text.isNullOrEmpty()) text else (target.text + text)
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newValue)
+                    }
+                    if (!live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                        injectTap(uiAuto, cx, cy)
+                    }
+                } else {
+                    injectTap(uiAuto, cx, cy)
+                }
+            }
+            "clear_text" -> {
+                val live = target.liveRef
+                if (live != null) {
+                    val args = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }
+                    live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                }
+            }
+        }
+    }
+
+    private fun buildActionResponseJson(
+        ok: Boolean,
+        settledFrames: Int,
+        elapsedMs: Long,
+        bounds: Rect?,
+        matchedText: String?,
+        diagnostic: String?
+    ): ByteArray {
+        val obj = JSONObject()
+            .put("ok", ok)
+            .put("settled_frames", settledFrames)
+            .put("elapsed_ms", elapsedMs.coerceAtLeast(0L))
+        if (bounds != null) {
+            obj.put(
+                "matched_bounds",
+                JSONObject()
+                    .put("x", bounds.left.coerceIn(-32768, 32767))
+                    .put("y", bounds.top.coerceIn(-32768, 32767))
+                    .put("w", bounds.width().coerceIn(0, 32767))
+                    .put("h", bounds.height().coerceIn(0, 32767))
+            )
+        } else {
+            obj.put("matched_bounds", JSONObject.NULL)
+        }
+        obj.put("matched_text", matchedText ?: JSONObject.NULL)
+        obj.put("diagnostic", diagnostic ?: JSONObject.NULL)
+        return obj.toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun synthesizeSelectorJson(
+        testId: String?,
+        label: String?,
+        text: String?,
+        roleSnake: String
+    ): JSONObject {
+        if (!testId.isNullOrEmpty()) {
+            val shortId = testId.substringAfter(":id/", testId)
+            return JSONObject().put("kind", "test_id").put("value", shortId)
+        }
+        if (!label.isNullOrEmpty()) {
+            return JSONObject().put("kind", "label").put("value", label)
+        }
+        if (!text.isNullOrEmpty()) {
+            if (roleSnake != "unknown" && roleSnake != "view") {
+                val arr = JSONArray()
+                    .put(JSONObject().put("kind", "role").put("value", roleSnake))
+                    .put(JSONObject().put("kind", "text").put("value", text))
+                return JSONObject().put("kind", "all").put("value", arr)
+            }
+            return JSONObject().put("kind", "text").put("value", text)
+        }
+        return JSONObject().put("kind", "role").put("value", roleSnake)
     }
 
     private fun capturePngScreenshot(uiAuto: UiAutomation): ByteArray {
@@ -294,8 +942,11 @@ object Main {
         return out.toByteArray()
     }
 
-    @Suppress("unused")
     private fun injectTap(uiAuto: UiAutomation, x: Float, y: Float) {
+        injectHold(uiAuto, x, y, 18L)
+    }
+
+    private fun injectHold(uiAuto: UiAutomation, x: Float, y: Float, holdMs: Long) {
         val downTime = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
@@ -303,8 +954,45 @@ object Main {
         uiAuto.injectInputEvent(down, true)
         down.recycle()
 
-        val upTime = SystemClock.uptimeMillis() + 18L
+        Thread.sleep(holdMs.coerceAtLeast(10L))
+        val upTime = SystemClock.uptimeMillis()
         val up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
+        uiAuto.injectInputEvent(up, true)
+        up.recycle()
+    }
+
+    private fun injectSwipe(
+        uiAuto: UiAutomation,
+        x0: Float,
+        y0: Float,
+        x1: Float,
+        y1: Float,
+        durationMs: Long
+    ) {
+        val steps = (durationMs / 16L).toInt().coerceIn(4, 60)
+        val stepSleep = (durationMs / steps).coerceAtLeast(4L)
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x0, y0, 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
+        uiAuto.injectInputEvent(down, true)
+        down.recycle()
+
+        for (s in 1..steps) {
+            Thread.sleep(stepSleep)
+            val t = s.toFloat() / steps.toFloat()
+            val cx = x0 + (x1 - x0) * t
+            val cy = y0 + (y1 - y0) * t
+            val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, cx, cy, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
+            uiAuto.injectInputEvent(move, true)
+            move.recycle()
+        }
+
+        val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x1, y1, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
         uiAuto.injectInputEvent(up, true)

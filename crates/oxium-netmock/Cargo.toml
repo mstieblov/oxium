@@ -3,6 +3,10 @@ name = "oxium-netmock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Embedded Rust MITM HTTP/HTTPS proxy and WireMock-compatible stubbing engine for Oxium"
 
 [dependencies]

@@ -133,4 +133,29 @@ describe("Oxium TypeScript SDK (napi-rs) & Rust expect() Engine", () => {
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("supports Expo & custom deep links, scrollUntilVisible on lazy lists, pressBack, and clearState", async () => {
+    const { app, net } = await connect({
+      target: "virtual",
+      configPath: CONFIG_PATH,
+    });
+    net.addPassthroughHost("*.apple.com");
+
+    await app.openDeepLink("exp://127.0.0.1:8081/--/dashboard?user=ReactNativeCI");
+    await expect(app.id("dashboard_greeting")).toHaveText("Hello, ReactNativeCI");
+
+    const scrolled = await app
+      .id("recent_tx_8")
+      .scrollUntilVisible({ maxSwipes: 5, dy: -500 });
+    vitestExpect(scrolled.ok).toBe(true);
+    await expect(app.id("recent_tx_8")).toHaveText("Invoice #804");
+
+    await app.pressBack();
+    await expect(app.id("login_submit_btn")).toBeVisible();
+
+    await app.openDeepLink("myapp://dashboard?user=CustomScheme");
+    await expect(app.id("dashboard_greeting")).toHaveText("Hello, CustomScheme");
+    await app.clearState();
+    await expect(app.id("login_submit_btn")).toBeVisible();
+  });
 });

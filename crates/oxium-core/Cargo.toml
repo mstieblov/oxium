@@ -3,6 +3,10 @@ name = "oxium-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Oxium deterministic mobile session supervisor, action coordinator, config loader, and virtual loopback device"
 
 [dependencies]

@@ -51,6 +51,29 @@ class ElementLocator:
     def tap(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
         return self._act({"op": "tap"}, timeout_ms=timeout_ms)
 
+    def double_tap(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act({"op": "double_tap"}, timeout_ms=timeout_ms)
+
+    def scroll_until_visible(
+        self,
+        *,
+        max_swipes: int = 5,
+        dx: int = 0,
+        dy: int = -500,
+        duration_ms: int = 250,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._act(
+            {
+                "op": "scroll_until_visible",
+                "max_swipes": max_swipes,
+                "dx": dx,
+                "dy": dy,
+                "duration_ms": duration_ms,
+            },
+            timeout_ms=timeout_ms,
+        )
+
     def long_press(
         self, duration_ms: int = 600, *, timeout_ms: int | None = None
     ) -> dict[str, Any]:
@@ -120,6 +143,35 @@ class AppDriver:
     def screenshot(self, save_path: str | None = None) -> bytes:
         """Captures a live PNG screenshot from the device (optionally saving to `save_path`)."""
         return self._session.screenshot(save_path)
+
+    def install(self, app_path: str) -> None:
+        """Installs an `.apk` (Android) or `.app` bundle (iOS Simulator) onto the active device."""
+        self._session.install_app(app_path)
+
+    def launch(self, app_id: str | None = None) -> None:
+        """Cold-launches or foregrounds the target app (`package` or `bundle_id`)."""
+        self._session.launch_app(app_id)
+
+    def terminate(self, app_id: str | None = None) -> None:
+        """Force-stops / terminates the target app."""
+        self._session.terminate_app(app_id)
+
+    def clear_state(self, app_id: str | None = None) -> None:
+        """Clears app data/permissions and resets to a clean cold-launch state."""
+        self._session.clear_app_state(app_id)
+
+    def open_deep_link(self, url: str) -> None:
+        """Opens a custom URI scheme (`myapp://...`), Universal/App Link, or Expo route (`exp://.../--/...`)."""
+        self._session.open_deep_link(url)
+
+    def press_back(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        """Executes an atomic quiescence-gated system Back navigation."""
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__system_back__"}),
+            json.dumps({"op": "press_back"}),
+            timeout_ms,
+        )
+        return json.loads(raw)
 
     def id(self, test_id: str) -> ElementLocator:
         """Matches React Native `testID`, Android `resource-id` / Compose `testTag`, or iOS `accessibilityIdentifier`."""
@@ -261,6 +313,10 @@ class NetworkController:
     def set_mode(self, mode: str) -> None:
         """Sets proxy mode: `'passthrough'`, `'hybrid'`, or `'hermetic'`."""
         self._session.set_network_mode(mode)
+
+    def add_passthrough_host(self, host_pattern: str) -> None:
+        """Bypasses TLS MITM termination for cert-pinned domains (exact host or `*.domain.tld`)."""
+        self._session.add_passthrough_host(host_pattern)
 
     def load_wiremock_dir(self, path: str) -> int:
         return self._session.load_wiremock_dir(path)

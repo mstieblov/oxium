@@ -53,13 +53,21 @@ def test_navigation(app):
 ```
 
 ### Supported Atomic Actions on `ElementLocator`
-- `.tap(timeout_ms=None)`
-- `.long_press(duration_ms=600, timeout_ms=None)`
-- `.type_text(text, clear_first=True, timeout_ms=None)`
-- `.clear_text(timeout_ms=None)`
-- `.swipe(dx, dy, duration_ms=250, timeout_ms=None)`
-- `.assert_visible(timeout_ms=None)`
-- `.assert_not_visible(timeout_ms=None)`
+- `.tap(timeout_ms=None)` / `.tap({ timeoutMs })`
+- `.double_tap(timeout_ms=None)` / `.doubleTap({ timeoutMs })`
+- `.long_press(duration_ms=600)` / `.longPress(600)`
+- `.type_text(text, clear_first=True)` / `.typeText(text, { clearFirst: true })`
+- `.clear_text()` / `.clearText()`
+- `.swipe(dx, dy, duration_ms=250)` / `.swipe(dx, dy, 250)`
+- `.scroll_until_visible(max_swipes=5, dx=0, dy=-500)` / `.scrollUntilVisible({ maxSwipes: 5, dy: -500 })` — atomically scrolls virtualized lists (`RecyclerView`, `LazyColumn`, `FlatList`, `UITableView`) until the element materializes and settles across 3 frames
+- `.assert_visible()` / `.assert_not_visible()` (or `expect(loc).to_be_visible()`)
+
+### App Lifecycle & Deep Links (Native, React Native & Expo)
+- `app.install(path)` — installs `.apk` (Android via ADB `SYNC` + `pm install -r -g`) or `.app` (iOS `simctl install`)
+- `app.launch(app_id=None)` / `app.terminate(app_id=None)` / `app.clear_state(app_id=None)` (`app.clearState()` in TS)
+- `app.open_deep_link(url)` (`app.openDeepLink(url)` in TS) — opens custom URI schemes (`myapp://details`), default package/bundle schemes (`com.example.shop://...`), Universal/App Links (`https://...`), and Expo Go development routes (`exp://127.0.0.1:8081/--/dashboard?user=QA`)
+- `app.press_back()` (`app.pressBack()` in TS) — quiescence-gated system Back navigation
+- `net.add_passthrough_host("*.googleapis.com")` (`net.addPassthroughHost(...)` in TS) — bypasses TLS MITM certificate termination via raw TCP splicing for hard cert-pinned third-party SDKs
 
 ---
 

@@ -85,10 +85,18 @@ pub enum NetworkExpectation {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum AtomicAction {
     Tap,
+    DoubleTap,
     LongPress { duration_ms: u32 },
     TypeText { text: String, clear_first: bool },
     ClearText,
     Swipe { dx: i16, dy: i16, duration_ms: u32 },
+    ScrollUntilVisible {
+        max_swipes: u8,
+        dx: i16,
+        dy: i16,
+        duration_ms: u32,
+    },
+    PressBack,
     AssertVisible,
     AssertNotVisible,
     Expect {

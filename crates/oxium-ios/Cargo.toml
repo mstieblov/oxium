@@ -3,6 +3,10 @@ name = "oxium-ios"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "iOS Simulator (simctl) & physical device (devicectl) lifecycle, keychain CA injection, and XCTest daemon transport"
 
 [dependencies]

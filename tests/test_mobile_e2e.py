@@ -334,3 +334,32 @@ def test_oxium_mcp_stdio_subprocess_agentic_spec_writing(tmp_path) -> None:
         proc.wait(timeout=5)
 
 
+def test_app_lifecycle_expo_deep_links_lazy_scroll_and_passthrough_hosts() -> None:
+    """Verifies app lifecycle (`clear_state`, `open_deep_link` with Expo URI scheme, `press_back`),
+    `scroll_until_visible` on virtualized lists, and `add_passthrough_host`.
+    """
+    session = NativeSession.connect(target="virtual")
+    app = AppDriver(session)
+    net = NetworkController(session)
+
+    net.add_passthrough_host("*.googleapis.com")
+    app.open_deep_link("exp://127.0.0.1:8081/--/dashboard?user=ExpoEngineer")
+    expect(app.id("dashboard_greeting")).to_have_text("Hello, ExpoEngineer")
+
+    # Virtualized list item #9 is off-screen until scrolled into view
+    scrolled = app.id("recent_tx_9").scroll_until_visible(max_swipes=5, dy=-500)
+    assert scrolled["ok"] is True
+    expect(app.id("recent_tx_9")).to_have_text("Invoice #904")
+
+    # Back navigation returns cleanly to Login screen
+    app.press_back()
+    expect(app.id("login_submit_btn")).to_be_visible()
+
+    # Jump via custom scheme and reset state back to cold-launch Login
+    app.open_deep_link("oxium://dashboard?user=DirectScheme")
+    expect(app.id("dashboard_greeting")).to_have_text("Hello, DirectScheme")
+    app.clear_state()
+    expect(app.id("login_submit_btn")).to_be_visible()
+
+
+

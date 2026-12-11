@@ -1,8 +1,10 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
-use clap::{Parser, Subcommand};
-use oxium_adb::AdbClient;
+use clap::{Parser, Subcommand, ValueEnum};
+use oxium_adb::{AdbClient, generate_android_network_security_config_xml};
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_ios::IosDeviceManager;
 use oxium_mcp::OxiumMcpServer;
@@ -11,8 +13,29 @@ use oxium_netmock::{
     WireMockStore,
 };
 use oxium_protocol::AtomicAction;
-use oxium_recorder::CausalRecorder;
+use oxium_recorder::{CausalRecorder, SpecLanguage};
 use serde_json::json;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum CliLang {
+    Auto,
+    Py,
+    Ts,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum CliRunner {
+    Auto,
+    Pytest,
+    Vitest,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum CliTarget {
+    Virtual,
+    Android,
+    Ios,
+}
 
 #[derive(Parser, Debug)]
 #[command(
@@ -47,9 +70,16 @@ enum Commands {
         out_dir: PathBuf,
     },
 
-    /// Record correlated UI touches + MITM network traffic into a `pytest` spec & WireMock JSON stubs
+    /// Generate Android `res/xml/network_security_config.xml` + `res/raw/oxium_root_ca.pem` for debug/staging builds
+    AndroidNetsec {
+        /// Target Android `res` directory (e.g. `android/app/src/debug/res`)
+        #[arg(short, long, default_value = "android/app/src/debug/res")]
+        res_dir: PathBuf,
+    },
+
+    /// Record correlated UI touches + MITM network traffic into a Python (`pytest`) or TypeScript (`Vitest`) spec & WireMock stubs
     Record {
-        /// Output Python pytest spec path
+        /// Output spec path (`.py` or `.test.ts`)
         #[arg(short, long, default_value = "tests/recorded/test_recorded_flow.py")]
         out: PathBuf,
 
@@ -57,16 +87,36 @@ enum Commands {
         #[arg(short, long, default_value = "tests/recorded/mocks")]
         mocks_out: PathBuf,
 
+        /// Spec output language (`auto` infers from `--out` extension, or force `py` / `ts`)
+        #[arg(long, value_enum, default_value_t = CliLang::Auto)]
+        lang: CliLang,
+
+        /// Mobile runtime target (`android`, `ios`, or `virtual`)
+        #[arg(long, value_enum, default_value_t = CliTarget::Android)]
+        target: CliTarget,
+
+        /// Optional Android ADB serial or iOS XCTest daemon `host:port`
+        #[arg(long)]
+        device: Option<String>,
+
+        /// Optional max live recording duration in seconds (otherwise stops on Ctrl+C)
+        #[arg(long)]
+        duration_secs: Option<u64>,
+
         /// Run a self-contained virtual mobile app recording demo (zero emulator required)
         #[arg(long)]
         demo: bool,
     },
 
-    /// Execute Python `pytest` mobile automation specs with Oxium configuration
+    /// Execute Python (`pytest`) or TypeScript (`Vitest`) mobile automation specs with Oxium configuration
     Run {
-        /// Extra arguments forwarded directly to `pytest`
+        /// Test runner selection (`auto`, `pytest`, or `vitest`)
+        #[arg(long, value_enum, default_value_t = CliRunner::Auto)]
+        runner: CliRunner,
+
+        /// Extra arguments forwarded directly to `pytest` or `vitest`
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        pytest_args: Vec<String>,
+        runner_args: Vec<String>,
     },
 
     /// Inspect generated Oxium suite report summary (`reports/summary.json`, `index.html`, `junit.xml`)
@@ -109,11 +159,12 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             if cli.config.exists() {
                 let cfg = OxiumConfig::from_file(&cli.config)?;
                 println!(
-                    "[OK] Config       : {} (project='{}', mode={:?}, timeout={}ms)",
+                    "[OK] Config       : {} (project='{}', mode={:?}, timeout={}ms, passthrough={})",
                     cli.config.display(),
                     cfg.project.name,
                     cfg.network.mode,
-                    cfg.project.default_timeout_ms
+                    cfg.project.default_timeout_ms,
+                    cfg.network.passthrough_hosts.len()
                 );
             } else {
                 println!(
@@ -187,9 +238,36 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             println!("     Key  : {}", key_path.display());
         }
 
+        Commands::AndroidNetsec { res_dir } => {
+            let ca = MitmCa::generate()?;
+            let xml_dir = res_dir.join("xml");
+            let raw_dir = res_dir.join("raw");
+            fs::create_dir_all(&xml_dir)?;
+            fs::create_dir_all(&raw_dir)?;
+
+            let cert_path = raw_dir.join("oxium_root_ca.pem");
+            let key_path = Path::new(".oxium-cache/ca/oxium-root-ca-key.pem");
+            ca.write_ca_pem_files(&cert_path, key_path)?;
+
+            let xml_path = xml_dir.join("network_security_config.xml");
+            let xml = generate_android_network_security_config_xml("oxium_root_ca");
+            fs::write(&xml_path, xml)?;
+
+            println!("[OK] Generated Android debug MITM trust assets:");
+            println!("     XML  : {}", xml_path.display());
+            println!("     Cert : {}", cert_path.display());
+            println!(
+                "     Tip  : Add `android:networkSecurityConfig=\"@xml/network_security_config\"` to your debug AndroidManifest.xml"
+            );
+        }
+
         Commands::Record {
             out,
             mocks_out,
+            lang,
+            target,
+            device,
+            duration_secs,
             demo,
         } => {
             let cfg = if cli.config.exists() {
@@ -198,103 +276,196 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 OxiumConfig::default()
             };
 
-            if !demo {
-                return Err(
-                    "No physical/emulator device attached; pass `--demo` to run the live VirtualDevice causal recording pipeline"
-                        .into(),
-                );
+            let resolved_lang = match lang {
+                CliLang::Py => SpecLanguage::Python,
+                CliLang::Ts => SpecLanguage::TypeScript,
+                CliLang::Auto => match out.extension().and_then(|e| e.to_str()) {
+                    Some("ts") | Some("mts") => SpecLanguage::TypeScript,
+                    _ => SpecLanguage::Python,
+                },
+            };
+
+            let final_out = if lang == CliLang::Ts
+                && out == Path::new("tests/recorded/test_recorded_flow.py")
+            {
+                PathBuf::from("tests/recorded/recorded_flow.test.ts")
+            } else {
+                out
+            };
+
+            let target_dev = if demo || target == CliTarget::Virtual {
+                TargetDevice::VirtualLoopback
+            } else {
+                match target {
+                    CliTarget::Android => TargetDevice::Android {
+                        serial: device,
+                        abstract_socket: "oxium_agent".into(),
+                    },
+                    CliTarget::Ios => {
+                        let addr = device
+                            .as_deref()
+                            .unwrap_or("127.0.0.1:27951")
+                            .parse()?;
+                        TargetDevice::Ios { daemon_addr: addr }
+                    }
+                    CliTarget::Virtual => TargetDevice::VirtualLoopback,
+                }
+            };
+
+            let session = OxiumSession::connect(cfg.clone(), target_dev).await?;
+            if demo {
+                session.store().register_dynamic_stub(WireMockMapping {
+                    id: Some("demo-login".into()),
+                    name: None,
+                    priority: 1,
+                    request: WireMockRequestPattern {
+                        method: Some("POST".into()),
+                        url_path: Some("/v1/auth/login".into()),
+                        ..Default::default()
+                    },
+                    response: WireMockResponseDef {
+                        status: 200,
+                        json_body: Some(
+                            json!({"user": "Principal Engineer", "balance": "$42,000.00"}),
+                        ),
+                        ..Default::default()
+                    },
+                    response_sequence: Vec::new(),
+                })?;
+                session.store().register_dynamic_stub(WireMockMapping {
+                    id: Some("demo-pay".into()),
+                    name: None,
+                    priority: 1,
+                    request: WireMockRequestPattern {
+                        method: Some("POST".into()),
+                        url_path: Some("/v2/payments".into()),
+                        ..Default::default()
+                    },
+                    response: WireMockResponseDef {
+                        status: 200,
+                        json_body: Some(json!({"message": "Payment confirmed"})),
+                        ..Default::default()
+                    },
+                    response_sequence: Vec::new(),
+                })?;
             }
 
-            let session = OxiumSession::connect(cfg.clone(), TargetDevice::VirtualLoopback).await?;
-            session.store().register_dynamic_stub(WireMockMapping {
-                id: Some("demo-login".into()),
-                name: None,
-                priority: 1,
-                request: WireMockRequestPattern {
-                    method: Some("POST".into()),
-                    url_path: Some("/v1/auth/login".into()),
-                    ..Default::default()
-                },
-                response: WireMockResponseDef {
-                    status: 200,
-                    json_body: Some(json!({"user": "Principal Engineer", "balance": "$42,000.00"})),
-                    ..Default::default()
-                },
-                response_sequence: Vec::new(),
-            })?;
-            session.store().register_dynamic_stub(WireMockMapping {
-                id: Some("demo-pay".into()),
-                name: None,
-                priority: 1,
-                request: WireMockRequestPattern {
-                    method: Some("POST".into()),
-                    url_path: Some("/v2/payments".into()),
-                    ..Default::default()
-                },
-                response: WireMockResponseDef {
-                    status: 200,
-                    json_body: Some(json!({"message": "Payment confirmed"})),
-                    ..Default::default()
-                },
-                response_sequence: Vec::new(),
-            })?;
-
             session.start_recording().await?;
-            let vctrl = session.virtual_controller().unwrap();
-            vctrl
-                .simulate_human_gesture(
-                    540,
-                    620,
-                    AtomicAction::TypeText {
-                        text: "sdet@enterprise.io".into(),
-                        clear_first: true,
-                    },
-                )
-                .await;
-            vctrl
-                .simulate_human_gesture(540, 880, AtomicAction::Tap)
-                .await;
-            vctrl
-                .simulate_human_gesture(540, 780, AtomicAction::Tap)
-                .await;
+            if let Some(vctrl) = session.virtual_controller() {
+                vctrl
+                    .simulate_human_gesture(
+                        540,
+                        620,
+                        AtomicAction::TypeText {
+                            text: "sdet@enterprise.io".into(),
+                            clear_first: true,
+                        },
+                    )
+                    .await;
+                vctrl
+                    .simulate_human_gesture(540, 880, AtomicAction::Tap)
+                    .await;
+                vctrl
+                    .simulate_human_gesture(540, 780, AtomicAction::Tap)
+                    .await;
+            } else {
+                println!(
+                    "[REC] Connected to '{}' via MITM proxy {} — interact with the app now (press Ctrl+C to finish)...",
+                    session.handshake().device_id,
+                    session.proxy().proxy_url()
+                );
+                if let Some(secs) = duration_secs {
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(secs)) => {}
+                        _ = tokio::signal::ctrl_c() => {}
+                    }
+                } else {
+                    tokio::signal::ctrl_c().await?;
+                }
+            }
 
             let touches = session.stop_recording().await?;
             let exchanges = session.store().captured_exchanges();
-            let stem = out
+            let stem = final_out
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .unwrap_or("test_recorded_flow");
+                .unwrap_or("test_recorded_flow")
+                .trim_end_matches(".test")
+                .trim_end_matches(".spec");
 
             let recorder = CausalRecorder::new(cfg.network.redact_headers);
             let artifacts = recorder.correlate_and_generate(stem, touches, exchanges);
-            let written = recorder.write_to_disk(&artifacts, &out, &mocks_out)?;
+            let written = recorder.write_to_disk_with_lang(
+                &artifacts,
+                &final_out,
+                &mocks_out,
+                resolved_lang,
+            )?;
             println!(
-                "[OK] Recorded {} causal UI steps & {} MITM WireMock stub(s):",
+                "[OK] Recorded {} causal UI steps & {} MITM WireMock stub(s) ({:?}):",
                 artifacts.steps.len(),
-                artifacts.wiremock_mappings.len()
+                artifacts.wiremock_mappings.len(),
+                resolved_lang
             );
             for p in written {
                 println!("     -> {}", p.display());
             }
         }
 
-        Commands::Run { pytest_args } => {
-            let venv_pytest = Path::new(".venv/bin/pytest");
-            let mut cmd = if venv_pytest.exists() {
-                tokio::process::Command::new(venv_pytest)
-            } else {
-                let mut c = tokio::process::Command::new("pytest");
-                if Path::new(".venv").exists() {
-                    c = tokio::process::Command::new("uv");
-                    c.args(["run", "pytest"]);
-                }
-                c
+        Commands::Run {
+            runner,
+            runner_args,
+        } => {
+            let use_vitest = match runner {
+                CliRunner::Vitest => true,
+                CliRunner::Pytest => false,
+                CliRunner::Auto => runner_args.iter().any(|a| {
+                    a.ends_with(".ts") || a.ends_with(".mts") || a.contains("packages/oxium")
+                }),
             };
-            cmd.env("OXIUM_CONFIG", &cli.config);
-            cmd.args(&pytest_args);
-            let status = cmd.status().await?;
-            if !status.success() {
-                return Err(format!("pytest exited with status {status}").into());
+
+            if use_vitest {
+                let local_vitest = Path::new("packages/oxium/node_modules/.bin/vitest");
+                let root_vitest = Path::new("node_modules/.bin/vitest");
+                let mut cmd = if root_vitest.exists() {
+                    let mut c = tokio::process::Command::new(fs::canonicalize(root_vitest)?);
+                    c.arg("run");
+                    c
+                } else if local_vitest.exists() {
+                    let mut c = tokio::process::Command::new(fs::canonicalize(local_vitest)?);
+                    if runner_args.is_empty() {
+                        c.current_dir("packages/oxium");
+                    }
+                    c.arg("run");
+                    c
+                } else {
+                    let mut c = tokio::process::Command::new("npx");
+                    c.args(["vitest", "run"]);
+                    c
+                };
+                cmd.env("OXIUM_CONFIG", &cli.config);
+                cmd.args(&runner_args);
+                let status = cmd.status().await?;
+                if !status.success() {
+                    return Err(format!("vitest exited with status {status}").into());
+                }
+            } else {
+                let venv_pytest = Path::new(".venv/bin/pytest");
+                let mut cmd = if venv_pytest.exists() {
+                    tokio::process::Command::new(venv_pytest)
+                } else if Path::new(".venv").exists() {
+                    let mut c = tokio::process::Command::new("uv");
+                    c.args(["run", "pytest"]);
+                    c
+                } else {
+                    tokio::process::Command::new("pytest")
+                };
+                cmd.env("OXIUM_CONFIG", &cli.config);
+                cmd.args(&runner_args);
+                let status = cmd.status().await?;
+                if !status.success() {
+                    return Err(format!("pytest exited with status {status}").into());
+                }
             }
         }
 
@@ -307,7 +478,7 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 )
                 .into());
             }
-            let raw = std::fs::read_to_string(&summary_path)?;
+            let raw = fs::read_to_string(&summary_path)?;
             let val: serde_json::Value = serde_json::from_str(&raw)?;
             println!(
                 "Oxium Suite Report ({}): total={} passed={} failed={}",

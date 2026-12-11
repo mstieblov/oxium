@@ -38,7 +38,8 @@ Add `oxium` to your agent's MCP configuration (see [`mcp.example.json`](../mcp.e
 | `oxium_session_connect` | Connects to `"android"`, `"ios"`, or `"virtual"` target and initializes the isolated MITM WireMock proxy (`"hybrid"`, `"hermetic"`, or `"passthrough"`). |
 | `oxium_inspect_ui` | Captures the `FlatUiNode` arena and returns visible semantic elements with their pre-computed `recommended_selector` (`app.id("...")`, `app.role("button", text="...")`) and `XXH3` quiescence hash. |
 | `oxium_screenshot` | Returns a live device PNG screenshot as native MCP multimodal `image/png` content. |
-| `oxium_act` | Executes a 3-frame quiescence-gated action (`tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `assert_visible`, `assert_not_visible`) and records it onto the verified spec draft. |
+| `oxium_act` | Executes a 3-frame quiescence-gated action (`tap`, `double_tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `scroll_until_visible`, `press_back`, `expect_*`) and records it onto the verified spec draft. |
+| `oxium_app_lifecycle` | Controls target app lifecycle (`launch`, `terminate`, `clear_state`, `install`, `open_deep_link` including Expo `exp://.../--/...` schemes, and `press_back`). |
 | `oxium_network_inspect` | Lists intercepted HTTP/HTTPS requests and responses (auth headers redacted, status, latency, matched WireMock stub, bodies). |
 | `oxium_network_stub` | Registers a dynamic WireMock stub or stateful retry sequence (`[503, 200]`) live during agent exploration. |
 | `oxium_ws_control` | Registers a mocked `ws://` / `wss://` channel, pushes real-time server JSON/text frames to the mobile app, or closes the socket. |

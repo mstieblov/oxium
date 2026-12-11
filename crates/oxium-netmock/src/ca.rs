@@ -69,6 +69,9 @@ impl MitmCa {
         if let Some(parent) = cert_path.parent() {
             fs::create_dir_all(parent)?;
         }
+        if let Some(key_parent) = key_path.parent() {
+            fs::create_dir_all(key_parent)?;
+        }
         fs::write(cert_path, &self.ca_cert_pem)?;
         fs::write(key_path, &self.ca_key_pem)?;
         Ok(())

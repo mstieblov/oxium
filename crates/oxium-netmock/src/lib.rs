@@ -411,4 +411,130 @@ mod tests {
         assert!(store.ws_hub().captured_frames().len() >= 5);
         proxy.shutdown().await;
     }
+
+    #[tokio::test]
+    async fn passthrough_hosts_raw_tls_splice_and_hybrid_https_upstream_forwarding_work() {
+        use tokio::net::TcpListener;
+        use tokio_rustls::TlsAcceptor;
+
+        // Distinct "cert-pinned" upstream CA that is NOT Oxium's MITM CA
+        let pinned_ca = MitmCa::generate().unwrap();
+        let oxium_ca = MitmCa::generate().unwrap();
+
+        let pinned_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let pinned_addr = pinned_listener.local_addr().unwrap();
+        let pinned_server_cfg = pinned_ca
+            .server_config_for_host(&pinned_addr.ip().to_string())
+            .unwrap();
+        tokio::spawn(async move {
+            let acceptor = TlsAcceptor::from(pinned_server_cfg);
+            while let Ok((sock, _)) = pinned_listener.accept().await {
+                let acc = acceptor.clone();
+                tokio::spawn(async move {
+                    if let Ok(mut tls) = acc.accept(sock).await {
+                        let mut req_buf = [0u8; 512];
+                        let _ = tls.read(&mut req_buf).await;
+                        let _ = tls
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 17\r\n\r\n{\"pinned\":\"true\"}",
+                            )
+                            .await;
+                        let _ = tls.shutdown().await;
+                    }
+                });
+            }
+        });
+
+        let store = WireMockStore::new(NetworkMode::Hybrid);
+        assert!(!store.is_passthrough_host("api.shop.internal:443"));
+        store.set_passthrough_hosts(vec![
+            "*.googleapis.com".into(),
+            pinned_addr.to_string(),
+        ]);
+        assert!(store.is_passthrough_host("firebaseinstallations.googleapis.com:443"));
+        assert!(store.is_passthrough_host(&pinned_addr.to_string()));
+
+        let proxy = MitmProxyServer::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::clone(&oxium_ca),
+            store.clone(),
+            Instant::now(),
+        )
+        .await
+        .unwrap();
+
+        // 1. Cert-pinned client trusts ONLY `pinned_ca` (NOT `oxium_ca`) -> succeeds via raw TCP passthrough!
+        let mut tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+        let connect_req = format!(
+            "CONNECT {pinned_addr} HTTP/1.1\r\nHost: {pinned_addr}\r\n\r\n"
+        );
+        tcp.write_all(connect_req.as_bytes()).await.unwrap();
+        let mut reply = [0u8; 128];
+        let n = tcp.read(&mut reply).await.unwrap();
+        assert!(std::str::from_utf8(&reply[..n]).unwrap().starts_with("HTTP/1.1 200"));
+
+        let mut pinned_roots = RootCertStore::empty();
+        pinned_roots.add(pinned_ca.ca_cert_der()).unwrap();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let pinned_client_cfg = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(pinned_roots)
+            .with_no_client_auth();
+        let ip_sni = ServerName::try_from(pinned_addr.ip().to_string()).unwrap();
+        let mut pinned_tls = TlsConnector::from(Arc::new(pinned_client_cfg))
+            .connect(ip_sni, tcp)
+            .await
+            .unwrap();
+        pinned_tls
+            .write_all(b"GET /pin-check HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut raw_out = Vec::new();
+        pinned_tls.read_to_end(&mut raw_out).await.unwrap();
+        assert!(String::from_utf8_lossy(&raw_out).contains(r#"{"pinned":"true"}"#));
+
+        // 2. Hybrid HTTPS MITM + upstream TLS forwarding (remove passthrough, trust upstream CA in store)
+        store.set_passthrough_hosts(Vec::new());
+        store.add_upstream_root_der(pinned_ca.ca_cert_der().as_ref().to_vec());
+
+        let mut mitm_tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+        mitm_tcp.write_all(connect_req.as_bytes()).await.unwrap();
+        let n2 = mitm_tcp.read(&mut reply).await.unwrap();
+        assert!(std::str::from_utf8(&reply[..n2]).unwrap().starts_with("HTTP/1.1 200"));
+
+        let mut oxium_roots = RootCertStore::empty();
+        oxium_roots.add(oxium_ca.ca_cert_der()).unwrap();
+        #[allow(deprecated)]
+        let provider2 = Arc::new(rustls::crypto::ring::default_provider());
+        let oxium_client_cfg = ClientConfig::builder_with_provider(provider2)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(oxium_roots)
+            .with_no_client_auth();
+        let sni2 = ServerName::try_from(pinned_addr.ip().to_string()).unwrap();
+        let mitm_tls = TlsConnector::from(Arc::new(oxium_client_cfg))
+            .connect(sni2, mitm_tcp)
+            .await
+            .unwrap();
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(mitm_tls))
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+        let req = Request::builder()
+            .method("GET")
+            .uri("/hybrid-https")
+            .header("host", pinned_addr.to_string())
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+        let resp = sender.send_request(req).await.unwrap();
+        assert_eq!(resp.status().as_u16(), 200);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], br#"{"pinned":"true"}"#);
+
+        proxy.shutdown().await;
+    }
 }

@@ -21,7 +21,8 @@ During test execution, Oxium stores step spans and lightweight PNG frame snapsho
 | File | Format & Tooling Compatibility |
 | :--- | :--- |
 | `failure.png` | Live device PNG screenshot at failure instant. |
-| `recording_frames/frame_*.png` | Pre-failure ring-buffer frames showing the exact UI progression leading up to the error. |
+| `recording.mp4` | Native hardware-encoded H.264 `.mp4` video pulled from Android (`screenrecord`) or iOS Simulator (`simctl io recordVideo`) on failure. |
+| `recording_frames/frame_*.png` | Pre-failure ring-buffer frames showing the exact UI progression leading up to the error (embedded in the interactive HTML viewer scrubber). |
 | `trace.perfetto.json` | Google Trace Event Format (`traceEvents`). Drag directly into **https://ui.perfetto.dev** or `chrome://tracing` to inspect microsecond `UI Action & Quiescence` spans alongside `MITM Proxy & WireMock` spans. |
 | `network.har` | Standard **HAR 1.2** archive with sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`) automatically scrubbed to `[REDACTED]`. Openable in Chrome DevTools Network panel, Proxyman, or Charles. |
 | `hierarchy.txt` & `hierarchy.oxui` | Human-readable indented UI tree showing every visible node's role, bounds, `test_id`, `text`, and `label`, plus the raw binary `OXUI` arena snapshot. |

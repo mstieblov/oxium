@@ -28,16 +28,18 @@ Embedded HTTP/1.1, HTTP/2, and HTTPS `CONNECT` MITM proxy + WireMock stubbing en
 - **`proxy.rs` (`MitmProxyServer`):** Binds an isolated ephemeral listener (`127.0.0.1:0`) per device session, upgrades `CONNECT` tunnels to TLS, serves matched WireMock stubs, blocks leaks with HTTP `599` + suggested JSON stub in `Hermetic` mode, or forwards upstream in `Hybrid`/`Passthrough` mode.
 
 ### 3. `oxium-adb` (`crates/oxium-adb`)
-Pure-Rust async client speaking the ADB smart-socket TCP wire protocol (`127.0.0.1:5037`) directly (`host:version`, `host:devices-l`, `host:transport:<serial>`, `shell:<cmd>`, `reverse:forward:tcp:<dev>;tcp:<host>`, `localabstract:<name>`), plus SHA-256 content-addressed DEX path helpers (`/data/local/tmp/oxium-agent-<hash>.dex`).
+Pure-Rust async client speaking the ADB smart-socket TCP wire protocol (`127.0.0.1:5037`) and binary `SYNC` (`STAT`, `SEND`, `RECV`) file-transfer protocol directly: `0ms` warm-check SHA-256 DEX auto-push (`/data/local/tmp/oxium-agent-<hash>.dex`), background `app_process` (`UID 2000`) auto-spawning, APK installation (`pm install -r -g`), app lifecycle (`launch_app`, `terminate_app`, `clear_app_state`, `open_deep_link`), native H.264 `screenrecord` `.mp4` capture/pull, and `network_security_config.xml` generation.
 
 ### 4. `oxium-ios` (`crates/oxium-ios`)
-macOS `xcrun simctl` JSON device inventory parser, silent Simulator keychain MITM Root CA installer (`simctl keychain <udid> add-root-cert`), and TCP transport to the Swift `XCTest` daemon.
+macOS `xcrun simctl` + `xcodebuild test-without-building` manager: Simulator auto-selection and booting, silent Simulator keychain MITM Root CA provisioning (`simctl keychain <udid> add-root-cert`), `SIMCTL_CHILD_HTTP_PROXY` app launch injection, deep-link opening (`simctl openurl`), `recordVideo` `.mp4` capture, and TCP transport to the Swift `XCTest` daemon.
 
-### 5. `oxium-core` (`crates/oxium-core`)
+### 5. `oxium-core` (`crates/oxium-core`) & `oxium-sdk` (`crates/oxium-sdk`)
 - **`config.rs`:** Strongly typed `OxiumConfig` (`oxium.toml`) deserializer.
+- **`pool.rs` (`DevicePool`, `DeviceLease`):** Cross-process lockfile + in-process RAII device lease coordinator sharding Android serials and iOS Simulators safely across parallel `pytest -n auto` (`pytest-xdist`) and `Vitest` workers, with stale-PID lock recovery.
 - **`connection.rs` (`AgentConnection`):** Full-duplex multiplexed frame router pairing requests with `oneshot` channels while buffering unsolicited `EventTouchCaptured` stream frames.
-- **`virtual_device.rs`:** High-speed in-memory mobile device speaking bit-exact `OX`/`OXUI` frames and routing real HTTP calls through `MitmProxyServer` for `<1s` CI self-testing.
-- **`session.rs` (`OxiumSession`):** Orchestrates device transport, MITM proxy, network-quiescence draining, and the per-test `FlightRecorder`.
+- **`virtual_device.rs`:** High-speed in-memory mobile device speaking bit-exact `OX`/`OXUI` frames and routing real HTTP & WebSocket calls through `MitmProxyServer` for `<1s` CI self-testing.
+- **`session.rs` (`OxiumSession`):** Orchestrates device transport, `DevicePool` leases, MITM proxy (`passthrough_hosts` TCP splice + `Hybrid` HTTP/HTTPS forwarding), network-quiescence draining, per-test `FlightRecorder`, and clean `Drop` teardown.
+- **`oxium-sdk`:** Official Rust umbrella crate on `crates.io` re-exporting all Oxium crates.
 
 ### 6. `oxium-recorder` (`crates/oxium-recorder`)
 Monotonic timeline merger (`CausalRecorder`) sorting and partitioning `RecordedTouchEvent` gestures and `CapturedExchange` HTTP records into causal windows, outputting formatted `pytest` code and sanitized WireMock JSON files.

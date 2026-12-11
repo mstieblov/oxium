@@ -3,6 +3,10 @@ name = "oxium-recorder"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 description = "Causal monotonic timeline merger correlating UI touch events with MITM traffic into pytest specs and WireMock stubs"
 
 [dependencies]

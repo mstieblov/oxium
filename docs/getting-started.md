@@ -86,9 +86,10 @@ parallel_workers = "auto"
 | Command | Purpose |
 | :--- | :--- |
 | `oxium doctor` | Validates `oxium.toml`, tests ECDSA P-256 MITM CA generation, lists online ADB devices, and checks `simctl` simulators. |
-| `oxium run [PYTEST_ARGS...]` | Runs `pytest` with Oxium's `app` and `net` fixtures and flushes configured reports. |
+| `oxium run [--runner auto\|pytest\|vitest] [ARGS...]` | Runs Python (`pytest`) or TypeScript (`Vitest`) specs with Oxium configuration and flushes configured reports. |
 | `oxium mock-verify --dir tests/mocks` | Parses and validates all WireMock `mappings/*.json` files and URL regexes prior to CI execution. |
 | `oxium ca-export --out-dir .oxium-cache/ca` | Exports `oxium-root-ca.pem` and private key for manual inspection or custom emulator images. |
-| `oxium record --out <spec.py> --mocks-out <dir>` | Records live device touches correlated with MITM HTTP(S) exchanges into a `pytest` spec + WireMock JSON stubs (`--demo` runs against `VirtualLoopback`). |
+| `oxium android-netsec --res-dir android/app/src/debug/res` | Generates `res/xml/network_security_config.xml` and `res/raw/oxium_root_ca.pem` so Android debug/staging builds trust Oxium's MITM Root CA automatically. |
+| `oxium record --lang py\|ts --target android\|ios\|virtual` | Records live device touches (or `--demo` on `VirtualLoopback`) correlated with MITM HTTP(S) exchanges into a `pytest` or `Vitest` spec + WireMock JSON stubs. |
 | `oxium report --dir reports` | Displays pass/fail summary and verifies generated `index.html`, `junit.xml`, and `summary.json` files. |
 | `oxium mcp` | Starts Oxium's Model Context Protocol JSON-RPC 2.0 server over `stdio` for AI coding agents. |

@@ -93,6 +93,8 @@ pub struct AndroidAppConfig {
     pub package: String,
     #[serde(default)]
     pub apk: String,
+    #[serde(default)]
+    pub agent_dex_path: String,
     #[serde(default = "default_true")]
     pub clear_state_each_test: bool,
     #[serde(default = "default_true")]
@@ -104,6 +106,7 @@ impl Default for AndroidAppConfig {
         Self {
             package: default_pkg(),
             apk: String::new(),
+            agent_dex_path: String::new(),
             clear_state_each_test: true,
             disable_animations: true,
         }
@@ -116,6 +119,8 @@ pub struct IosAppConfig {
     pub bundle_id: String,
     #[serde(default)]
     pub app_path: String,
+    #[serde(default)]
+    pub xctestrun_path: String,
     #[serde(default = "default_sim_device")]
     pub simulator_device: String,
     #[serde(default = "default_sim_os")]
@@ -127,6 +132,7 @@ impl Default for IosAppConfig {
         Self {
             bundle_id: default_pkg(),
             app_path: String::new(),
+            xctestrun_path: String::new(),
             simulator_device: default_sim_device(),
             simulator_os: default_sim_os(),
         }

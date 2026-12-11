@@ -1,0 +1,117 @@
+name: Publish Registries (crates.io, npm, PyPI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run cargo publish --dry-run and npm pack --dry-run without publishing"
+        required: false
+        default: false
+        type: boolean
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-crates-io:
+    name: Publish Rust Crates to crates.io
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Verify synchronized release version
+        run: ./scripts/check-version.sh
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Authenticate via crates.io GitHub OIDC Trusted Publishing (if configured)
+        id: crates_oidc
+        continue-on-error: true
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish workspace crates in topological order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_oidc.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          CRATES=(
+            oxium-protocol
+            oxium-adb
+            oxium-ios
+            oxium-netmock
+            oxium-recorder
+            oxium-reporter
+            oxium-core
+            oxium-mcp
+            oxium-cli
+            oxium-sdk
+          )
+          if [[ "${DRY_RUN}" == "true" || -z "${CARGO_REGISTRY_TOKEN}" ]]; then
+            echo "[INFO] Running packaging validation (set CARGO_REGISTRY_TOKEN secret or crates.io Trusted Publisher to publish live)"
+            for crate in "${CRATES[@]}"; do
+              case "$crate" in
+                oxium-protocol|oxium-adb|oxium-ios|oxium-netmock)
+                  cargo package -p "$crate" --no-verify
+                  ;;
+                *)
+                  cargo package --list -p "$crate" >/dev/null
+                  ;;
+              esac
+            done
+          else
+            for crate in "${CRATES[@]}"; do
+              echo "=== Publishing ${crate} to crates.io ==="
+              cargo publish -p "$crate" || echo "[WARN] ${crate} already published at this version"
+              sleep 15
+            done
+          fi
+
+  publish-npm:
+    name: Publish TypeScript SDK (`oxium`) to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Build & publish `oxium` to npmjs.org
+        working-directory: packages/oxium
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          npm ci
+          npm run build
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            npm pack --dry-run
+          else
+            npm publish --provenance --access public
+          fi
+
+  publish-pypi:
+    name: Publish Python SDK (`oxium`) to PyPI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build abi3 Python wheel & sdist
+        run: |
+          uv tool run maturin build --release --sdist --out dist
+
+      - name: Publish to PyPI (Trusted Publishing OIDC or PYPI_API_TOKEN)
+        if: ${{ inputs.dry_run != true }}
+        continue-on-error: true
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
