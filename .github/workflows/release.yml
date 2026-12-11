@@ -97,8 +97,8 @@ jobs:
           cargo build --release -p oxium-node
           cp "target/release/${{ matrix.lib_file }}" "dist-node/oxium.${{ matrix.platform }}.node"
           if [[ "${{ matrix.platform }}" == "linux-x64-gnu" ]]; then
-            npm --prefix packages/oxium install
-            npm --prefix packages/oxium pack --pack-destination "$PWD/dist-node"
+            OUT_NODE_DIR="$PWD/dist-node"
+            (cd packages/oxium && npm install && npm pack --pack-destination "$OUT_NODE_DIR")
           fi
 
       - name: Upload Node addon & tarball
