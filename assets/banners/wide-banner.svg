@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="500" viewBox="0 0 1600 500" role="img" aria-label="Oxium — Open-Source Mobile Automation Engine">
+<defs>
+  <linearGradient id="bgWide" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#0A0D15"/>
+    <stop offset="55%" stop-color="#0E1320"/>
+    <stop offset="100%" stop-color="#131B2E"/>
+  </linearGradient>
+  <radialGradient id="glowWide" cx="76%" cy="46%" r="45%">
+    <stop offset="0%" stop-color="#5B6CFF" stop-opacity="0.20"/>
+    <stop offset="100%" stop-color="#5B6CFF" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="wbTopGrad" x1="50%" y1="6%" x2="18%" y2="76%">
+    <stop offset="0%" stop-color="#9178FF"/>
+    <stop offset="48%" stop-color="#6A60F6"/>
+    <stop offset="100%" stop-color="#4D62F3"/>
+  </linearGradient>
+  <linearGradient id="wbTopArmSheen" x1="35%" y1="10%" x2="88%" y2="30%">
+    <stop offset="0%" stop-color="#8B75FB" stop-opacity="0"/>
+    <stop offset="100%" stop-color="#6AA8F8" stop-opacity="0.85"/>
+  </linearGradient>
+  <linearGradient id="wbBotGrad" x1="18%" y1="84%" x2="86%" y2="28%">
+    <stop offset="0%" stop-color="#4B88EC"/>
+    <stop offset="42%" stop-color="#3FBCE0"/>
+    <stop offset="100%" stop-color="#42DFCE"/>
+  </linearGradient>
+  <linearGradient id="wbFacetGrad" x1="14%" y1="68%" x2="52%" y2="88%">
+    <stop offset="0%" stop-color="#4F6EF2"/>
+    <stop offset="100%" stop-color="#4682EE"/>
+  </linearGradient>
+</defs>
+<rect width="1600" height="500" fill="url(#bgWide)"/>
+<rect width="1600" height="500" fill="url(#glowWide)"/>
+<g transform="translate(186, 105) scale(2.90)">
+  <path d="M 47.23 6.40 Q 50.00 4.80 52.77 6.40 L 85.25 25.15 Q 85.94 25.55 85.25 25.95 L 69.14 35.25 Q 68.45 35.65 67.76 35.25 L 51.21 25.70 Q 50.00 25.00 48.79 25.70 L 29.56 36.80 Q 28.35 37.50 28.35 38.90 L 28.35 62.08 Q 28.35 62.50 28.71 62.71 L 28.79 62.75 Q 29.15 62.96 28.79 63.17 L 12.02 72.85 Q 11.66 73.06 11.30 72.85 L 11.22 72.81 Q 10.86 72.60 10.86 72.18 L 10.86 30.60 Q 10.86 27.40 13.63 25.80 Z" fill="url(#wbTopGrad)"/>
+  <path d="M 47.23 6.40 Q 50.00 4.80 52.77 6.40 L 85.25 25.15 Q 85.94 25.55 85.25 25.95 L 69.14 35.25 Q 68.45 35.65 67.76 35.25 L 51.21 25.70 Q 50.00 25.00 48.79 25.70 L 29.56 36.80 Q 28.35 37.50 28.35 38.90 L 28.35 62.08 Q 28.35 62.50 28.71 62.71 L 28.79 62.75 Q 29.15 62.96 28.79 63.17 L 12.02 72.85 Q 11.66 73.06 11.30 72.85 L 11.22 72.81 Q 10.86 72.60 10.86 72.18 L 10.86 30.60 Q 10.86 27.40 13.63 25.80 Z" fill="url(#wbTopArmSheen)"/>
+  <path d="M 87.59 29.22 Q 89.14 28.32 89.14 30.12 L 89.14 69.40 Q 89.14 72.60 86.37 74.20 L 52.77 93.60 Q 50.00 95.20 47.23 93.60 L 16.35 75.77 Q 15.66 75.37 16.35 74.97 L 32.46 65.67 Q 33.15 65.27 33.84 65.67 L 48.79 74.30 Q 50.00 75.00 51.21 74.30 L 70.44 63.20 Q 71.65 62.50 71.65 61.10 L 71.65 43.60 Q 71.65 42.40 70.51 42.76 L 56.43 47.25 Q 56.29 47.29 56.42 47.22 Z" fill="url(#wbBotGrad)"/>
+  <path d="M 16.35 75.77 Q 15.66 75.37 16.35 74.97 L 32.46 65.67 Q 33.15 65.27 33.84 65.67 L 49.65 74.80 Q 50.00 75.00 49.65 75.20 L 32.51 85.10 Z" fill="url(#wbFacetGrad)"/>
+</g>
+<path d="M 546.45 146.00 L 617.17 146.00 Q 643.62 146.00 643.62 172.45 L 643.62 211.55 Q 643.62 238.00 617.17 238.00 L 546.45 238.00 Q 520.00 238.00 520.00 211.55 L 520.00 172.45 Q 520.00 146.00 546.45 146.00 Z M 549.90 162.19 Q 538.40 162.19 538.40 173.69 L 538.40 210.31 Q 538.40 221.81 549.90 221.81 L 613.73 221.81 Q 625.23 221.81 625.23 210.31 L 625.23 173.69 Q 625.23 162.19 613.73 162.19 Z M 689.62 146.00 L 713.20 146.00 L 747.12 180.14 L 781.05 146.00 L 804.62 146.00 L 758.91 192.00 L 804.62 238.00 L 781.05 238.00 L 747.12 203.86 L 713.20 238.00 L 689.62 238.00 L 735.34 192.00 Z M 850.62 146.00 L 869.60 146.00 L 869.60 238.00 L 850.62 238.00 Z M 916.75 146.00 L 935.15 146.00 L 935.15 209.57 Q 935.15 221.07 946.65 221.07 L 998.97 221.07 Q 1010.47 221.07 1010.47 209.57 L 1010.47 146.00 L 1028.88 146.00 L 1028.88 211.55 Q 1028.88 238.00 1002.42 238.00 L 943.20 238.00 Q 916.75 238.00 916.75 211.55 Z M 1074.88 238.00 L 1074.88 146.00 L 1099.71 146.00 L 1138.12 204.94 L 1176.54 146.00 L 1201.38 146.00 L 1201.38 238.00 L 1182.97 238.00 L 1182.97 175.32 L 1146.96 230.81 L 1129.29 230.81 L 1093.28 175.32 L 1093.28 238.00 Z" fill="#F4F6FC" fill-rule="evenodd"/>
+<text x="522" y="294" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="600" letter-spacing="3.6" fill="#9AA8BE">OPEN-SOURCE MOBILE AUTOMATION ENGINE  •  BUILT WITH RUST</text>
+<text x="522" y="340" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="500" letter-spacing="3.4" fill="#40DCCB">AUTOMATE BEYOND LIMITS  •  NATIVE SPEED, PRECISE CONTROL</text>
+</svg>

@@ -18,6 +18,8 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0 OR MIT"
+description = "An open-source, Rust-powered mobile UI & network automation engine for Native (Android/iOS) and React Native."
+repository = "https://github.com/mstieblov/oxium"
 
 [workspace.dependencies]
 base64 = "0.23.1"

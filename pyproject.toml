@@ -12,6 +12,9 @@ license = { text = "Apache-2.0 OR MIT" }
 keywords = ["mobile", "automation", "testing", "android", "ios", "react-native", "wiremock", "rust"]
 dependencies = []
 
+[project.urls]
+Repository = "https://github.com/mstieblov/oxium"
+
 [project.optional-dependencies]
 test = ["pytest>=9.2"]
 

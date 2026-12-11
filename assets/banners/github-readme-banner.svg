@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="Oxium — Open-Source Rust Mobile Automation Engine">
+<defs>
+  <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#0A0D15"/>
+    <stop offset="55%" stop-color="#0E1320"/>
+    <stop offset="100%" stop-color="#131B2E"/>
+  </linearGradient>
+  <radialGradient id="glowLeft" cx="25%" cy="50%" r="42%">
+    <stop offset="0%" stop-color="#6B5BFF" stop-opacity="0.18"/>
+    <stop offset="100%" stop-color="#6B5BFF" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="glowRight" cx="78%" cy="46%" r="45%">
+    <stop offset="0%" stop-color="#38D9C8" stop-opacity="0.14"/>
+    <stop offset="100%" stop-color="#38D9C8" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="pillBorder" x1="0%" y1="0%" x2="100%" y2="0%">
+    <stop offset="0%" stop-color="#7C68FF" stop-opacity="0.55"/>
+    <stop offset="100%" stop-color="#3DD6C8" stop-opacity="0.55"/>
+  </linearGradient>
+  <linearGradient id="ghbTopGrad" x1="50%" y1="6%" x2="18%" y2="76%">
+    <stop offset="0%" stop-color="#9178FF"/>
+    <stop offset="48%" stop-color="#6A60F6"/>
+    <stop offset="100%" stop-color="#4D62F3"/>
+  </linearGradient>
+  <linearGradient id="ghbTopArmSheen" x1="35%" y1="10%" x2="88%" y2="30%">
+    <stop offset="0%" stop-color="#8B75FB" stop-opacity="0"/>
+    <stop offset="100%" stop-color="#6AA8F8" stop-opacity="0.85"/>
+  </linearGradient>
+  <linearGradient id="ghbBotGrad" x1="18%" y1="84%" x2="86%" y2="28%">
+    <stop offset="0%" stop-color="#4B88EC"/>
+    <stop offset="42%" stop-color="#3FBCE0"/>
+    <stop offset="100%" stop-color="#42DFCE"/>
+  </linearGradient>
+  <linearGradient id="ghbFacetGrad" x1="14%" y1="68%" x2="52%" y2="88%">
+    <stop offset="0%" stop-color="#4F6EF2"/>
+    <stop offset="100%" stop-color="#4682EE"/>
+  </linearGradient>
+</defs>
+<rect width="1280" height="420" rx="16" fill="url(#bgGrad)"/>
+<rect width="1280" height="420" rx="16" fill="url(#glowLeft)"/>
+<rect width="1280" height="420" rx="16" fill="url(#glowRight)"/>
+<rect x="1" y="1" width="1278" height="418" rx="15" fill="none" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1.5"/>
+
+<g transform="translate(196, 92) scale(2.36)">
+  <path d="M 47.23 6.40 Q 50.00 4.80 52.77 6.40 L 85.25 25.15 Q 85.94 25.55 85.25 25.95 L 69.14 35.25 Q 68.45 35.65 67.76 35.25 L 51.21 25.70 Q 50.00 25.00 48.79 25.70 L 29.56 36.80 Q 28.35 37.50 28.35 38.90 L 28.35 62.08 Q 28.35 62.50 28.71 62.71 L 28.79 62.75 Q 29.15 62.96 28.79 63.17 L 12.02 72.85 Q 11.66 73.06 11.30 72.85 L 11.22 72.81 Q 10.86 72.60 10.86 72.18 L 10.86 30.60 Q 10.86 27.40 13.63 25.80 Z" fill="url(#ghbTopGrad)"/>
+  <path d="M 47.23 6.40 Q 50.00 4.80 52.77 6.40 L 85.25 25.15 Q 85.94 25.55 85.25 25.95 L 69.14 35.25 Q 68.45 35.65 67.76 35.25 L 51.21 25.70 Q 50.00 25.00 48.79 25.70 L 29.56 36.80 Q 28.35 37.50 28.35 38.90 L 28.35 62.08 Q 28.35 62.50 28.71 62.71 L 28.79 62.75 Q 29.15 62.96 28.79 63.17 L 12.02 72.85 Q 11.66 73.06 11.30 72.85 L 11.22 72.81 Q 10.86 72.60 10.86 72.18 L 10.86 30.60 Q 10.86 27.40 13.63 25.80 Z" fill="url(#ghbTopArmSheen)"/>
+  <path d="M 87.59 29.22 Q 89.14 28.32 89.14 30.12 L 89.14 69.40 Q 89.14 72.60 86.37 74.20 L 52.77 93.60 Q 50.00 95.20 47.23 93.60 L 16.35 75.77 Q 15.66 75.37 16.35 74.97 L 32.46 65.67 Q 33.15 65.27 33.84 65.67 L 48.79 74.30 Q 50.00 75.00 51.21 74.30 L 70.44 63.20 Q 71.65 62.50 71.65 61.10 L 71.65 43.60 Q 71.65 42.40 70.51 42.76 L 56.43 47.25 Q 56.29 47.29 56.42 47.22 Z" fill="url(#ghbBotGrad)"/>
+  <path d="M 16.35 75.77 Q 15.66 75.37 16.35 74.97 L 32.46 65.67 Q 33.15 65.27 33.84 65.67 L 49.65 74.80 Q 50.00 75.00 49.65 75.20 L 32.51 85.10 Z" fill="url(#ghbFacetGrad)"/>
+</g>
+
+<path d="M 493.27 118.00 L 550.16 118.00 Q 571.44 118.00 571.44 139.28 L 571.44 170.72 Q 571.44 192.00 550.16 192.00 L 493.27 192.00 Q 472.00 192.00 472.00 170.72 L 472.00 139.28 Q 472.00 118.00 493.27 118.00 Z M 496.05 131.02 Q 486.80 131.02 486.80 140.27 L 486.80 169.73 Q 486.80 178.98 496.05 178.98 L 547.39 178.98 Q 556.64 178.98 556.64 169.73 L 556.64 140.27 Q 556.64 131.02 547.39 131.02 Z M 608.44 118.00 L 627.40 118.00 L 654.69 145.46 L 681.98 118.00 L 700.94 118.00 L 664.17 155.00 L 700.94 192.00 L 681.98 192.00 L 654.69 164.54 L 627.40 192.00 L 608.44 192.00 L 645.21 155.00 Z M 737.94 118.00 L 753.20 118.00 L 753.20 192.00 L 737.94 192.00 Z M 791.12 118.00 L 805.92 118.00 L 805.92 169.13 Q 805.92 178.38 815.17 178.38 L 857.26 178.38 Q 866.51 178.38 866.51 169.13 L 866.51 118.00 L 881.31 118.00 L 881.31 170.72 Q 881.31 192.00 860.04 192.00 L 812.40 192.00 Q 791.12 192.00 791.12 170.72 Z M 918.31 192.00 L 918.31 118.00 L 938.29 118.00 L 969.19 165.41 L 1000.08 118.00 L 1020.06 118.00 L 1020.06 192.00 L 1005.26 192.00 L 1005.26 141.59 L 976.29 186.22 L 962.08 186.22 L 933.11 141.59 L 933.11 192.00 Z" fill="#F4F6FC" fill-rule="evenodd"/>
+<text x="474" y="240" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18.5" font-weight="600" letter-spacing="3.2" fill="#9AA8BE">MOBILE AUTOMATION ENGINE  •  BUILT WITH RUST</text>
+
+<g transform="translate(472, 268)">
+  <rect width="376" height="34" rx="17" fill="#151E33" fill-opacity="0.88" stroke="url(#pillBorder)" stroke-width="1.2"/>
+  <circle cx="20" cy="17" r="4.5" fill="#40DCCB"/>
+  <text x="35" y="21.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" letter-spacing="1.8" fill="#D7E0EE">OPEN SOURCE  •  APACHE-2.0 / MIT LICENSE</text>
+</g>
+</svg>

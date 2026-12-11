@@ -1,11 +1,24 @@
-# Oxium
+<p align="center">
+  <img src="assets/banners/github-readme-banner.svg" alt="Oxium — Mobile Automation Engine Built with Rust" width="100%" />
+</p>
 
-[![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](LICENSE-APACHE)
-[![Rust](https://img.shields.io/badge/core-Rust%202024-orange.svg)](Cargo.toml)
-[![Python](https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg)](pyproject.toml)
-[![TypeScript](https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg)](packages/oxium/package.json)
+<p align="center">
+  <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg" alt="License: Apache-2.0 OR MIT" /></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/core-Rust%202024-orange.svg" alt="Rust 2024" /></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg" alt="Python 3.10+ (pytest)" /></a>
+  <a href="packages/oxium/package.json"><img src="https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg" alt="TypeScript (Vitest / napi-rs)" /></a>
+  <a href="https://github.com/mstieblov/oxium"><img src="https://img.shields.io/badge/open%20source-%E2%9C%93-40DCCB.svg" alt="Open Source" /></a>
+</p>
 
-**Oxium** is an enterprise-grade, deterministic mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
+<h3 align="center">An open-source, Rust-powered mobile automation engine.</h3>
+
+<p align="center">
+  <strong>Native speed. Precise control.</strong><br />
+  Deterministic mobile UI &amp; network automation for <strong>Native</strong> (Android &amp; iOS) and <strong>React Native</strong>.<br />
+  Free to use, modify, and distribute under <a href="LICENSE-APACHE">Apache-2.0</a> or <a href="LICENSE-MIT">MIT</a>.
+</p>
+
+**Oxium** is a fully open-source, enterprise-grade, deterministic mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
 
 It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-internal hooks (Detox), and external JVM/Python proxy processes (WireMock + `mitmproxy`) with a **single Rust engine**, **flat binary memory arenas**, **embedded TLS MITM + WireMock stubbing**, **zero-I/O flight-recorder traces**, and a **built-in MCP server** for agentic spec authoring.
 
@@ -163,10 +176,13 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 | [`crates/oxium-node`](crates/oxium-node) & [`packages/oxium`](packages/oxium) | Zero-logic `napi-rs` Node.js bindings and strongly typed TypeScript (`Vitest`) `expect()` SDK |
 | [`agents/android-daemon`](agents/android-daemon) | Kotlin `app_process` (`UID 2000`) micro-daemon writing native `AccessibilityNodeInfo` directly to `OXUI` byte buffers |
 | [`agents/ios-daemon`](agents/ios-daemon) | Swift `XCTest` micro-daemon speaking the `OX` / `OXUI` binary frame protocol |
+| [`assets`](assets) | Official Oxium brand kit (SVG logos, avatars, favicons, banners, and [brand guidelines](assets/README.md)) |
 
 ---
 
-## License
+## Open Source & License
+
+Oxium is **100% open source** — the Rust core, device daemons, Python/TypeScript SDKs, MCP server, and brand assets all live in this repository. Issues, discussions, and pull requests are welcome.
 
 Licensed under either of:
 
