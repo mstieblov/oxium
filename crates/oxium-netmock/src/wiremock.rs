@@ -1,0 +1,602 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use parking_lot::RwLock;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+
+#[derive(Error, Debug)]
+pub enum WireMockError {
+    #[error("io error reading wiremock path {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("invalid wiremock json in {path}: {source}")]
+    Json {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("invalid regex pattern '{pattern}': {source}")]
+    Regex {
+        pattern: String,
+        source: regex::Error,
+    },
+}
+
+/// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValueMatcher {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equal_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contains: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equal_to_json: Option<Value>,
+}
+
+impl ValueMatcher {
+    pub fn matches_str(&self, candidate: &str) -> bool {
+        if let Some(eq) = &self.equal_to
+            && candidate != eq
+        {
+            return false;
+        }
+        if let Some(sub) = &self.contains
+            && !candidate.contains(sub)
+        {
+            return false;
+        }
+        if let Some(pat) = &self.matches {
+            let Ok(re) = Regex::new(pat) else {
+                return false;
+            };
+            if !re.is_match(candidate) {
+                return false;
+            }
+        }
+        if let Some(expected_json) = &self.equal_to_json {
+            let Ok(actual_json) = serde_json::from_str::<Value>(candidate) else {
+                return false;
+            };
+            if &actual_json != expected_json {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Standard WireMock `request` JSON block.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireMockRequestPattern {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url_pattern: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url_path_pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub headers: HashMap<String, ValueMatcher>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub query_parameters: HashMap<String, ValueMatcher>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub body_patterns: Vec<ValueMatcher>,
+}
+
+/// Standard WireMock `response` JSON block.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireMockResponseDef {
+    pub status: u16,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub headers: HashMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub json_body: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fixed_delay_milliseconds: u64,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
+impl Default for WireMockResponseDef {
+    fn default() -> Self {
+        Self {
+            status: 200,
+            headers: HashMap::new(),
+            body: None,
+            json_body: None,
+            body_file_name: None,
+            fixed_delay_milliseconds: 0,
+        }
+    }
+}
+
+/// Standard WireMock JSON mapping file (`mappings/*.json`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireMockMapping {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default = "default_priority")]
+    pub priority: u32,
+    pub request: WireMockRequestPattern,
+    pub response: WireMockResponseDef,
+    /// Optional sequential responses for retry testing (`First(503) -> Then(200)`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub response_sequence: Vec<WireMockResponseDef>,
+}
+
+fn default_priority() -> u32 {
+    5
+}
+
+#[derive(Deserialize)]
+struct MultiMappingsFile {
+    mappings: Vec<WireMockMapping>,
+}
+
+#[derive(Clone, Debug)]
+pub struct IncomingRequestView<'a> {
+    pub method: &'a str,
+    pub host: &'a str,
+    pub path_and_query: &'a str,
+    pub headers: &'a HashMap<String, String>,
+    pub body: &'a [u8],
+}
+
+#[derive(Clone, Debug)]
+pub struct ResolvedMockResponse {
+    pub stub_id: String,
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: Vec<u8>,
+    pub delay_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CapturedExchange {
+    pub started_mono_ms: u64,
+    pub duration_ms: u64,
+    pub method: String,
+    pub scheme: String,
+    pub host: String,
+    pub path_and_query: String,
+    pub request_headers: HashMap<String, String>,
+    pub request_body: String,
+    pub response_status: u16,
+    pub response_headers: HashMap<String, String>,
+    pub response_body: String,
+    pub matched_stub_id: Option<String>,
+}
+
+impl CapturedExchange {
+    /// Converts a live recorded HTTP exchange into a sanitized, replayable WireMock JSON mapping.
+    pub fn to_wiremock_mapping(&self, redact_headers: &[String]) -> WireMockMapping {
+        let path_only = self
+            .path_and_query
+            .split_once('?')
+            .map_or(self.path_and_query.as_str(), |(p, _)| p);
+
+        let mut resp_headers = self.response_headers.clone();
+        for h in redact_headers {
+            let lower = h.to_ascii_lowercase();
+            resp_headers.retain(|k, _| k.to_ascii_lowercase() != lower);
+        }
+        // Strip hop-by-hop framing headers so hyper re-frames cleanly on replay
+        resp_headers.retain(|k, _| {
+            !matches!(
+                k.to_ascii_lowercase().as_str(),
+                "transfer-encoding" | "content-length" | "connection"
+            )
+        });
+
+        let json_body = serde_json::from_str::<Value>(&self.response_body).ok();
+        let body = if json_body.is_some() {
+            None
+        } else {
+            Some(self.response_body.clone())
+        };
+
+        WireMockMapping {
+            id: None,
+            name: Some(format!("Recorded {} {}", self.method, path_only)),
+            priority: 5,
+            request: WireMockRequestPattern {
+                method: Some(self.method.clone()),
+                url: Some(self.path_and_query.clone()),
+                ..Default::default()
+            },
+            response: WireMockResponseDef {
+                status: self.response_status,
+                headers: resp_headers,
+                body,
+                json_body,
+                body_file_name: None,
+                fixed_delay_milliseconds: 0,
+            },
+            response_sequence: Vec::new(),
+        }
+    }
+}
+
+struct CompiledStub {
+    id: String,
+    dynamic: bool,
+    mapping: WireMockMapping,
+    files_root: Option<PathBuf>,
+    calls: AtomicU64,
+}
+
+impl CompiledStub {
+    fn matches(&self, req: &IncomingRequestView<'_>) -> bool {
+        let pat = &self.mapping.request;
+
+        if let Some(m) = &pat.method
+            && !m.eq_ignore_ascii_case("ANY")
+            && !m.eq_ignore_ascii_case(req.method)
+        {
+            return false;
+        }
+
+        if let Some(expected_host) = &pat.host {
+            let clean_host = req.host.split_once(':').map_or(req.host, |(h, _)| h);
+            if !clean_host.eq_ignore_ascii_case(expected_host)
+                && !req.host.eq_ignore_ascii_case(expected_host)
+            {
+                return false;
+            }
+        }
+
+        let (path_only, query_str) = req
+            .path_and_query
+            .split_once('?')
+            .unwrap_or((req.path_and_query, ""));
+
+        if let Some(exact_url) = &pat.url
+            && req.path_and_query != exact_url
+        {
+            return false;
+        }
+        if let Some(exact_path) = &pat.url_path
+            && path_only != exact_path
+        {
+            return false;
+        }
+        if let Some(url_re) = &pat.url_pattern {
+            let Ok(re) = Regex::new(url_re) else {
+                return false;
+            };
+            if !re.is_match(req.path_and_query) {
+                return false;
+            }
+        }
+        if let Some(path_re) = &pat.url_path_pattern {
+            let Ok(re) = Regex::new(path_re) else {
+                return false;
+            };
+            if !re.is_match(path_only) {
+                return false;
+            }
+        }
+
+        if !pat.query_parameters.is_empty() {
+            let parsed_qp = parse_query_map(query_str);
+            for (k, matcher) in &pat.query_parameters {
+                let Some(val) = parsed_qp.get(k) else {
+                    return false;
+                };
+                if !matcher.matches_str(val) {
+                    return false;
+                }
+            }
+        }
+
+        for (hk, matcher) in &pat.headers {
+            let lower = hk.to_ascii_lowercase();
+            let found = req
+                .headers
+                .iter()
+                .find(|(k, _)| k.to_ascii_lowercase() == lower)
+                .map(|(_, v)| v.as_str());
+            let Some(val) = found else {
+                return false;
+            };
+            if !matcher.matches_str(val) {
+                return false;
+            }
+        }
+
+        if !pat.body_patterns.is_empty() {
+            let body_str = String::from_utf8_lossy(req.body);
+            for bm in &pat.body_patterns {
+                if !bm.matches_str(&body_str) {
+                    return false;
+                }
+            }
+        }
+
+        true
+    }
+
+    fn materialize_response(&self, call_idx: u64) -> ResolvedMockResponse {
+        let def = if !self.mapping.response_sequence.is_empty() {
+            let last_idx = self.mapping.response_sequence.len() - 1;
+            let pick = (call_idx as usize).min(last_idx);
+            &self.mapping.response_sequence[pick]
+        } else {
+            &self.mapping.response
+        };
+
+        let mut headers = def.headers.clone();
+        let body = if let Some(json_val) = &def.json_body {
+            if !headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("content-type"))
+            {
+                headers.insert("content-type".into(), "application/json".into());
+            }
+            serde_json::to_vec(json_val).unwrap_or_default()
+        } else if let Some(file_name) = &def.body_file_name {
+            if let Some(root) = &self.files_root {
+                fs::read(root.join(file_name)).unwrap_or_default()
+            } else {
+                Vec::new()
+            }
+        } else if let Some(text) = &def.body {
+            text.as_bytes().to_vec()
+        } else {
+            Vec::new()
+        };
+
+        ResolvedMockResponse {
+            stub_id: self.id.clone(),
+            status: def.status,
+            headers,
+            body,
+            delay_ms: def.fixed_delay_milliseconds,
+        }
+    }
+}
+
+fn parse_query_map(query: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        map.insert(k.to_owned(), v.to_owned());
+    }
+    map
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkMode {
+    Passthrough,
+    Hybrid,
+    Hermetic,
+}
+
+use crate::websocket::WsHub;
+
+/// Thread-safe, per-device isolated WireMock store + WebSocket hub + network flight recorder.
+#[derive(Clone)]
+pub struct WireMockStore {
+    mode: Arc<RwLock<NetworkMode>>,
+    stubs: Arc<RwLock<Vec<Arc<CompiledStub>>>>,
+    exchanges: Arc<RwLock<Vec<CapturedExchange>>>,
+    ws_hub: WsHub,
+    next_id: Arc<AtomicU64>,
+    in_flight: Arc<AtomicU64>,
+}
+
+impl Default for WireMockStore {
+    fn default() -> Self {
+        Self::new(NetworkMode::Hybrid)
+    }
+}
+
+impl WireMockStore {
+    pub fn new(mode: NetworkMode) -> Self {
+        Self {
+            mode: Arc::new(RwLock::new(mode)),
+            stubs: Arc::new(RwLock::new(Vec::new())),
+            exchanges: Arc::new(RwLock::new(Vec::new())),
+            ws_hub: WsHub::new(),
+            next_id: Arc::new(AtomicU64::new(1)),
+            in_flight: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    pub fn ws_hub(&self) -> &WsHub {
+        &self.ws_hub
+    }
+
+    pub fn mode(&self) -> NetworkMode {
+        *self.mode.read()
+    }
+
+    pub fn set_mode(&self, mode: NetworkMode) {
+        *self.mode.write() = mode;
+    }
+
+    pub fn in_flight_count(&self) -> u64 {
+        self.in_flight.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn inc_in_flight(&self) {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub(crate) fn dec_in_flight(&self) {
+        self.in_flight.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Loads standard WireMock `mappings/*.json` (and `__files/*`) from a directory.
+    pub fn load_wiremock_dir(&self, dir: impl AsRef<Path>) -> Result<usize, WireMockError> {
+        let dir = dir.as_ref();
+        if !dir.exists() {
+            return Ok(0);
+        }
+        let mappings_dir = if dir.join("mappings").is_dir() {
+            dir.join("mappings")
+        } else {
+            dir.to_path_buf()
+        };
+        let files_root = if dir.join("__files").is_dir() {
+            Some(dir.join("__files"))
+        } else {
+            Some(dir.to_path_buf())
+        };
+
+        let entries = fs::read_dir(&mappings_dir).map_err(|source| WireMockError::Io {
+            path: mappings_dir.clone(),
+            source,
+        })?;
+
+        let mut loaded = 0usize;
+        for entry in entries {
+            let entry = entry.map_err(|source| WireMockError::Io {
+                path: mappings_dir.clone(),
+                source,
+            })?;
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let raw = fs::read_to_string(&path).map_err(|source| WireMockError::Io {
+                path: path.clone(),
+                source,
+            })?;
+
+            let parsed_list = if let Ok(multi) = serde_json::from_str::<MultiMappingsFile>(&raw) {
+                multi.mappings
+            } else {
+                let single: WireMockMapping =
+                    serde_json::from_str(&raw).map_err(|source| WireMockError::Json {
+                        path: path.clone(),
+                        source,
+                    })?;
+                vec![single]
+            };
+
+            for mapping in parsed_list {
+                self.insert_stub(mapping, files_root.clone(), false)?;
+                loaded += 1;
+            }
+        }
+        Ok(loaded)
+    }
+
+    /// Registers a dynamic per-test stub (automatically cleared by `reset_dynamic_stubs()`).
+    pub fn register_dynamic_stub(&self, mut mapping: WireMockMapping) -> Result<String, WireMockError> {
+        if mapping.priority == 5 {
+            mapping.priority = 1; // Dynamic per-test stubs override baseline static mappings
+        }
+        self.insert_stub(mapping, None, true)
+    }
+
+    fn insert_stub(
+        &self,
+        mapping: WireMockMapping,
+        files_root: Option<PathBuf>,
+        dynamic: bool,
+    ) -> Result<String, WireMockError> {
+        // Validate regex patterns eagerly at registration time
+        for pat in [
+            mapping.request.url_pattern.as_deref(),
+            mapping.request.url_path_pattern.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            Regex::new(pat).map_err(|source| WireMockError::Regex {
+                pattern: pat.to_owned(),
+                source,
+            })?;
+        }
+
+        let id = mapping.id.clone().unwrap_or_else(|| {
+            let n = self.next_id.fetch_add(1, Ordering::Relaxed);
+            format!("stub-{n}")
+        });
+
+        let compiled = Arc::new(CompiledStub {
+            id: id.clone(),
+            dynamic,
+            mapping,
+            files_root,
+            calls: AtomicU64::new(0),
+        });
+
+        let mut guard = self.stubs.write();
+        guard.push(compiled);
+        guard.sort_by_key(|s| s.mapping.priority);
+        Ok(id)
+    }
+
+    pub fn match_request(&self, req: &IncomingRequestView<'_>) -> Option<ResolvedMockResponse> {
+        let guard = self.stubs.read();
+        for stub in guard.iter() {
+            if stub.matches(req) {
+                let call_idx = stub.calls.fetch_add(1, Ordering::AcqRel);
+                return Some(stub.materialize_response(call_idx));
+            }
+        }
+        None
+    }
+
+    pub fn stub_call_count(&self, stub_id: &str) -> u64 {
+        let guard = self.stubs.read();
+        guard
+            .iter()
+            .find(|s| s.id == stub_id)
+            .map_or(0, |s| s.calls.load(Ordering::Acquire))
+    }
+
+    /// Clears dynamic per-test stubs and captured exchange history while keeping static WireMock files.
+    pub fn reset_test_scope(&self) {
+        {
+            let mut guard = self.stubs.write();
+            guard.retain(|s| !s.dynamic);
+            for s in guard.iter() {
+                s.calls.store(0, Ordering::Release);
+            }
+        }
+        self.exchanges.write().clear();
+        self.ws_hub.reset_test_scope();
+    }
+
+    pub fn record_exchange(&self, exchange: CapturedExchange) {
+        self.exchanges.write().push(exchange);
+    }
+
+    pub fn captured_exchanges(&self) -> Vec<CapturedExchange> {
+        self.exchanges.read().clone()
+    }
+}

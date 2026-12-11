@@ -1,0 +1,16 @@
+[package]
+name = "oxium-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Model Context Protocol (MCP) server enabling AI agents to inspect mobile UI arenas, intercept/stub MITM APIs, and author verified Oxium specs"
+
+[dependencies]
+base64.workspace = true
+oxium-core.workspace = true
+oxium-netmock.workspace = true
+oxium-protocol.workspace = true
+oxium-recorder.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

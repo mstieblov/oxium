@@ -1,0 +1,191 @@
+use std::fs;
+use std::path::Path;
+
+use oxium_netmock::NetworkMode;
+use oxium_reporter::ReportingConfig;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Error, Debug)]
+pub enum ConfigError {
+    #[error("failed to read config {0}: {1}")]
+    Io(String, std::io::Error),
+    #[error("invalid oxium.toml syntax: {0}")]
+    Toml(#[from] toml::de::Error),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OxiumConfig {
+    #[serde(default)]
+    pub project: ProjectSection,
+    #[serde(default)]
+    pub app: AppSection,
+    #[serde(default)]
+    pub network: NetworkSection,
+    #[serde(default)]
+    pub reporting: ReportingConfig,
+    #[serde(default)]
+    pub ci: CiSection,
+}
+
+impl Default for OxiumConfig {
+    fn default() -> Self {
+        Self {
+            project: ProjectSection::default(),
+            app: AppSection::default(),
+            network: NetworkSection::default(),
+            reporting: ReportingConfig::default(),
+            ci: CiSection::default(),
+        }
+    }
+}
+
+impl OxiumConfig {
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        let p = path.as_ref();
+        let content =
+            fs::read_to_string(p).map_err(|e| ConfigError::Io(p.display().to_string(), e))?;
+        Ok(toml::from_str(&content)?)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProjectSection {
+    #[serde(default = "default_project_name")]
+    pub name: String,
+    #[serde(default = "default_timeout_ms")]
+    pub default_timeout_ms: u64,
+    #[serde(default = "default_quiescence_frames")]
+    pub quiescence_frames: u8,
+}
+
+impl Default for ProjectSection {
+    fn default() -> Self {
+        Self {
+            name: default_project_name(),
+            default_timeout_ms: default_timeout_ms(),
+            quiescence_frames: default_quiescence_frames(),
+        }
+    }
+}
+
+fn default_project_name() -> String {
+    "oxium-app".into()
+}
+fn default_timeout_ms() -> u64 {
+    5_000
+}
+fn default_quiescence_frames() -> u8 {
+    3
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AppSection {
+    #[serde(default)]
+    pub android: AndroidAppConfig,
+    #[serde(default)]
+    pub ios: IosAppConfig,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AndroidAppConfig {
+    #[serde(default = "default_pkg")]
+    pub package: String,
+    #[serde(default)]
+    pub apk: String,
+    #[serde(default = "default_true")]
+    pub clear_state_each_test: bool,
+    #[serde(default = "default_true")]
+    pub disable_animations: bool,
+}
+
+impl Default for AndroidAppConfig {
+    fn default() -> Self {
+        Self {
+            package: default_pkg(),
+            apk: String::new(),
+            clear_state_each_test: true,
+            disable_animations: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IosAppConfig {
+    #[serde(default = "default_pkg")]
+    pub bundle_id: String,
+    #[serde(default)]
+    pub app_path: String,
+    #[serde(default = "default_sim_device")]
+    pub simulator_device: String,
+    #[serde(default = "default_sim_os")]
+    pub simulator_os: String,
+}
+
+impl Default for IosAppConfig {
+    fn default() -> Self {
+        Self {
+            bundle_id: default_pkg(),
+            app_path: String::new(),
+            simulator_device: default_sim_device(),
+            simulator_os: default_sim_os(),
+        }
+    }
+}
+
+fn default_pkg() -> String {
+    "com.example.shop".into()
+}
+fn default_sim_device() -> String {
+    "iPhone 16".into()
+}
+fn default_sim_os() -> String {
+    "18.2".into()
+}
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetworkSection {
+    #[serde(default = "default_net_mode")]
+    pub mode: NetworkMode,
+    #[serde(default)]
+    pub wiremock_dirs: Vec<String>,
+    #[serde(default)]
+    pub passthrough_hosts: Vec<String>,
+    #[serde(default = "default_redact")]
+    pub redact_headers: Vec<String>,
+}
+
+impl Default for NetworkSection {
+    fn default() -> Self {
+        Self {
+            mode: default_net_mode(),
+            wiremock_dirs: Vec::new(),
+            passthrough_hosts: vec!["127.0.0.1".into(), "localhost".into()],
+            redact_headers: default_redact(),
+        }
+    }
+}
+
+fn default_net_mode() -> NetworkMode {
+    NetworkMode::Hybrid
+}
+fn default_redact() -> Vec<String> {
+    vec![
+        "Authorization".into(),
+        "Cookie".into(),
+        "X-Api-Key".into(),
+    ]
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CiSection {
+    #[serde(default)]
+    pub parallel_workers: String,
+    #[serde(default)]
+    pub artifacts_on_failure: Vec<String>,
+    #[serde(default)]
+    pub ring_buffer_video_secs: u32,
+}

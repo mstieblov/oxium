@@ -1,0 +1,23 @@
+[package]
+name = "oxium-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-logic synchronous Python (PyO3 abi3) bindings for Oxium"
+
+[lib]
+name = "_oxium"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+oxium-core.workspace = true
+oxium-netmock.workspace = true
+oxium-protocol.workspace = true
+oxium-recorder.workspace = true
+pyo3.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

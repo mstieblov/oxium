@@ -1,0 +1,25 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Oxium",
+  "description": "Enterprise-grade, deterministic Rust mobile UI & MITM WireMock automation engine for Native (Android/iOS) and React Native apps with synchronous Python (pytest) bindings and built-in MCP server.",
+  "branch": "main",
+  "folders": [
+    "docs"
+  ],
+  "excludeFolders": [
+    "target",
+    ".venv",
+    "reports",
+    ".oxium-cache"
+  ],
+  "excludeFiles": [
+    "CHANGELOG.md"
+  ],
+  "rules": [
+    "Use `app` and `net` pytest fixtures provided automatically by `oxium`'s pytest plugin (`def test_flow(app, net):`).",
+    "Prefer cross-platform semantic selectors in order: `app.id('<test_id>')`, `app.label('<accessibility_label>')`, `app.role('<role>', text='<copy>')`, and `app.placeholder('<hint>')`.",
+    "Oxium's Python API is synchronous (`app.id('pay_btn').tap()`) and releases the GIL into Rust's async Tokio engine; never prefix `app.*` or `net.*` calls with `await`.",
+    "Use `net.stub(...)` for single dynamic WireMock overrides, `net.sequence(...).then_respond(...).register()` for stateful retry sequences (e.g., 503 -> 200), and `[network] wiremock_dirs` in `oxium.toml` for shared `mappings/*.json` stubs.",
+    "When authoring specs with an AI agent, connect to `oxium mcp` and inspect `oxium_inspect_ui` rather than guessing selectors from static app code."
+  ]
+}

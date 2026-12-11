@@ -7,6 +7,9 @@
 *.so
 *.dylib
 *.pyd
+*.node
+node_modules/
+packages/oxium/dist/
 /.pytest_cache/
 /dist/
 /build/

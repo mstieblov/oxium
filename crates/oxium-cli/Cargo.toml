@@ -1,0 +1,24 @@
+[package]
+name = "oxium-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Single static CLI binary for Oxium mobile automation, CI execution, WireMock verification, and causal recording"
+
+[[bin]]
+name = "oxium"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+oxium-adb.workspace = true
+oxium-core.workspace = true
+oxium-ios.workspace = true
+oxium-mcp.workspace = true
+oxium-netmock.workspace = true
+oxium-protocol.workspace = true
+oxium-recorder.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

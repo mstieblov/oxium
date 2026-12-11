@@ -1,0 +1,56 @@
+---
+title: Crate Architecture & Binary Wire Protocol
+description: Internal module documentation for all 10 Rust crates, native Android/iOS micro-daemons, and the OX / OXUI binary memory layout.
+---
+
+# Crate Architecture & Binary Wire Protocol
+
+## Module Responsibilities
+
+### 1. `oxium-protocol` (`crates/oxium-protocol`)
+Zero-overhead wire framing, UI arena layout, selector evaluation, and dependency-free PNG wireframe rendering.
+- **`frame.rs` (`FrameHeader`, `WireFrame`):**
+  - Exact **16-byte** Little-Endian header (`magic: 0x4F58` `"OX"`, `version: 1`, `flags`, `request_id: u32`, `opcode: u16`, `reserved: u16`, `payload_len: u32`).
+  - Payloads `>= 512` bytes are compressed automatically with LZ4 (`FLAG_LZ4_COMPRESSED`) and guarded against decompression bombs (`MAX_FRAME_PAYLOAD_BYTES = 16 MiB`).
+  - `request_id == 0` with `FLAG_STREAM_EVENT` multiplexes unsolicited device touch/crash telemetry over the same socket as active RPC requests.
+- **`arena.rs` (`FlatUiNode`, `StringPool`, `UiArenaSnapshot`):**
+  - Exact **48-byte** `#[repr(C)]` node record (`parent_idx`, `first_child_idx`, `next_sibling_idx`, `flags`, `role`, `window_layer`, `opacity_q8`, `bounds: RectI16`, `test_id_str`, `label_str`, `text_str`, `placeholder_str`, `native_class_str`).
+  - Strict decode-time validation ensures zero out-of-bounds indices or invalid UTF-8 slices.
+  - `structural_quiescence_hash()` computes a fast 64-bit `XXH3` digest over visible node bounds and semantics.
+  - `hit_test(x, y)` resolves screen coordinates prioritizing higher `WindowLayer` (`Keyboard` > `SystemAlert` > `Modal` > `App`), interactive flags, and smallest bounding area.
+- **`selector.rs` (`Selector`):** Cross-platform selector IR (`TestId`, `Text`, `TextContains`, `Label`, `Placeholder`, `Role`, `All`, `Within`) and `synthesize_resilient_selector` for the recorder and MCP server.
+- **`screenshot.rs`:** Pure-Rust RFC-1950/PNG encoder producing valid 24-bit RGB `.png` wireframes with target bounding-box highlights.
+
+### 2. `oxium-netmock` (`crates/oxium-netmock`)
+Embedded HTTP/1.1, HTTP/2, and HTTPS `CONNECT` MITM proxy + WireMock stubbing engine.
+- **`ca.rs` (`MitmCa`):** Generates an ECDSA P-256 Root CA (`rcgen`) and mints per-hostname/IP leaf `rustls::ServerConfig` instances cached in an `RwLock<HashMap<String, Arc<ServerConfig>>>`.
+- **`wiremock.rs` (`WireMockStore`):** Parses standard WireMock `mappings/*.json` and `__files/*`, supports URL/path/regex/query/header/JSON-equality matchers, priority overrides, stateful `responseSequence` lists, atomic call counters, and in-flight request tracking.
+- **`proxy.rs` (`MitmProxyServer`):** Binds an isolated ephemeral listener (`127.0.0.1:0`) per device session, upgrades `CONNECT` tunnels to TLS, serves matched WireMock stubs, blocks leaks with HTTP `599` + suggested JSON stub in `Hermetic` mode, or forwards upstream in `Hybrid`/`Passthrough` mode.
+
+### 3. `oxium-adb` (`crates/oxium-adb`)
+Pure-Rust async client speaking the ADB smart-socket TCP wire protocol (`127.0.0.1:5037`) directly (`host:version`, `host:devices-l`, `host:transport:<serial>`, `shell:<cmd>`, `reverse:forward:tcp:<dev>;tcp:<host>`, `localabstract:<name>`), plus SHA-256 content-addressed DEX path helpers (`/data/local/tmp/oxium-agent-<hash>.dex`).
+
+### 4. `oxium-ios` (`crates/oxium-ios`)
+macOS `xcrun simctl` JSON device inventory parser, silent Simulator keychain MITM Root CA installer (`simctl keychain <udid> add-root-cert`), and TCP transport to the Swift `XCTest` daemon.
+
+### 5. `oxium-core` (`crates/oxium-core`)
+- **`config.rs`:** Strongly typed `OxiumConfig` (`oxium.toml`) deserializer.
+- **`connection.rs` (`AgentConnection`):** Full-duplex multiplexed frame router pairing requests with `oneshot` channels while buffering unsolicited `EventTouchCaptured` stream frames.
+- **`virtual_device.rs`:** High-speed in-memory mobile device speaking bit-exact `OX`/`OXUI` frames and routing real HTTP calls through `MitmProxyServer` for `<1s` CI self-testing.
+- **`session.rs` (`OxiumSession`):** Orchestrates device transport, MITM proxy, network-quiescence draining, and the per-test `FlightRecorder`.
+
+### 6. `oxium-recorder` (`crates/oxium-recorder`)
+Monotonic timeline merger (`CausalRecorder`) sorting and partitioning `RecordedTouchEvent` gestures and `CapturedExchange` HTTP records into causal windows, outputting formatted `pytest` code and sanitized WireMock JSON files.
+
+### 7. `oxium-reporter` (`crates/oxium-reporter`)
+Bounded in-RAM `FlightRecorder` ring buffer (`VecDeque<RingFrame>`) and multi-format exporters: single-file offline HTML Trace & Frame-Scrubber Viewer (`index.html`), Google Perfetto `traceEvents` (`trace.perfetto.json`), redacted HAR 1.2 (`network.har`), ASCII/binary UI hierarchy dumps, JUnit XML (`[[ATTACHMENT|...]]`), and GitHub Actions summaries.
+
+### 8. `oxium-mcp` (`crates/oxium-mcp`)
+Model Context Protocol JSON-RPC 2.0 `stdio` server exposing 8 tools and 3 resources for AI-assisted spec authoring.
+
+### 9. `oxium-py` (`crates/oxium-py`) & `python/oxium`
+Zero-logic `PyO3` `abi3-py310` native extension releasing the Python GIL (`py.detach`) on every blocking Tokio operation, paired with the `pytest11` fixture & failure-reporting plugin.
+
+### 10. Native On-Device Micro-Daemons (`agents/*`)
+- **`agents/android-daemon` (`Main.kt`):** Runs under ADB `shell` (`UID 2000`) via `app_process`, binds `UiAutomationConnection` across all interactive windows without resigning APKs, serializes `AccessibilityNodeInfo` directly to Little-Endian `OXUI` byte buffers, and captures PNG screenshots via `UiAutomation.takeScreenshot()`.
+- **`agents/ios-daemon` (`OxiumDaemonServer.swift`):** Swift binary frame server designed for prebuilt `XCTest` runner bundles.

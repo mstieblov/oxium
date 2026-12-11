@@ -1,0 +1,31 @@
+[package]
+name = "oxium-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Oxium deterministic mobile session supervisor, action coordinator, config loader, and virtual loopback device"
+
+[dependencies]
+bytes.workspace = true
+futures-util.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+oxium-adb.workspace = true
+oxium-ios.workspace = true
+oxium-netmock.workspace = true
+oxium-protocol.workspace = true
+oxium-reporter.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+oxium-recorder.workspace = true
