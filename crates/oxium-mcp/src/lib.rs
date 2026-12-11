@@ -7,10 +7,10 @@ use oxium_netmock::{
     NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
 };
 use oxium_protocol::{
-    AtomicAction, NONE_IDX, RecordedTouchEvent, Selector, UiArenaSnapshot, UiRole,
+    AtomicAction, ExpectCondition, NONE_IDX, RecordedTouchEvent, Selector, UiArenaSnapshot, UiRole,
     synthesize_resilient_selector,
 };
-use oxium_recorder::CausalRecorder;
+use oxium_recorder::{CausalRecorder, SpecLanguage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
@@ -494,6 +494,10 @@ impl OxiumMcpServer {
                 let test_name = args["test_name"]
                     .as_str()
                     .unwrap_or("test_agent_authored_flow");
+                let lang = match args["language"].as_str() {
+                    Some("typescript") | Some("ts") => SpecLanguage::TypeScript,
+                    _ => SpecLanguage::Python,
+                };
                 let out_spec_path = args["write_spec_path"].as_str();
                 let out_mocks_dir = args["write_mocks_dir"].as_str();
 
@@ -516,7 +520,12 @@ impl OxiumMcpServer {
                 if let Some(spec_p) = out_spec_path {
                     let mocks_p = out_mocks_dir.unwrap_or("tests/recorded/mocks");
                     let paths = recorder
-                        .write_to_disk(&artifacts, Path::new(spec_p), Path::new(mocks_p))
+                        .write_to_disk_with_lang(
+                            &artifacts,
+                            Path::new(spec_p),
+                            Path::new(mocks_p),
+                            lang,
+                        )
                         .map_err(|e| e.to_string())?;
                     written_files = paths
                         .into_iter()
@@ -528,10 +537,12 @@ impl OxiumMcpServer {
                     "type": "text",
                     "text": serde_json::to_string_pretty(&json!({
                         "test_name": test_name,
+                        "language": lang,
                         "correlated_steps": artifacts.steps.len(),
                         "wiremock_stub_count": artifacts.wiremock_mappings.len(),
                         "written_files": written_files,
                         "pytest_spec_code": artifacts.pytest_spec_code,
+                        "typescript_spec_code": artifacts.typescript_spec_code,
                         "wiremock_mappings": artifacts.wiremock_mappings,
                     })).unwrap()
                 })])
@@ -651,8 +662,48 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
             dy: args["dy"].as_i64().unwrap_or(-400) as i16,
             duration_ms: args["duration_ms"].as_u64().unwrap_or(250) as u32,
         }),
-        "assert_visible" => Ok(AtomicAction::AssertVisible),
-        "assert_not_visible" => Ok(AtomicAction::AssertNotVisible),
+        "assert_visible" | "expect_visible" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::ToBeVisible,
+        }),
+        "assert_not_visible" | "expect_not_visible" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::NotToBeVisible,
+        }),
+        "expect_enabled" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::ToBeEnabled,
+        }),
+        "expect_disabled" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::ToBeDisabled,
+        }),
+        "expect_checked" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::ToBeChecked,
+        }),
+        "expect_have_text" => {
+            let expected = args["text"]
+                .as_str()
+                .ok_or_else(|| "expect_have_text requires 'text'".to_owned())?
+                .to_owned();
+            Ok(AtomicAction::Expect {
+                condition: ExpectCondition::ToHaveText { expected },
+            })
+        }
+        "expect_contain_text" => {
+            let substring = args["text"]
+                .as_str()
+                .ok_or_else(|| "expect_contain_text requires 'text'".to_owned())?
+                .to_owned();
+            Ok(AtomicAction::Expect {
+                condition: ExpectCondition::ToContainText { substring },
+            })
+        }
+        "expect_have_count" => {
+            let count = args["count"]
+                .as_u64()
+                .ok_or_else(|| "expect_have_count requires integer 'count'".to_owned())?
+                as usize;
+            Ok(AtomicAction::Expect {
+                condition: ExpectCondition::ToHaveCount { count },
+            })
+        }
         other => Err(format!("unsupported action '{other}'")),
     }
 }
@@ -665,8 +716,9 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
             format!("{base}.type_text({text:?}, clear_first={clear_first})")
         }
         AtomicAction::ClearText => format!("{base}.clear_text()"),
-        AtomicAction::AssertVisible => format!("{base}.assert_visible()"),
-        AtomicAction::AssertNotVisible => format!("{base}.assert_not_visible()"),
+        AtomicAction::AssertVisible => format!("expect({base}).to_be_visible()"),
+        AtomicAction::AssertNotVisible => format!("expect({base}).not_to_be_visible()"),
+        AtomicAction::Expect { condition } => format!("expect({base}) -> {condition:?}"),
         AtomicAction::LongPress { duration_ms } => {
             format!("{base}.long_press(duration_ms={duration_ms})")
         }
@@ -729,8 +781,18 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "by": { "type": "string", "enum": ["test_id", "text", "text_contains", "label", "placeholder", "role"] },
                     "value": { "type": "string", "description": "Selector value (e.g. testID 'login_submit_btn', text 'Sign In', or role 'button')" },
                     "role_text": { "type": "string", "description": "Optional text filter when `by == 'role'`" },
-                    "action": { "type": "string", "enum": ["tap", "type_text", "clear_text", "long_press", "swipe", "assert_visible", "assert_not_visible"] },
-                    "text": { "type": "string", "description": "Text to enter when `action == 'type_text'`" },
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "tap", "type_text", "clear_text", "long_press", "swipe",
+                            "assert_visible", "assert_not_visible",
+                            "expect_visible", "expect_not_visible", "expect_enabled",
+                            "expect_disabled", "expect_checked", "expect_have_text",
+                            "expect_contain_text", "expect_have_count"
+                        ]
+                    },
+                    "text": { "type": "string", "description": "Text to enter or assert" },
+                    "count": { "type": "integer", "description": "Expected element count for expect_have_count" },
                     "clear_first": { "type": "boolean", "default": true },
                     "timeout_ms": { "type": "integer" }
                 }
@@ -765,12 +827,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "oxium_generate_spec",
-            "description": "Correlate all verified UI actions and intercepted MITM HTTP(S) exchanges into a deterministic `pytest` test file and sanitized WireMock JSON mappings.",
+            "description": "Correlate all verified UI actions and intercepted MITM HTTP(S) exchanges into deterministic Python (`pytest`) and TypeScript (`Vitest`) `expect(...)` test specs and sanitized WireMock JSON mappings.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "test_name": { "type": "string", "default": "test_agent_authored_flow" },
-                    "write_spec_path": { "type": "string", "description": "Optional path to write the generated pytest file (e.g. 'tests/test_login.py')" },
+                    "language": { "type": "string", "enum": ["python", "typescript"], "default": "python" },
+                    "write_spec_path": { "type": "string", "description": "Optional path to write the generated spec file (e.g. 'tests/test_login.py' or 'tests/login.test.ts')" },
                     "write_mocks_dir": { "type": "string", "description": "Optional directory to write WireMock mappings/*.json" }
                 }
             }
@@ -924,7 +987,9 @@ mod tests {
         assert!(code.contains("def test_agent_login_e2e(app, net):"));
         assert!(code.contains("app.id(\"email_input\").type_text(\"agent@oxium.dev\""));
         assert!(code.contains("app.id(\"login_submit_btn\").tap()"));
-        assert!(code.contains("net.assert_called(\"POST\", \"/v1/auth/login\")"));
+        assert!(code.contains("expect(net).to_have_called(\"POST\", \"/v1/auth/login\")"));
+        let ts_code = gen_payload["typescript_spec_code"].as_str().unwrap();
+        assert!(ts_code.contains("await expect(net).toHaveCalled(\"POST\", \"/v1/auth/login\");"));
         assert_eq!(gen_payload["wiremock_stub_count"], 1);
 
         client_w.shutdown().await.unwrap();

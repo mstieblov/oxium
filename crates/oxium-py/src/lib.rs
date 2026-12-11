@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_netmock::{NetworkMode, WireMockMapping};
-use oxium_protocol::{AtomicAction, Selector};
+use oxium_protocol::{AtomicAction, NetworkExpectation, Selector};
 use oxium_recorder::CausalRecorder;
 use pyo3::exceptions::{PyAssertionError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -112,6 +112,22 @@ impl PyOxiumSession {
             .map_err(|e| PyAssertionError::new_err(e.to_string()))?;
 
         serde_json::to_string(&resp).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    /// Evaluates a Rust-backed auto-retrying network / WireMock expectation with GIL released.
+    #[pyo3(signature = (expectation_json, timeout_ms = None))]
+    pub fn expect_network_json(
+        &self,
+        py: Python<'_>,
+        expectation_json: &str,
+        timeout_ms: Option<u64>,
+    ) -> PyResult<()> {
+        let expectation: NetworkExpectation = serde_json::from_str(expectation_json)
+            .map_err(|e| PyValueError::new_err(format!("invalid network expectation json: {e}")))?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.expect_network(expectation, timeout_ms)))
+            .map_err(|e| PyAssertionError::new_err(e.to_string()))
     }
 
     /// Captures a live PNG screenshot from the device (and optionally saves it to `save_path`).

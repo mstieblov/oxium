@@ -6,7 +6,7 @@ import json
 import urllib.error
 import urllib.request
 
-from oxium import AppDriver, NativeSession, NetworkController
+from oxium import AppDriver, NativeSession, NetworkController, expect
 
 
 def test_cross_platform_login_and_stateful_payment_retry(
@@ -29,17 +29,26 @@ def test_cross_platform_login_and_stateful_payment_retry(
     # React Native `testID` (`login_submit_btn`) tapped atomically after layout settles
     app.id("login_submit_btn").tap()
 
-    # Dashboard renders mocked WireMock JSON response
-    app.text("Hello, Enterprise QA").assert_visible()
-    app.text("$18,750.00").assert_visible()
+    # Dashboard renders mocked WireMock JSON response — verified with Rust-backed `expect(...)`!
+    expect(app.id("dashboard_greeting")).to_have_text("Hello, Enterprise QA")
+    expect(app.id("account_balance")).to_contain_text("18,750")
+    expect(app.id("account_balance")).to_match_text(r"^\$[0-9,]+\.\d{2}$")
+    expect(app.role("list_item")).to_have_count(3)
+
+    # Toggle switch and verify checked state auto-retrying expectations
+    expect(app.id("biometric_switch")).not_to_be_checked()
+    app.id("biometric_switch").tap()
+    expect(app.id("biometric_switch")).to_be_checked()
 
     # Tap Pay Now -> mobile client hits 503 first, retries, receives 200 -> UI displays confirmation
+    expect(app.role("button", text="Pay Now")).to_be_enabled()
     app.role("button", text="Pay Now").tap()
-    app.text("Payment confirmed").assert_visible()
+    expect(app.text("Payment confirmed")).to_be_visible()
 
-    assert payment_stub.call_count == 2
-    net.assert_called("POST", "/v1/auth/login", times=1)
-    net.assert_called("POST", "/v2/payments", times=2)
+    expect(payment_stub).to_have_been_called(times=2)
+    expect(net).to_have_called("POST", "/v1/auth/login", times=1, status=200)
+    expect(net).to_have_called("POST", "/v2/payments", times=2)
+    expect(net).to_have_no_unmocked_requests()
 
 
 def test_hermetic_mode_blocks_unmocked_outbound_calls(
@@ -84,10 +93,11 @@ def test_causal_recorder_correlates_taps_and_redacts_wiremock_stubs(
     fresh.simulate_virtual_tap(540, 880)
 
     spec_code, mappings_json = fresh.stop_and_generate_recording("login_smoke")
+    assert "from oxium import expect" in spec_code
     assert "def test_login_smoke(app, net):" in spec_code
     assert 'app.id("login_submit_btn").tap()' in spec_code
-    assert 'net.assert_called("POST", "/v1/auth/login")' in spec_code
-    assert 'app.id("dashboard_greeting").assert_visible()' in spec_code
+    assert 'expect(net).to_have_called("POST", "/v1/auth/login")' in spec_code
+    assert 'expect(app.id("dashboard_greeting")).to_be_visible()' in spec_code
 
     mappings = json.loads(mappings_json)
     assert len(mappings) == 1

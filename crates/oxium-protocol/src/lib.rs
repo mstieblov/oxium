@@ -13,7 +13,8 @@ pub use frame::{
     WireFrame, flags, read_frame, write_frame,
 };
 pub use rpc::{
-    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, PlatformKind, RecordedTouchEvent,
+    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, ExpectCondition,
+    NetworkExpectation, PlatformKind, RecordedTouchEvent,
 };
 pub use selector::{Selector, synthesize_resilient_selector};
 pub use screenshot::render_arena_wireframe_png;

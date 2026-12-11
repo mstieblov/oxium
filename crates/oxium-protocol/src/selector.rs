@@ -106,18 +106,57 @@ impl Selector {
             Self::TextContains(t) => format!("{receiver}.text_contains({t:?})"),
             Self::Label(l) => format!("{receiver}.label({l:?})"),
             Self::Placeholder(p) => format!("{receiver}.placeholder({p:?})"),
-            Self::Role(r) => format!("{receiver}.role({:?})", format!("{r:?}").to_lowercase()),
+            Self::Role(r) => format!("{receiver}.role({:?})", role_snake_name(*r)),
             Self::All(items) if items.len() == 2 => {
                 if let (Self::Role(r), Self::Text(t)) = (&items[0], &items[1]) {
-                    return format!(
-                        "{receiver}.role({:?}, text={t:?})",
-                        format!("{r:?}").to_lowercase()
-                    );
+                    return format!("{receiver}.role({:?}, text={t:?})", role_snake_name(*r));
                 }
                 items[0].to_python_expr(receiver)
             }
             _ => format!("{receiver}.id(\"unknown\")"),
         }
+    }
+
+    /// Renders this selector as idiomatic TypeScript Oxium DSL code (`app.id("...")`, `app.role("button", { text: "..." })`).
+    pub fn to_ts_expr(&self, receiver: &str) -> String {
+        match self {
+            Self::TestId(id) => format!("{receiver}.id({id:?})"),
+            Self::Text(t) => format!("{receiver}.text({t:?})"),
+            Self::TextContains(t) => format!("{receiver}.textContains({t:?})"),
+            Self::Label(l) => format!("{receiver}.label({l:?})"),
+            Self::Placeholder(p) => format!("{receiver}.placeholder({p:?})"),
+            Self::Role(r) => format!("{receiver}.role({:?})", role_snake_name(*r)),
+            Self::All(items) if items.len() == 2 => {
+                if let (Self::Role(r), Self::Text(t)) = (&items[0], &items[1]) {
+                    return format!(
+                        "{receiver}.role({:?}, {{ text: {t:?} }})",
+                        role_snake_name(*r)
+                    );
+                }
+                items[0].to_ts_expr(receiver)
+            }
+            _ => format!("{receiver}.id(\"unknown\")"),
+        }
+    }
+}
+
+fn role_snake_name(r: UiRole) -> &'static str {
+    match r {
+        UiRole::Unknown => "unknown",
+        UiRole::Window => "window",
+        UiRole::View => "view",
+        UiRole::Button => "button",
+        UiRole::Text => "text",
+        UiRole::TextInput => "text_input",
+        UiRole::Image => "image",
+        UiRole::ScrollView => "scroll_view",
+        UiRole::Switch => "switch",
+        UiRole::Checkbox => "checkbox",
+        UiRole::List => "list",
+        UiRole::ListItem => "list_item",
+        UiRole::Dialog => "dialog",
+        UiRole::Alert => "alert",
+        UiRole::Keyboard => "keyboard",
     }
 }
 

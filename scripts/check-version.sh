@@ -17,8 +17,14 @@ data = tomllib.loads(pathlib.Path("pyproject.toml").read_text())
 print(data["project"]["version"])
 ')"
 
-if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" ]]; then
-  echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER" >&2
+NODE_VER="$(python3 -c '
+import json, pathlib
+data = json.loads(pathlib.Path("packages/oxium/package.json").read_text())
+print(data["version"])
+')"
+
+if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" ]]; then
+  echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER package.json=$NODE_VER" >&2
   exit 1
 fi
 

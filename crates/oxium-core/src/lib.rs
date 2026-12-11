@@ -128,7 +128,16 @@ mod tests {
         assert!(generated.pytest_spec_code.contains("def test_checkout_happy_path(app, net):"));
         assert!(generated.pytest_spec_code.contains("app.id(\"login_submit_btn\").tap()"));
         assert!(generated.pytest_spec_code.contains("app.id(\"pay_now_btn\").tap()"));
-        assert!(generated.pytest_spec_code.contains("net.assert_called(\"POST\", \"/v1/auth/login\")"));
+        assert!(
+            generated
+                .pytest_spec_code
+                .contains("expect(net).to_have_called(\"POST\", \"/v1/auth/login\")")
+        );
+        assert!(
+            generated
+                .typescript_spec_code
+                .contains("await expect(net).toHaveCalled(\"POST\", \"/v1/auth/login\");")
+        );
         assert_eq!(generated.wiremock_mappings.len(), 3);
     }
 

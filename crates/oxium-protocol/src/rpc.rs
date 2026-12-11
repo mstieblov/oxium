@@ -21,6 +21,45 @@ pub struct DeviceHandshake {
     pub agent_version: String,
 }
 
+/// Playwright-style auto-retrying UI assertion conditions evaluated inside Rust's quiescence loop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "condition", rename_all = "snake_case")]
+pub enum ExpectCondition {
+    ToBeVisible,
+    NotToBeVisible,
+    ToBeEnabled,
+    ToBeDisabled,
+    ToBeChecked,
+    NotToBeChecked,
+    ToBeFocused,
+    ToHaveText { expected: String },
+    ToContainText { substring: String },
+    ToMatchText { pattern: String },
+    ToHaveCount { count: usize },
+}
+
+/// Auto-retrying network / WireMock assertion conditions evaluated inside `OxiumSession`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NetworkExpectation {
+    StubCalled {
+        stub_id: String,
+        #[serde(default)]
+        times: Option<u64>,
+        #[serde(default)]
+        min_times: Option<u64>,
+    },
+    EndpointCalled {
+        method: String,
+        url_path: String,
+        #[serde(default)]
+        times: Option<usize>,
+        #[serde(default)]
+        status: Option<u16>,
+    },
+    NoUnmockedRequests,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum AtomicAction {
@@ -31,6 +70,10 @@ pub enum AtomicAction {
     Swipe { dx: i16, dy: i16, duration_ms: u32 },
     AssertVisible,
     AssertNotVisible,
+    Expect {
+        #[serde(flatten)]
+        condition: ExpectCondition,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

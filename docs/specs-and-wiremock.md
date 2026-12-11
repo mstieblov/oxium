@@ -1,15 +1,31 @@
 ---
-title: Writing Python Specs & WireMock Stubbing
-description: Reference guide for Oxium's synchronous Python pytest fixtures (app, net), cross-platform selectors, stateful sequences, and Hermetic CI mode.
+title: Writing Python & TypeScript Specs, expect() & WireMock
+description: Reference guide for Oxium's Python (pytest) and TypeScript (Vitest) SDKs, Rust-backed expect() assertions, stateful sequences, and Hermetic CI mode.
 ---
 
-# Writing Python Specs & WireMock Stubbing
+# Writing Python & TypeScript Specs, `expect()` & WireMock
 
-Oxium registers a `pytest11` plugin automatically when installed. Every test function can request two fixtures:
-- **`app` (`AppDriver`)** — Cross-platform mobile UI locator & screenshot interface.
-- **`net` (`NetworkController`)** — Per-device isolated MITM proxy & WireMock stub controller.
+Oxium provides co-equal zero-logic **Python (`PyO3` + `pytest`)** and **TypeScript (`napi-rs` + `Vitest`)** SDKs backed by the exact same Rust `OxiumSession` and auto-retrying `expect(...)` engine.
 
-All `app` and `net` methods are **synchronous in Python** (no `async`/`await` boilerplate) while executing asynchronously on Rust's multi-threaded Tokio runtime with the Python GIL detached.
+---
+
+## Rust-Backed Auto-Retrying `expect(...)` Assertions
+
+Unlike one-shot WebDriver assertions that fail mid-animation, every `expect(...)` call in Oxium polls inside Rust's 3-frame `XXH3` quiescence loop (for UI) or `WireMockStore` (for async network traffic) up to `timeout_ms`:
+
+| Python (`from oxium import expect`) | TypeScript (`import { expect } from "oxium"`) |
+| :--- | :--- |
+| `expect(loc).to_be_visible()` | `await expect(loc).toBeVisible()` |
+| `expect(loc).not_to_be_visible()` | `await expect(loc).notToBeVisible()` |
+| `expect(loc).to_be_enabled()` / `.to_be_disabled()` | `await expect(loc).toBeEnabled()` / `.toBeDisabled()` |
+| `expect(loc).to_be_checked()` / `.not_to_be_checked()` | `await expect(loc).toBeChecked()` / `.notToBeChecked()` |
+| `expect(loc).to_have_text("...")` | `await expect(loc).toHaveText("...")` |
+| `expect(loc).to_contain_text("...")` | `await expect(loc).toContainText("...")` |
+| `expect(loc).to_match_text(r"^\$\d+")` | `await expect(loc).toMatchText(/^\$\d+/)` |
+| `expect(loc).to_have_count(3)` | `await expect(loc).toHaveCount(3)` |
+| `expect(stub).to_have_been_called(times=2)` | `await expect(stub).toHaveBeenCalled({ times: 2 })` |
+| `expect(net).to_have_called("POST", "/v2/pay", times=2)` | `await expect(net).toHaveCalled("POST", "/v2/pay", { times: 2 })` |
+| `expect(net).to_have_no_unmocked_requests()` | `await expect(net).toHaveNoUnmockedRequests()` |
 
 ---
 

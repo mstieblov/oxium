@@ -3,6 +3,7 @@
 [![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](LICENSE-APACHE)
 [![Rust](https://img.shields.io/badge/core-Rust%202024-orange.svg)](Cargo.toml)
 [![Python](https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg)](pyproject.toml)
+[![TypeScript](https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg)](packages/oxium/package.json)
 
 **Oxium** is an enterprise-grade, deterministic mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
 
@@ -17,7 +18,7 @@ It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-int
 | **Host Runtime** | Node.js + Java drivers | Node.js | JVM | **Single static Rust engine (`Tokio`)** |
 | **Device Wire Protocol** | Chatty HTTP JSON + XML dumps (`400–1800ms`) | Custom WS + Grey-box RN hooks | gRPC | **16B Binary Multiplexed Stream + 48B `FlatUiNode` Arena (`2–8ms`)** |
 | **Native + React Native** | Black-box (flaky without sleeps) | Tightly coupled to RN internals | Black-box YAML | **Black-box 3-frame `XXH3` UI Quiescence + MITM Network Idle** |
-| **Test Authoring** | Multi-client boilerplate | JS/TS (`await` every line) | YAML only | **Synchronous Python (`pytest` + `PyO3` `abi3`, GIL-detached)** |
+| **Test Authoring** | Multi-client boilerplate | JS/TS (`await` every line) | YAML only | **Python (`pytest` / `PyO3`) & TypeScript (`Vitest` / `napi-rs`) + Rust `expect()`** |
 | **Network Mocking / MITM** | External tools required | None built-in | None built-in | **Embedded Rust HTTPS MITM (`rustls` + `rcgen`) + WireMock JSON** |
 | **Causal UI + API Recorder** | UI-only inspector | None | UI-only studio | **Monotonic Touch + MITM Correlator -> `pytest` + WireMock `.json`** |
 | **CI Flight Recorder** | Heavy video/XML logs always | Basic artifacts | Cloud-centric | **In-RAM Ring Buffer (`0` disk writes on pass) -> HTML, Perfetto, HAR, JUnit** |
@@ -68,12 +69,13 @@ cargo run -p oxium-cli -- run -v
 cargo run -p oxium-cli -- report
 ```
 
-### 3. Author Clean, Deterministic Specs (`tests/test_checkout.py`)
+### 3. Author Clean, Deterministic Specs (Python or TypeScript)
 
+**Python (`pytest`):**
 ```python
+from oxium import expect
+
 def test_login_and_payment_retry(app, net):
-    # Scoped strictly to THIS device & THIS test; auto-reset on teardown.
-    # Static shared mappings in `tests/mocks/mappings/*.json` load automatically via `oxium.toml`.
     payment_stub = (
         net.sequence("POST", "/v2/payments")
         .then_respond(503, json_body={"error": "gateway_timeout"})
@@ -81,16 +83,40 @@ def test_login_and_payment_retry(app, net):
         .register()
     )
 
-    # Works identically across Android Views/Compose, iOS UIKit/SwiftUI, and React Native
     app.id("email_input").type_text("qa@oxium.dev")
     app.id("login_submit_btn").tap()
 
-    app.text("Hello, Enterprise QA").assert_visible()
+    expect(app.id("dashboard_greeting")).to_have_text("Hello, Enterprise QA")
     app.role("button", text="Pay Now").tap()
-    app.text("Payment confirmed").assert_visible()
+    expect(app.text("Payment confirmed")).to_be_visible()
 
-    assert payment_stub.call_count == 2
-    net.assert_called("POST", "/v2/payments", times=2)
+    expect(payment_stub).to_have_been_called(times=2)
+    expect(net).to_have_no_unmocked_requests()
+```
+
+**TypeScript (`Vitest` / `napi-rs`):**
+```ts
+import { test } from "vitest";
+import { connect, expect } from "oxium";
+
+test("login and payment retry", async () => {
+  const { app, net } = await connect();
+  const paymentStub = net
+    .sequence("POST", "/v2/payments")
+    .thenRespond(503, { jsonBody: { error: "gateway_timeout" } })
+    .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
+    .register();
+
+  await app.id("email_input").typeText("rn-dev@oxium.dev");
+  await app.id("login_submit_btn").tap();
+
+  await expect(app.id("dashboard_greeting")).toHaveText("Hello, Enterprise QA");
+  await app.role("button", { text: "Pay Now" }).tap();
+  await expect(app.text("Payment confirmed")).toBeVisible();
+
+  await expect(paymentStub).toHaveBeenCalled({ times: 2 });
+  await expect(net).toHaveNoUnmockedRequests();
+});
 ```
 
 ### 4. Causal UI + MITM Recorder & Agentic MCP Server
@@ -133,7 +159,8 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 | [`crates/oxium-reporter`](crates/oxium-reporter) | In-RAM flight-recorder ring buffer, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
 | [`crates/oxium-mcp`](crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (8 tools, 3 resources) for AI-driven mobile exploration and spec generation |
 | [`crates/oxium-cli`](crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `report`, `mcp`) |
-| [`crates/oxium-py`](crates/oxium-py) & [`python/oxium`](python/oxium) | Zero-logic `PyO3` (`abi3-py310`) bindings, typed Python DSL, and `pytest11` plugin |
+| [`crates/oxium-py`](crates/oxium-py) & [`python/oxium`](python/oxium) | Zero-logic `PyO3` (`abi3-py310`) bindings, `expect()` Python DSL, and `pytest11` plugin |
+| [`crates/oxium-node`](crates/oxium-node) & [`packages/oxium`](packages/oxium) | Zero-logic `napi-rs` Node.js bindings and strongly typed TypeScript (`Vitest`) `expect()` SDK |
 | [`agents/android-daemon`](agents/android-daemon) | Kotlin `app_process` (`UID 2000`) micro-daemon writing native `AccessibilityNodeInfo` directly to `OXUI` byte buffers |
 | [`agents/ios-daemon`](agents/ios-daemon) | Swift `XCTest` micro-daemon speaking the `OX` / `OXUI` binary frame protocol |
 

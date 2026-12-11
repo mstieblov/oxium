@@ -160,6 +160,14 @@ impl FlatUiNode {
         (self.flags & node_flags::CLICKABLE) != 0
     }
 
+    pub fn is_checked(&self) -> bool {
+        (self.flags & node_flags::CHECKED) != 0
+    }
+
+    pub fn is_focused(&self) -> bool {
+        (self.flags & node_flags::FOCUSED) != 0
+    }
+
     pub fn role_enum(&self) -> UiRole {
         UiRole::from_u16(self.role)
     }

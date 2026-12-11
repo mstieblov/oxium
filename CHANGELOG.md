@@ -27,5 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Bounded in-RAM frame ring buffer (`0` disk writes when tests pass under `on-failure`) flushing PNG failure screenshots, ring-buffer frames, Google Perfetto traces (`trace.perfetto.json`), redacted HAR 1.2 archives, UI hierarchy dumps, JUnit XML (with CI attachments), GitHub Actions summaries, and a single-file offline HTML Trace & Frame-Scrubber Viewer (`reports/index.html`).
 - **Agentic Spec Authoring MCP Server (`oxium-mcp` / `oxium mcp`):**
   - Built-in JSON-RPC 2.0 `stdio` MCP server exposing 8 agentic tools and 3 live resources for zero-hallucination AI test authoring and self-healing.
-- **Zero-Logic Python SDK & CLI (`oxium-py`, `oxium-cli`):**
-  - `PyO3` (`abi3-py310`) GIL-detaching native extension, typed `oxium` Python package, `pytest11` plugin (`app` & `net` fixtures), and `oxium` CLI (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `report`, `mcp`).
+- **Zero-Logic Python & TypeScript SDKs + Rust `expect(...)` Engine (`oxium-py`, `oxium-node`, `oxium-cli`):**
+  - Rust-backed auto-retrying UI (`to_be_visible`, `to_be_enabled`, `to_be_checked`, `to_have_text`, `to_contain_text`, `to_match_text`, `to_have_count`) and network (`to_have_been_called`, `to_have_called`, `to_have_no_unmocked_requests`) assertions.
+  - `PyO3` (`abi3-py310`) GIL-detaching Python SDK + `pytest11` plugin (`app` & `net` fixtures).
+  - `napi-rs` asynchronous Node.js native addon (`crates/oxium-node`) + strongly typed TypeScript (`Vitest`) SDK (`packages/oxium`).
+  - `oxium` CLI (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `report`, `mcp`).

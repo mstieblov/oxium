@@ -7,11 +7,13 @@ use http::Request;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use oxium_protocol::{
-    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, NodeBuilder, Opcode,
-    PlatformKind, RecordedTouchEvent, RectI16, Selector, UiArenaSnapshot, UiRole, WireFrame, flags,
-    node_flags, read_frame, render_arena_wireframe_png, synthesize_resilient_selector, write_frame,
+    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, ExpectCondition, NodeBuilder,
+    Opcode, PlatformKind, RecordedTouchEvent, RectI16, Selector, UiArenaSnapshot, UiRole,
+    WireFrame, flags, node_flags, read_frame, render_arena_wireframe_png,
+    synthesize_resilient_selector, write_frame,
 };
 use parking_lot::Mutex;
+use regex::Regex;
 use serde_json::json;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
@@ -27,6 +29,7 @@ enum VirtualScreen {
     Dashboard {
         user_name: String,
         balance_text: String,
+        biometrics_enabled: bool,
         payment_status: Option<String>,
     },
 }
@@ -200,59 +203,84 @@ async fn execute_atomic_on_device(
     let mut stable_streak: u8 = 0;
     let mut prev_hash: Option<u64> = None;
     let mut prev_bounds: Option<RectI16> = None;
+    let mut last_failure_reason: Option<String>;
 
     loop {
         let arena = build_arena(&mut state.lock(), epoch);
         let matches = req.selector.resolve(&arena);
 
-        if matches!(req.action, AtomicAction::AssertNotVisible) {
-            if matches.is_empty() {
-                return ActionResponse {
-                    ok: true,
-                    settled_frames: stable_streak.max(1),
-                    elapsed_ms: started.elapsed().as_millis() as u64,
-                    matched_bounds: None,
-                    matched_text: None,
-                    diagnostic: None,
-                };
-            }
-        } else if matches.len() == 1 {
-            let idx = matches[0];
-            let bounds = arena.nodes[idx].bounds;
-            let tree_hash = arena.structural_quiescence_hash();
-
-            if prev_hash == Some(tree_hash) && prev_bounds == Some(bounds) {
-                stable_streak = stable_streak.saturating_add(1);
-            } else {
-                stable_streak = 1;
-                prev_hash = Some(tree_hash);
-                prev_bounds = Some(bounds);
-            }
-
-            if stable_streak >= required_stable {
-                let matched_text = arena.node_text(idx).map(str::to_owned);
-                if !matches!(req.action, AtomicAction::AssertVisible) {
-                    apply_interaction(state, idx, &arena, &req.action, proxy_addr).await;
+        let eval = evaluate_action_candidate(&arena, &matches, &req.action);
+        match eval {
+            CandidateEval::SatisfiedNoElement => {
+                let tree_hash = arena.structural_quiescence_hash();
+                if prev_hash == Some(tree_hash) {
+                    stable_streak = stable_streak.saturating_add(1);
+                } else {
+                    stable_streak = 1;
+                    prev_hash = Some(tree_hash);
                 }
-                return ActionResponse {
-                    ok: true,
-                    settled_frames: stable_streak,
-                    elapsed_ms: started.elapsed().as_millis() as u64,
-                    matched_bounds: Some(bounds),
-                    matched_text,
-                    diagnostic: None,
-                };
+                if stable_streak >= required_stable {
+                    return ActionResponse {
+                        ok: true,
+                        settled_frames: stable_streak,
+                        elapsed_ms: started.elapsed().as_millis() as u64,
+                        matched_bounds: None,
+                        matched_text: None,
+                        diagnostic: None,
+                    };
+                }
+                last_failure_reason = None;
             }
-        } else {
-            stable_streak = 0;
-            prev_hash = None;
-            prev_bounds = None;
+            CandidateEval::SatisfiedSingle(idx) => {
+                let bounds = arena.nodes[idx].bounds;
+                let tree_hash = arena.structural_quiescence_hash();
+
+                if prev_hash == Some(tree_hash) && prev_bounds == Some(bounds) {
+                    stable_streak = stable_streak.saturating_add(1);
+                } else {
+                    stable_streak = 1;
+                    prev_hash = Some(tree_hash);
+                    prev_bounds = Some(bounds);
+                }
+
+                if stable_streak >= required_stable {
+                    let matched_text = arena.node_text(idx).map(str::to_owned);
+                    if !matches!(
+                        req.action,
+                        AtomicAction::AssertVisible | AtomicAction::Expect { .. }
+                    ) {
+                        apply_interaction(state, idx, &arena, &req.action, proxy_addr).await;
+                    }
+                    return ActionResponse {
+                        ok: true,
+                        settled_frames: stable_streak,
+                        elapsed_ms: started.elapsed().as_millis() as u64,
+                        matched_bounds: Some(bounds),
+                        matched_text,
+                        diagnostic: None,
+                    };
+                }
+                last_failure_reason = None;
+            }
+            CandidateEval::Mismatch(reason) => {
+                stable_streak = 0;
+                prev_hash = None;
+                prev_bounds = None;
+                last_failure_reason = Some(reason);
+            }
         }
 
         if started.elapsed() >= deadline {
             let visible_ids: Vec<String> = (0..arena.nodes.len())
                 .filter_map(|i| arena.node_test_id(i).map(str::to_owned))
                 .collect();
+            let detail = last_failure_reason.unwrap_or_else(|| {
+                format!(
+                    "selector {:?} matched {} nodes",
+                    req.selector,
+                    matches.len()
+                )
+            });
             return ActionResponse {
                 ok: false,
                 settled_frames: stable_streak,
@@ -260,9 +288,7 @@ async fn execute_atomic_on_device(
                 matched_bounds: None,
                 matched_text: None,
                 diagnostic: Some(format!(
-                    "selector {:?} matched {} nodes after {}ms (visible test_ids: {:?})",
-                    req.selector,
-                    matches.len(),
+                    "{detail} after {}ms (visible test_ids: {:?})",
                     started.elapsed().as_millis(),
                     visible_ids
                 )),
@@ -270,6 +296,138 @@ async fn execute_atomic_on_device(
         }
 
         tokio::time::sleep(Duration::from_millis(8)).await;
+    }
+}
+
+enum CandidateEval {
+    SatisfiedNoElement,
+    SatisfiedSingle(usize),
+    Mismatch(String),
+}
+
+fn evaluate_action_candidate(
+    arena: &UiArenaSnapshot,
+    matches: &[usize],
+    action: &AtomicAction,
+) -> CandidateEval {
+    match action {
+        AtomicAction::AssertNotVisible
+        | AtomicAction::Expect {
+            condition: ExpectCondition::NotToBeVisible,
+        } => {
+            if matches.is_empty() {
+                CandidateEval::SatisfiedNoElement
+            } else {
+                CandidateEval::Mismatch(format!(
+                    "expected element not to be visible, but matched {} visible node(s)",
+                    matches.len()
+                ))
+            }
+        }
+        AtomicAction::Expect {
+            condition: ExpectCondition::ToHaveCount { count },
+        } => {
+            if matches.len() == *count {
+                if matches.len() == 1 {
+                    CandidateEval::SatisfiedSingle(matches[0])
+                } else {
+                    CandidateEval::SatisfiedNoElement
+                }
+            } else {
+                CandidateEval::Mismatch(format!(
+                    "expected count {count}, actual count {}",
+                    matches.len()
+                ))
+            }
+        }
+        AtomicAction::Expect { condition } => {
+            if matches.len() != 1 {
+                return CandidateEval::Mismatch(format!(
+                    "expected 1 matching visible element for {condition:?}, got {}",
+                    matches.len()
+                ));
+            }
+            let idx = matches[0];
+            let node = &arena.nodes[idx];
+            let actual_text = arena.node_text(idx).unwrap_or("");
+
+            match condition {
+                ExpectCondition::ToBeVisible => CandidateEval::SatisfiedSingle(idx),
+                ExpectCondition::ToBeEnabled => {
+                    if node.is_enabled() {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch("expected element to be enabled, but it is disabled".into())
+                    }
+                }
+                ExpectCondition::ToBeDisabled => {
+                    if !node.is_enabled() {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch("expected element to be disabled, but it is enabled".into())
+                    }
+                }
+                ExpectCondition::ToBeChecked => {
+                    if node.is_checked() {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch("expected element to be checked, but it is unchecked".into())
+                    }
+                }
+                ExpectCondition::NotToBeChecked => {
+                    if !node.is_checked() {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch("expected element not to be checked, but it is checked".into())
+                    }
+                }
+                ExpectCondition::ToBeFocused => {
+                    if node.is_focused() {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch("expected element to be focused".into())
+                    }
+                }
+                ExpectCondition::ToHaveText { expected } => {
+                    if actual_text == expected {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch(format!(
+                            "expected text {expected:?}, actual text {actual_text:?}"
+                        ))
+                    }
+                }
+                ExpectCondition::ToContainText { substring } => {
+                    if actual_text.contains(substring) {
+                        CandidateEval::SatisfiedSingle(idx)
+                    } else {
+                        CandidateEval::Mismatch(format!(
+                            "expected text containing {substring:?}, actual text {actual_text:?}"
+                        ))
+                    }
+                }
+                ExpectCondition::ToMatchText { pattern } => match Regex::new(pattern) {
+                    Ok(re) if re.is_match(actual_text) => CandidateEval::SatisfiedSingle(idx),
+                    Ok(_) => CandidateEval::Mismatch(format!(
+                        "expected text matching /{pattern}/, actual text {actual_text:?}"
+                    )),
+                    Err(e) => CandidateEval::Mismatch(format!("invalid regex /{pattern}/: {e}")),
+                },
+                ExpectCondition::NotToBeVisible | ExpectCondition::ToHaveCount { .. } => {
+                    unreachable!()
+                }
+            }
+        }
+        _ => {
+            if matches.len() == 1 {
+                CandidateEval::SatisfiedSingle(matches[0])
+            } else {
+                CandidateEval::Mismatch(format!(
+                    "expected unique visible element, matched {}",
+                    matches.len()
+                ))
+            }
+        }
     }
 }
 
@@ -326,6 +484,7 @@ async fn apply_interaction(
                         *state.lock() = VirtualScreen::Dashboard {
                             user_name,
                             balance_text: balance,
+                            biometrics_enabled: false,
                             payment_status: None,
                         };
                     }
@@ -375,6 +534,14 @@ async fn apply_interaction(
                 let mut guard = state.lock();
                 if let VirtualScreen::Dashboard { payment_status, .. } = &mut *guard {
                     *payment_status = Some(final_status);
+                }
+            } else if tid == "biometric_switch" {
+                let mut guard = state.lock();
+                if let VirtualScreen::Dashboard {
+                    biometrics_enabled, ..
+                } = &mut *guard
+                {
+                    *biometrics_enabled = !*biometrics_enabled;
                 }
             }
         }
@@ -489,6 +656,7 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
         VirtualScreen::Dashboard {
             user_name,
             balance_text,
+            biometrics_enabled,
             payment_status,
         } => {
             arena.push_node(NodeBuilder {
@@ -507,6 +675,19 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
                 text: Some(balance_text),
                 ..Default::default()
             });
+            let mut switch_flags = node_flags::VISIBLE | node_flags::ENABLED | node_flags::CLICKABLE;
+            if *biometrics_enabled {
+                switch_flags |= node_flags::CHECKED;
+            }
+            arena.push_node(NodeBuilder {
+                parent_idx: Some(root),
+                role: UiRole::Switch,
+                flags: switch_flags,
+                bounds: RectI16::new(80, 560, 320, 100),
+                test_id: Some("biometric_switch"),
+                label: Some("Biometric Login"),
+                ..Default::default()
+            });
             arena.push_node(NodeBuilder {
                 parent_idx: Some(root),
                 role: UiRole::Button,
@@ -517,6 +698,16 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
                 text: Some("Pay Now"),
                 ..Default::default()
             });
+            for idx in 1..=3 {
+                arena.push_node(NodeBuilder {
+                    parent_idx: Some(root),
+                    role: UiRole::ListItem,
+                    bounds: RectI16::new(80, 1120 + (idx * 90), 920, 80),
+                    test_id: Some(&format!("recent_tx_{idx}")),
+                    text: Some(&format!("Invoice #{idx}04")),
+                    ..Default::default()
+                });
+            }
             if let Some(status) = payment_status {
                 arena.push_node(NodeBuilder {
                     parent_idx: Some(root),

@@ -11,6 +11,7 @@ members = [
     "crates/oxium-mcp",
     "crates/oxium-cli",
     "crates/oxium-py",
+    "crates/oxium-node",
 ]
 
 [workspace.package]
@@ -27,6 +28,9 @@ http-body-util = "0.1"
 hyper = { version = "1.6", features = ["http1", "http2", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto", "client-legacy"] }
 lz4_flex = { version = "0.11", default-features = false, features = ["std"] }
+napi = { version = "2", default-features = false, features = ["napi8", "async", "tokio_rt"] }
+napi-build = "2"
+napi-derive = "2"
 parking_lot = "0.12"
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 rcgen = { version = "0.14", features = ["pem", "x509-parser"] }

@@ -52,6 +52,19 @@ jobs:
           ./target/debug/oxium run -v
           ./target/debug/oxium report
 
+      - name: Setup Node.js 22 & verify TypeScript (napi-rs + Vitest) SDK
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build oxium-node addon, typecheck & run Vitest E2E suite
+        run: |
+          cargo build -p oxium-node
+          cp target/debug/liboxium_node.so packages/oxium/oxium.node
+          npm --prefix packages/oxium install
+          npm --prefix packages/oxium run typecheck
+          npm --prefix packages/oxium test
+
       - name: Upload Oxium HTML Trace, JUnit XML & Flight Reports
         if: always()
         uses: actions/upload-artifact@v4

@@ -6,8 +6,8 @@ use oxium_adb::{AdbClient, AdbError};
 use oxium_ios::{IosDeviceManager, IosError};
 use oxium_netmock::{CaError, MitmCa, MitmProxyServer, WireMockError, WireMockStore};
 use oxium_protocol::{
-    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, RecordedTouchEvent, Selector,
-    UiArenaSnapshot, render_arena_wireframe_png,
+    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, NetworkExpectation,
+    RecordedTouchEvent, Selector, UiArenaSnapshot, render_arena_wireframe_png,
 };
 use oxium_reporter::{
     ActionStepTrace, ArtifactPolicy, CompletedTestRecord, FlightRecorder, ReporterError,
@@ -42,6 +42,8 @@ pub enum OxiumError {
         action: AtomicAction,
         reason: String,
     },
+    #[error("network expectation failed: {0}")]
+    NetworkExpectationFailed(String),
 }
 
 #[derive(Clone, Debug)]
@@ -329,6 +331,160 @@ impl OxiumSession {
         let limit = Duration::from_millis(max_wait_ms);
         while self.store().in_flight_count() > 0 && started.elapsed() < limit {
             tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Auto-retrying network & WireMock expectation evaluated in Rust up to `timeout_ms`.
+    pub async fn expect_network(
+        &self,
+        expectation: NetworkExpectation,
+        timeout_ms: Option<u64>,
+    ) -> Result<(), OxiumError> {
+        let budget = Duration::from_millis(
+            timeout_ms
+                .unwrap_or(self.config.project.default_timeout_ms)
+                .max(30),
+        );
+        let started = Instant::now();
+
+        loop {
+            let in_flight = self.store().in_flight_count();
+            let check: Result<(), (bool, String)> = match &expectation {
+                NetworkExpectation::StubCalled {
+                    stub_id,
+                    times,
+                    min_times,
+                } => {
+                    let count = self.store().stub_call_count(stub_id);
+                    if let Some(exact) = *times {
+                        if count > exact {
+                            // Monotonic counter already exceeded `exact` -> fail immediately
+                            Err((
+                                true,
+                                format!(
+                                    "expected stub '{stub_id}' to be called {exact} time(s), already called {count} time(s)"
+                                ),
+                            ))
+                        } else if count == exact && in_flight == 0 {
+                            Ok(())
+                        } else {
+                            Err((
+                                false,
+                                format!(
+                                    "expected stub '{stub_id}' to be called {exact} time(s), got {count}"
+                                ),
+                            ))
+                        }
+                    } else {
+                        let min_req = min_times.unwrap_or(1);
+                        if count >= min_req {
+                            Ok(())
+                        } else {
+                            Err((
+                                false,
+                                format!(
+                                    "expected stub '{stub_id}' to be called at least {min_req} time(s), got {count}"
+                                ),
+                            ))
+                        }
+                    }
+                }
+                NetworkExpectation::EndpointCalled {
+                    method,
+                    url_path,
+                    times,
+                    status,
+                } => {
+                    let exchanges = self.store().captured_exchanges();
+                    let matched: Vec<_> = exchanges
+                        .iter()
+                        .filter(|ex| {
+                            ex.method.eq_ignore_ascii_case(method)
+                                && ex.path_and_query.split_once('?').map_or(
+                                    ex.path_and_query.as_str(),
+                                    |(p, _)| p,
+                                ) == url_path
+                                && status.is_none_or(|st| ex.response_status == st)
+                        })
+                        .collect();
+                    let count = matched.len();
+
+                    if let Some(exact) = *times {
+                        if count > exact {
+                            Err((
+                                true,
+                                format!(
+                                    "expected {method} {url_path} to be called {exact} time(s), already called {count} time(s)"
+                                ),
+                            ))
+                        } else if count == exact && in_flight == 0 {
+                            Ok(())
+                        } else {
+                            Err((
+                                false,
+                                format!(
+                                    "expected {method} {url_path} to be called {exact} time(s), got {count}"
+                                ),
+                            ))
+                        }
+                    } else if count >= 1 {
+                        Ok(())
+                    } else {
+                        Err((
+                            false,
+                            format!(
+                                "expected {method} {url_path} to be called at least once, got 0 calls"
+                            ),
+                        ))
+                    }
+                }
+                NetworkExpectation::NoUnmockedRequests => {
+                    if in_flight > 0 {
+                        Err((false, format!("{in_flight} request(s) still in flight")))
+                    } else {
+                        let leaks: Vec<String> = self
+                            .store()
+                            .captured_exchanges()
+                            .into_iter()
+                            .filter(|ex| ex.response_status == 599 || ex.matched_stub_id.is_none())
+                            .map(|ex| {
+                                format!(
+                                    "{} {}://{}{} ({})",
+                                    ex.method,
+                                    ex.scheme,
+                                    ex.host,
+                                    ex.path_and_query,
+                                    ex.response_status
+                                )
+                            })
+                            .collect();
+                        if leaks.is_empty() {
+                            Ok(())
+                        } else {
+                            Err((
+                                true,
+                                format!("detected unmocked request(s): {}", leaks.join(", ")),
+                            ))
+                        }
+                    }
+                }
+            };
+
+            match check {
+                Ok(()) => return Ok(()),
+                Err((true, fatal_msg)) => {
+                    return Err(OxiumError::NetworkExpectationFailed(fatal_msg));
+                }
+                Err((false, pending_msg)) => {
+                    if started.elapsed() >= budget {
+                        return Err(OxiumError::NetworkExpectationFailed(format!(
+                            "{pending_msg} (timed out after {}ms)",
+                            started.elapsed().as_millis()
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_millis(8)).await;
+                }
+            }
         }
     }
 

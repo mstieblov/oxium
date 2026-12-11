@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, overload
 
 from oxium._oxium import NativeSession
 
 __all__ = [
     "AppDriver",
     "ElementLocator",
+    "LocatorAssertions",
     "NativeSession",
+    "NetworkAssertions",
     "NetworkController",
+    "StubAssertions",
     "StubBuilder",
     "StubHandle",
     "connect",
+    "expect",
 ]
 
 
@@ -81,10 +85,14 @@ class ElementLocator:
         )
 
     def assert_visible(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
-        return self._act({"op": "assert_visible"}, timeout_ms=timeout_ms)
+        return self._act(
+            {"op": "expect", "condition": "to_be_visible"}, timeout_ms=timeout_ms
+        )
 
     def assert_not_visible(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
-        return self._act({"op": "assert_not_visible"}, timeout_ms=timeout_ms)
+        return self._act(
+            {"op": "expect", "condition": "not_to_be_visible"}, timeout_ms=timeout_ms
+        )
 
     def _act(
         self, action: dict[str, Any], *, timeout_ms: int | None = None
@@ -258,21 +266,132 @@ class NetworkController:
 
     def assert_called(
         self, method: str, url_path: str, *, times: int | None = None
-    ) -> list[dict[str, Any]]:
-        method_up = method.upper()
-        matched = [
-            ex
-            for ex in self.exchanges()
-            if ex["method"].upper() == method_up
-            and ex["path_and_query"].split("?", 1)[0] == url_path
-        ]
-        if times is not None and len(matched) != times:
-            raise AssertionError(
-                f"Expected {method_up} {url_path} to be called {times} time(s), "
-                f"got {len(matched)}"
-            )
-        if times is None and not matched:
-            raise AssertionError(
-                f"Expected {method_up} {url_path} to be called at least once, got 0 calls"
-            )
-        return matched
+    ) -> None:
+        NetworkAssertions(self, timeout_ms=None).to_have_called(
+            method, url_path, times=times
+        )
+
+
+@dataclass(frozen=True)
+class LocatorAssertions:
+    """Playwright-style auto-retrying UI assertions executed inside Rust's 3-frame XXH3 quiescence loop."""
+
+    _locator: ElementLocator
+    _timeout_ms: int | None = None
+
+    def to_be_visible(self) -> dict[str, Any]:
+        return self._check({"condition": "to_be_visible"})
+
+    def not_to_be_visible(self) -> dict[str, Any]:
+        return self._check({"condition": "not_to_be_visible"})
+
+    def to_be_enabled(self) -> dict[str, Any]:
+        return self._check({"condition": "to_be_enabled"})
+
+    def to_be_disabled(self) -> dict[str, Any]:
+        return self._check({"condition": "to_be_disabled"})
+
+    def to_be_checked(self) -> dict[str, Any]:
+        return self._check({"condition": "to_be_checked"})
+
+    def not_to_be_checked(self) -> dict[str, Any]:
+        return self._check({"condition": "not_to_be_checked"})
+
+    def to_be_focused(self) -> dict[str, Any]:
+        return self._check({"condition": "to_be_focused"})
+
+    def to_have_text(self, expected: str) -> dict[str, Any]:
+        return self._check({"condition": "to_have_text", "expected": expected})
+
+    def to_contain_text(self, substring: str) -> dict[str, Any]:
+        return self._check({"condition": "to_contain_text", "substring": substring})
+
+    def to_match_text(self, pattern: str) -> dict[str, Any]:
+        return self._check({"condition": "to_match_text", "pattern": pattern})
+
+    def to_have_count(self, count: int) -> dict[str, Any]:
+        return self._check({"condition": "to_have_count", "count": count})
+
+    def _check(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self._locator._act(
+            {"op": "expect", **payload}, timeout_ms=self._timeout_ms
+        )
+
+
+@dataclass(frozen=True)
+class StubAssertions:
+    """Auto-retrying WireMock stub call assertions executed inside Rust."""
+
+    _stub: StubHandle
+    _timeout_ms: int | None = None
+
+    def to_have_been_called(
+        self, *, times: int | None = None, min_times: int | None = None
+    ) -> None:
+        exp: dict[str, Any] = {
+            "kind": "stub_called",
+            "stub_id": self._stub.stub_id,
+            "times": times,
+            "min_times": min_times,
+        }
+        self._stub._session.expect_network_json(json.dumps(exp), self._timeout_ms)
+
+
+@dataclass(frozen=True)
+class NetworkAssertions:
+    """Auto-retrying MITM proxy & WireMock traffic assertions executed inside Rust."""
+
+    _net: NetworkController
+    _timeout_ms: int | None = None
+
+    def to_have_called(
+        self,
+        method: str,
+        url_path: str,
+        *,
+        times: int | None = None,
+        status: int | None = None,
+    ) -> None:
+        exp: dict[str, Any] = {
+            "kind": "endpoint_called",
+            "method": method.upper(),
+            "url_path": url_path,
+            "times": times,
+            "status": status,
+        }
+        self._net._session.expect_network_json(json.dumps(exp), self._timeout_ms)
+
+    def to_have_no_unmocked_requests(self) -> None:
+        self._net._session.expect_network_json(
+            json.dumps({"kind": "no_unmocked_requests"}), self._timeout_ms
+        )
+
+
+@overload
+def expect(
+    target: ElementLocator, *, timeout_ms: int | None = None
+) -> LocatorAssertions: ...
+@overload
+def expect(target: StubHandle, *, timeout_ms: int | None = None) -> StubAssertions: ...
+@overload
+def expect(
+    target: NetworkController, *, timeout_ms: int | None = None
+) -> NetworkAssertions: ...
+
+
+def expect(
+    target: ElementLocator | StubHandle | NetworkController,
+    *,
+    timeout_ms: int | None = None,
+) -> LocatorAssertions | StubAssertions | NetworkAssertions:
+    """Playwright-style auto-retrying mobile UI and MITM WireMock assertion entry point."""
+    if isinstance(target, ElementLocator):
+        return LocatorAssertions(target, timeout_ms)
+    if isinstance(target, StubHandle):
+        return StubAssertions(target, timeout_ms)
+    if isinstance(target, NetworkController):
+        return NetworkAssertions(target, timeout_ms)
+    raise TypeError(
+        f"Unsupported expect() target: {type(target).__name__} "
+        "(expected ElementLocator, StubHandle, or NetworkController)"
+    )
