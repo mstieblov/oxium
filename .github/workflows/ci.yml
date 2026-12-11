@@ -25,10 +25,10 @@ jobs:
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Install uv & Python 3.12
+      - name: Install uv & Python LTS
         uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Verify SemVer release version sync
         run: ./scripts/check-version.sh
@@ -52,10 +52,10 @@ jobs:
           ./target/debug/oxium run -v
           ./target/debug/oxium report
 
-      - name: Setup Node.js 22 & verify TypeScript (napi-rs + Vitest) SDK
+      - name: Setup Node.js Active LTS & verify TypeScript (napi-rs + Vitest) SDK
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "lts/*"
 
       - name: Build oxium-node addon, typecheck & run Vitest E2E suite
         run: |

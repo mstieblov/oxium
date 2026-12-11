@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.7,<2.0"]
+requires = ["maturin>=1.16,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -13,7 +13,7 @@ keywords = ["mobile", "automation", "testing", "android", "ios", "react-native",
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest>=8.0"]
+test = ["pytest>=9.2"]
 
 [project.entry-points.pytest11]
 oxium = "oxium.pytest_plugin"
