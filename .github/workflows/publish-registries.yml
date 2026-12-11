@@ -89,9 +89,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          npm ci
+          npm install
           npm run build
-          if [[ "${DRY_RUN}" == "true" ]]; then
+          if [[ "${DRY_RUN}" == "true" || -z "${NODE_AUTH_TOKEN}" ]]; then
+            echo "[INFO] NPM_TOKEN not set or dry_run=true; validating npm tarball via npm pack --dry-run"
             npm pack --dry-run
           else
             npm publish --provenance --access public
@@ -107,7 +108,9 @@ jobs:
 
       - name: Build abi3 Python wheel & sdist
         run: |
-          uv tool run maturin build --release --sdist --out dist
+          uv venv .venv
+          uv pip install --python .venv/bin/python maturin
+          .venv/bin/maturin build --release --sdist --compatibility linux --out dist
 
       - name: Publish to PyPI (Trusted Publishing OIDC or PYPI_API_TOKEN)
         if: ${{ inputs.dry_run != true }}

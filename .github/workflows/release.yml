@@ -17,10 +17,10 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            archive: oxium-linux-x86_64.tar.gz
+            archive: oxium-cli-linux-x86_64.tar.gz
           - os: macos-latest
             target: aarch64-apple-darwin
-            archive: oxium-macos-arm64.tar.gz
+            archive: oxium-cli-macos-arm64.tar.gz
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -40,12 +40,76 @@ jobs:
       - name: Upload CLI binary asset
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ${{ matrix.archive }}
+          name: cli-${{ matrix.target }}
           path: ${{ matrix.archive }}
+
+  build-python-wheels:
+    name: Build Python abi3 Wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+
+      - name: Build cp310-abi3 wheel & sdist
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python maturin
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            .venv/bin/maturin build --release --sdist --compatibility linux --out dist-py
+          else
+            .venv/bin/maturin build --release --out dist-py
+          fi
+
+      - name: Upload Python wheel & sdist
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-${{ matrix.os }}
+          path: dist-py/*
+
+  build-node-sdk:
+    name: Build Node Addon & npm Package (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x64-gnu
+            lib_file: liboxium_node.so
+          - os: macos-latest
+            platform: darwin-arm64
+            lib_file: liboxium_node.dylib
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Build oxium-node native addon & npm tarball
+        run: |
+          mkdir -p dist-node
+          cargo build --release -p oxium-node
+          cp "target/release/${{ matrix.lib_file }}" "dist-node/oxium.${{ matrix.platform }}.node"
+          if [[ "${{ matrix.platform }}" == "linux-x64-gnu" ]]; then
+            npm --prefix packages/oxium install
+            npm --prefix packages/oxium pack --pack-destination "$PWD/dist-node"
+          fi
+
+      - name: Upload Node addon & tarball
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: node-${{ matrix.platform }}
+          path: dist-node/*
 
   publish-github-release:
     name: Create GitHub Release
-    needs: [build-cli]
+    needs: [build-cli, build-python-wheels, build-node-sdk]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -60,6 +124,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist-assets/*.tar.gz \
+          ls -la dist-assets
+          gh release create "${GITHUB_REF_NAME}" dist-assets/* \
             --title "Oxium ${GITHUB_REF_NAME}" \
             --generate-notes
