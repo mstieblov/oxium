@@ -20,6 +20,15 @@ export interface NativeNodeSessionBinding {
   loadWiremockDir(dirPath: string): number;
   stubCallCount(stubId: string): number;
   capturedExchangesJson(): string;
+  registerWsChannel(urlPath: string, host?: string): string;
+  wsPushText(channelId: string, text: string): void;
+  wsAddAutoReply(
+    channelId: string,
+    matchSubstring: string,
+    replyPayload: string,
+  ): void;
+  wsClose(channelId: string): void;
+  capturedWsFramesJson(): string;
   setNetworkMode(mode: NetworkMode): void;
   resetTestScope(): void;
   beginTest(testName: string): void;
@@ -315,6 +324,55 @@ export interface CapturedExchange {
   matched_stub_id?: string | null;
 }
 
+export interface CapturedWsFrame {
+  mono_ms: number;
+  channel_id?: string | null;
+  scheme: string;
+  host: string;
+  path_and_query: string;
+  direction: "client_to_server" | "server_to_client";
+  payload_text: string;
+  is_binary: boolean;
+}
+
+export class WsChannelHandle {
+  /** @internal */
+  public readonly _session: NativeNodeSessionBinding;
+  public readonly channelId: string;
+  public readonly urlPath: string;
+
+  constructor(
+    session: NativeNodeSessionBinding,
+    channelId: string,
+    urlPath: string,
+  ) {
+    this._session = session;
+    this.channelId = channelId;
+    this.urlPath = urlPath;
+  }
+
+  pushText(text: string): void {
+    this._session.wsPushText(this.channelId, text);
+  }
+
+  pushJson(payload: unknown): void {
+    this._session.wsPushText(this.channelId, JSON.stringify(payload));
+  }
+
+  autoReply(whenContains: string, replyPayload: string | unknown): this {
+    const rendered =
+      typeof replyPayload === "string"
+        ? replyPayload
+        : JSON.stringify(replyPayload);
+    this._session.wsAddAutoReply(this.channelId, whenContains, rendered);
+    return this;
+  }
+
+  close(): void {
+    this._session.wsClose(this.channelId);
+  }
+}
+
 export class NetworkController {
   /** @internal */
   public readonly _session: NativeNodeSessionBinding;
@@ -357,6 +415,17 @@ export class NetworkController {
     return JSON.parse(
       this._session.capturedExchangesJson(),
     ) as CapturedExchange[];
+  }
+
+  ws(urlPath: string, opts?: { host?: string }): WsChannelHandle {
+    const id = this._session.registerWsChannel(urlPath, opts?.host);
+    return new WsChannelHandle(this._session, id, urlPath);
+  }
+
+  wsFrames(): CapturedWsFrame[] {
+    return JSON.parse(
+      this._session.capturedWsFramesJson(),
+    ) as CapturedWsFrame[];
   }
 }
 
@@ -480,6 +549,65 @@ export class NetworkAssertions {
   }
 }
 
+export class WsAssertions {
+  private readonly ws: WsChannelHandle;
+  private readonly timeoutMs?: number;
+
+  constructor(ws: WsChannelHandle, timeoutMs?: number) {
+    this.ws = ws;
+    this.timeoutMs = timeoutMs;
+  }
+
+  async toBeConnected(opts?: { minConnections?: number }): Promise<void> {
+    await this.ws._session.expectNetworkJson(
+      JSON.stringify({
+        kind: "ws_connected",
+        channel_id: this.ws.channelId,
+        min_connections: opts?.minConnections ?? 1,
+      }),
+      this.timeoutMs,
+    );
+  }
+
+  async toHaveReceivedText(opts: {
+    exact?: string;
+    contains?: string;
+    times?: number;
+  }): Promise<void> {
+    await this.ws._session.expectNetworkJson(
+      JSON.stringify({
+        kind: "ws_received_text",
+        channel_id: this.ws.channelId,
+        exact: opts.exact ?? null,
+        contains: opts.contains ?? null,
+        times: opts.times ?? null,
+      }),
+      this.timeoutMs,
+    );
+  }
+
+  async toHaveReceivedJson(expected: unknown): Promise<void> {
+    await this.ws._session.expectNetworkJson(
+      JSON.stringify({
+        kind: "ws_received_json",
+        channel_id: this.ws.channelId,
+        expected,
+      }),
+      this.timeoutMs,
+    );
+  }
+
+  async toBeClosed(): Promise<void> {
+    await this.ws._session.expectNetworkJson(
+      JSON.stringify({
+        kind: "ws_closed",
+        channel_id: this.ws.channelId,
+      }),
+      this.timeoutMs,
+    );
+  }
+}
+
 export function expect(
   target: ElementLocator,
   opts?: ActionOptions,
@@ -489,24 +617,31 @@ export function expect(
   opts?: ActionOptions,
 ): StubAssertions;
 export function expect(
+  target: WsChannelHandle,
+  opts?: ActionOptions,
+): WsAssertions;
+export function expect(
   target: NetworkController,
   opts?: ActionOptions,
 ): NetworkAssertions;
 export function expect(
-  target: ElementLocator | StubHandle | NetworkController,
+  target: ElementLocator | StubHandle | WsChannelHandle | NetworkController,
   opts?: ActionOptions,
-): LocatorAssertions | StubAssertions | NetworkAssertions {
+): LocatorAssertions | StubAssertions | WsAssertions | NetworkAssertions {
   if (target instanceof ElementLocator) {
     return new LocatorAssertions(target, opts?.timeoutMs);
   }
   if (target instanceof StubHandle) {
     return new StubAssertions(target, opts?.timeoutMs);
   }
+  if (target instanceof WsChannelHandle) {
+    return new WsAssertions(target, opts?.timeoutMs);
+  }
   if (target instanceof NetworkController) {
     return new NetworkAssertions(target, opts?.timeoutMs);
   }
   throw new TypeError(
-    "Unsupported expect() target: expected ElementLocator, StubHandle, or NetworkController",
+    "Unsupported expect() target: expected ElementLocator, StubHandle, WsChannelHandle, or NetworkController",
   );
 }
 

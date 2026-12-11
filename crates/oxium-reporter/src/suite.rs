@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use oxium_netmock::CapturedExchange;
+use oxium_netmock::{CapturedExchange, CapturedWsFrame};
 use oxium_protocol::UiArenaSnapshot;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,8 @@ pub struct CompletedTestRecord {
     pub failure_message: Option<String>,
     pub steps: Vec<ActionStepTrace>,
     pub exchanges: Vec<CapturedExchange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ws_frames: Vec<CapturedWsFrame>,
     pub artifacts: TestArtifacts,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_screenshot_b64: Option<String>,
@@ -79,6 +81,7 @@ impl SuiteReportManager {
         final_screenshot_png: Option<Vec<u8>>,
         final_arena: Option<&UiArenaSnapshot>,
         exchanges: Vec<CapturedExchange>,
+        ws_frames: Vec<CapturedWsFrame>,
     ) -> Result<CompletedTestRecord, ReporterError> {
         let slug = sanitize_test_slug(&flight.test_name);
         let test_art_dir = Path::new(&self.config.output_dir)
@@ -128,8 +131,12 @@ impl SuiteReportManager {
         // 3. Perfetto Trace Policy (`trace.perfetto.json`)
         if self.config.trace.should_flush(passed) {
             fs::create_dir_all(&test_art_dir)?;
-            let trace_val =
-                build_perfetto_trace_json(&flight.test_name, &flight.steps, &exchanges);
+            let trace_val = build_perfetto_trace_json(
+                &flight.test_name,
+                &flight.steps,
+                &exchanges,
+                &ws_frames,
+            );
             let path = test_art_dir.join("trace.perfetto.json");
             fs::write(&path, serde_json::to_vec_pretty(&trace_val)?)?;
             artifacts.perfetto_trace_path = Some(path.to_string_lossy().into_owned());
@@ -178,6 +185,7 @@ impl SuiteReportManager {
             failure_message,
             steps: flight.steps,
             exchanges,
+            ws_frames,
             artifacts,
             failure_screenshot_b64,
             recording_preview_b64,

@@ -50,6 +50,18 @@ def test_cross_platform_login_and_stateful_payment_retry(
     expect(net).to_have_called("POST", "/v2/payments", times=2)
     expect(net).to_have_no_unmocked_requests()
 
+    # Live WebSocket (`ws://` / `wss://`) server-push UI update & bidirectional client ACK!
+    ws = net.ws("/v1/orders/stream")
+    app.id("track_live_order_btn").tap()
+    expect(ws).to_be_connected()
+
+    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
+    expect(app.id("live_order_banner")).to_have_text("Order ORD-42: DRIVER_ARRIVED")
+    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
+    ws.close()
+    expect(ws).to_be_closed()
+    assert len(net.ws_frames()) >= 2
+
 
 def test_hermetic_mode_blocks_unmocked_outbound_calls(
     net: NetworkController,

@@ -6,7 +6,9 @@ license.workspace = true
 description = "Embedded Rust MITM HTTP/HTTPS proxy and WireMock-compatible stubbing engine for Oxium"
 
 [dependencies]
+base64.workspace = true
 bytes.workspace = true
+futures-util.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
@@ -17,7 +19,9 @@ regex.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
 tracing.workspace = true

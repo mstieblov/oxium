@@ -58,6 +58,20 @@ describe("Oxium TypeScript SDK (napi-rs) & Rust expect() Engine", () => {
     await expect(net).toHaveCalled("POST", "/v2/payments", { times: 2 });
     await expect(net).toHaveNoUnmockedRequests();
 
+    // Real-time WebSocket (`ws://` / `wss://`) server-push UI update & client ACK assertion!
+    const ws = net.ws("/v1/orders/stream");
+    await app.id("track_live_order_btn").tap();
+    await expect(ws).toBeConnected();
+
+    ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
+    await expect(app.id("live_order_banner")).toHaveText(
+      "Order ORD-77: OUT_FOR_DELIVERY",
+    );
+    await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
+    ws.close();
+    await expect(ws).toBeClosed();
+    vitestExpect(net.wsFrames().length).toBeGreaterThanOrEqual(2);
+
     const png = await app.screenshot();
     vitestExpect(
       png

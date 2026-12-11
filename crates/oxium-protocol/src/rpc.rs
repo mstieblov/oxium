@@ -58,6 +58,27 @@ pub enum NetworkExpectation {
         status: Option<u16>,
     },
     NoUnmockedRequests,
+    WsConnected {
+        channel_id: String,
+        #[serde(default)]
+        min_connections: Option<usize>,
+    },
+    WsReceivedText {
+        channel_id: String,
+        #[serde(default)]
+        exact: Option<String>,
+        #[serde(default)]
+        contains: Option<String>,
+        #[serde(default)]
+        times: Option<usize>,
+    },
+    WsReceivedJson {
+        channel_id: String,
+        expected: serde_json::Value,
+    },
+    WsClosed {
+        channel_id: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

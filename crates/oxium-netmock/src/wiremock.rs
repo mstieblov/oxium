@@ -402,12 +402,15 @@ pub enum NetworkMode {
     Hermetic,
 }
 
-/// Thread-safe, per-device isolated WireMock store + network flight recorder.
+use crate::websocket::WsHub;
+
+/// Thread-safe, per-device isolated WireMock store + WebSocket hub + network flight recorder.
 #[derive(Clone)]
 pub struct WireMockStore {
     mode: Arc<RwLock<NetworkMode>>,
     stubs: Arc<RwLock<Vec<Arc<CompiledStub>>>>,
     exchanges: Arc<RwLock<Vec<CapturedExchange>>>,
+    ws_hub: WsHub,
     next_id: Arc<AtomicU64>,
     in_flight: Arc<AtomicU64>,
 }
@@ -424,9 +427,14 @@ impl WireMockStore {
             mode: Arc::new(RwLock::new(mode)),
             stubs: Arc::new(RwLock::new(Vec::new())),
             exchanges: Arc::new(RwLock::new(Vec::new())),
+            ws_hub: WsHub::new(),
             next_id: Arc::new(AtomicU64::new(1)),
             in_flight: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    pub fn ws_hub(&self) -> &WsHub {
+        &self.ws_hub
     }
 
     pub fn mode(&self) -> NetworkMode {
@@ -581,6 +589,7 @@ impl WireMockStore {
             }
         }
         self.exchanges.write().clear();
+        self.ws_hub.reset_test_scope();
     }
 
     pub fn record_exchange(&self, exchange: CapturedExchange) {

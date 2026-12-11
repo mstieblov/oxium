@@ -19,7 +19,7 @@ It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-int
 | **Device Wire Protocol** | Chatty HTTP JSON + XML dumps (`400–1800ms`) | Custom WS + Grey-box RN hooks | gRPC | **16B Binary Multiplexed Stream + 48B `FlatUiNode` Arena (`2–8ms`)** |
 | **Native + React Native** | Black-box (flaky without sleeps) | Tightly coupled to RN internals | Black-box YAML | **Black-box 3-frame `XXH3` UI Quiescence + MITM Network Idle** |
 | **Test Authoring** | Multi-client boilerplate | JS/TS (`await` every line) | YAML only | **Python (`pytest` / `PyO3`) & TypeScript (`Vitest` / `napi-rs`) + Rust `expect()`** |
-| **Network Mocking / MITM** | External tools required | None built-in | None built-in | **Embedded Rust HTTPS MITM (`rustls` + `rcgen`) + WireMock JSON** |
+| **Network Mocking / MITM** | External tools required | None built-in | None built-in | **Embedded Rust HTTP/HTTPS + `ws://`/`wss://` MITM & WireMock** |
 | **Causal UI + API Recorder** | UI-only inspector | None | UI-only studio | **Monotonic Touch + MITM Correlator -> `pytest` + WireMock `.json`** |
 | **CI Flight Recorder** | Heavy video/XML logs always | Basic artifacts | Cloud-centric | **In-RAM Ring Buffer (`0` disk writes on pass) -> HTML, Perfetto, HAR, JUnit** |
 | **Agentic AI MCP** | External slow XML wrappers | None | None | **Native `oxium mcp` (`~20x` smaller semantic UI digest + live MITM stubbing)** |
@@ -151,7 +151,7 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 | Path | Description |
 | :--- | :--- |
 | [`crates/oxium-protocol`](crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
-| [`crates/oxium-netmock`](crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` MITM proxy and WireMock JSON/sequence engine |
+| [`crates/oxium-netmock`](crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` MITM proxy, WireMock engine, and live WebSocket server-push channels |
 | [`crates/oxium-adb`](crates/oxium-adb) | Pure-Rust async ADB smart-socket client (`127.0.0.1:5037`), reverse proxy tunnels, SHA-256 `app_process` DEX bootstrap |
 | [`crates/oxium-ios`](crates/oxium-ios) | iOS Simulator (`simctl`) lifecycle, zero-prompt keychain Root CA injection, `XCTest` socket transport |
 | [`crates/oxium-core`](crates/oxium-core) | Session supervisor, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, `VirtualLoopback` device |

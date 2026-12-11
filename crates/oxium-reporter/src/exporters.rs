@@ -1,14 +1,15 @@
-use oxium_netmock::CapturedExchange;
+use oxium_netmock::{CapturedExchange, CapturedWsFrame};
 use serde_json::{Value, json};
 
 use crate::flight::ActionStepTrace;
 
-/// Exports UI Action Quiescence spans + MITM HTTP Proxy spans into Google's Trace Event Format
-/// (`trace.perfetto.json` — openable directly in `https://ui.perfetto.dev` or `chrome://tracing`).
+/// Exports UI Action Quiescence spans + MITM HTTP Proxy spans + WebSocket (`ws`/`wss`) frames
+/// into Google's Trace Event Format (`trace.perfetto.json`).
 pub fn build_perfetto_trace_json(
     test_name: &str,
     steps: &[ActionStepTrace],
     exchanges: &[CapturedExchange],
+    ws_frames: &[CapturedWsFrame],
 ) -> Value {
     let mut events: Vec<Value> = vec![
         json!({
@@ -31,6 +32,13 @@ pub fn build_perfetto_trace_json(
             "pid": 1,
             "tid": 2,
             "args": { "name": "2. MITM Proxy & WireMock Engine" }
+        }),
+        json!({
+            "name": "thread_name",
+            "ph": "M",
+            "pid": 1,
+            "tid": 3,
+            "args": { "name": "3. WebSocket (ws/wss) Frame Stream" }
         }),
     ];
 
@@ -67,6 +75,24 @@ pub fn build_perfetto_trace_json(
                 "host": ex.host,
                 "status": ex.response_status,
                 "matched_stub_id": ex.matched_stub_id,
+            }
+        }));
+    }
+
+    for wf in ws_frames {
+        events.push(json!({
+            "name": format!("{:?} {}://{}{}", wf.direction, wf.scheme, wf.host, wf.path_and_query),
+            "cat": "net.websocket",
+            "ph": "X",
+            "pid": 1,
+            "tid": 3,
+            "ts": wf.mono_ms.saturating_mul(1_000),
+            "dur": 500,
+            "args": {
+                "channel_id": wf.channel_id,
+                "direction": wf.direction,
+                "payload": wf.payload_text,
+                "is_binary": wf.is_binary,
             }
         }));
     }

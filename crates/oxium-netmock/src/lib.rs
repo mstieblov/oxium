@@ -1,9 +1,13 @@
 pub mod ca;
 pub mod proxy;
+pub mod websocket;
 pub mod wiremock;
 
 pub use ca::{CaError, MitmCa};
 pub use proxy::MitmProxyServer;
+pub use websocket::{
+    CapturedWsFrame, WsDirection, WsHub, WsMockChannel, WsServerCommand, compute_ws_accept_key,
+};
 pub use wiremock::{
     CapturedExchange, IncomingRequestView, NetworkMode, ResolvedMockResponse, ValueMatcher,
     WireMockError, WireMockMapping, WireMockRequestPattern, WireMockResponseDef, WireMockStore,
@@ -300,6 +304,111 @@ mod tests {
         let body = resp.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], br#"{"live":42}"#);
         assert_eq!(store.captured_exchanges()[0].matched_stub_id, None);
+        proxy.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn wss_connect_mitm_mock_channel_and_ws_upstream_relay_work() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio::net::TcpListener;
+        use tokio_tungstenite::{accept_async, client_async, tungstenite::protocol::Message};
+
+        let ca = MitmCa::generate().unwrap();
+        let store = WireMockStore::new(NetworkMode::Hybrid);
+
+        // 1. Register a mocked `wss://realtime.bank.internal/v1/stream` channel & queue a pre-connect server push!
+        let mock_ch = store.ws_hub().register_channel(
+            "/v1/stream".into(),
+            Some("realtime.bank.internal".into()),
+            true,
+        );
+        mock_ch.push_command(WsServerCommand::Text(r#"{"event":"WELCOME"}"#.into()));
+        mock_ch.add_auto_reply("SUBSCRIBE".into(), r#"{"event":"SUBSCRIBED"}"#.into());
+
+        let proxy = MitmProxyServer::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::clone(&ca),
+            store.clone(),
+            Instant::now(),
+        )
+        .await
+        .unwrap();
+
+        // Connect through HTTP CONNECT tunnel -> TLS handshake -> WSS Upgrade!
+        let mut tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+        tcp.write_all(
+            b"CONNECT realtime.bank.internal:443 HTTP/1.1\r\nHost: realtime.bank.internal:443\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut buf = [0u8; 128];
+        let n = tcp.read(&mut buf).await.unwrap();
+        assert!(std::str::from_utf8(&buf[..n]).unwrap().starts_with("HTTP/1.1 200"));
+
+        let mut roots = RootCertStore::empty();
+        roots.add(ca.ca_cert_der()).unwrap();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let tls_cfg = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let sni = ServerName::try_from("realtime.bank.internal").unwrap();
+        let tls = TlsConnector::from(Arc::new(tls_cfg)).connect(sni, tcp).await.unwrap();
+
+        let (mut wss, _) = client_async("wss://realtime.bank.internal/v1/stream?token=1", tls)
+            .await
+            .unwrap();
+
+        // Persistent WSS socket must NOT inflate `in_flight_count()`!
+        assert_eq!(store.in_flight_count(), 0);
+
+        // Receive buffered pre-connect server push
+        let first = wss.next().await.unwrap().unwrap();
+        assert_eq!(first.into_text().unwrap().as_str(), r#"{"event":"WELCOME"}"#);
+
+        // Send client frame -> triggers auto-reply + live server push!
+        wss.send(Message::Text(r#"{"cmd":"SUBSCRIBE"}"#.into()))
+            .await
+            .unwrap();
+        let auto = wss.next().await.unwrap().unwrap();
+        assert_eq!(auto.into_text().unwrap().as_str(), r#"{"event":"SUBSCRIBED"}"#);
+
+        mock_ch.push_command(WsServerCommand::Text(r#"{"price":104.5}"#.into()));
+        let pushed = wss.next().await.unwrap().unwrap();
+        assert_eq!(pushed.into_text().unwrap().as_str(), r#"{"price":104.5}"#);
+
+        assert_eq!(mock_ch.active_connections(), 1);
+        assert_eq!(mock_ch.received_texts(), vec![r#"{"cmd":"SUBSCRIBE"}"#]);
+        wss.close(None).await.unwrap();
+
+        // 2. Test Hybrid `ws://` Passthrough Relay to a real upstream WebSocket server!
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (sock, _) = upstream_listener.accept().await.unwrap();
+            let mut up_ws = accept_async(sock).await.unwrap();
+            if let Some(Ok(Message::Text(t))) = up_ws.next().await {
+                let _ = up_ws
+                    .send(Message::Text(format!("UPSTREAM_ECHO:{t}").into()))
+                    .await;
+            }
+        });
+
+        let relay_tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+        let (mut relayed_ws, _) = client_async(
+            format!("ws://{upstream_addr}/live-echo"),
+            relay_tcp,
+        )
+        .await
+        .unwrap();
+        relayed_ws.send(Message::Text("hello-mitm".into())).await.unwrap();
+        let echoed = relayed_ws.next().await.unwrap().unwrap();
+        assert_eq!(echoed.into_text().unwrap().as_str(), "UPSTREAM_ECHO:hello-mitm");
+
+        // Frames from both mocked `wss://` and relayed `ws://` are recorded on `ws_hub`!
+        assert!(store.ws_hub().captured_frames().len() >= 5);
         proxy.shutdown().await;
     }
 }

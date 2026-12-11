@@ -95,10 +95,10 @@ mod tests {
             matched_stub_id: Some("stub-1".into()),
         }];
 
-        let perfetto = build_perfetto_trace_json("t1", &steps, &exchanges);
-        // 3 metadata events + 1 ui.action + 1 net.mitm = 5 events
-        assert_eq!(perfetto["traceEvents"].as_array().unwrap().len(), 5);
-        assert_eq!(perfetto["traceEvents"][3]["ts"], 12_000);
+        let perfetto = build_perfetto_trace_json("t1", &steps, &exchanges, &[]);
+        // 4 metadata events + 1 ui.action + 1 net.mitm = 6 events
+        assert_eq!(perfetto["traceEvents"].as_array().unwrap().len(), 6);
+        assert_eq!(perfetto["traceEvents"][4]["ts"], 12_000);
 
         let har = build_har_1_2_json(&exchanges, &["Authorization".into()]);
         assert_eq!(
@@ -126,6 +126,7 @@ mod tests {
                 Some(vec![137, 80, 78, 71, 13, 10, 26, 10]),
                 Some(&arena),
                 exchanges,
+                Vec::new(),
             )
             .unwrap();
 

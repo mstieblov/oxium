@@ -18,6 +18,9 @@ use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 
 use crate::ca::{CaError, MitmCa};
+use crate::websocket::{
+    compute_ws_accept_key, relay_upstream_ws_upgraded, serve_mock_ws_upgraded,
+};
 use crate::wiremock::{
     CapturedExchange, IncomingRequestView, NetworkMode, WireMockStore,
 };
@@ -174,7 +177,7 @@ async fn handle_outer_request(
                         }
                     });
                     let _ = AutoServerBuilder::new(TokioExecutor::new())
-                        .serve_connection(tls_io, inner_svc)
+                        .serve_connection_with_upgrades(tls_io, inner_svc)
                         .await;
                 }
                 Err(e) => tracing::debug!("CONNECT upgrade failed: {e}"),
@@ -198,12 +201,121 @@ impl Drop for FlightGuard {
 }
 
 async fn dispatch_http_exchange(
-    req: Request<Incoming>,
+    mut req: Request<Incoming>,
     default_scheme: &str,
     tunnel_authority: Option<&str>,
     store: WireMockStore,
     epoch: Instant,
 ) -> Response<BoxBody> {
+    // Check for HTTP/1.1 WebSocket Upgrade (`ws://` on plain proxy, `wss://` inside TLS CONNECT tunnel!)
+    let is_ws_upgrade = req
+        .headers()
+        .get(http::header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+
+    if is_ws_upgrade
+        && let Some(sec_key) = req
+            .headers()
+            .get("sec-websocket-key")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned)
+    {
+        let ws_scheme = if default_scheme == "https" { "wss" } else { "ws" }.to_owned();
+        let host = req
+            .uri()
+            .authority()
+            .map(|a| a.as_str().to_owned())
+            .or_else(|| {
+                req.headers()
+                    .get(http::header::HOST)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned)
+            })
+            .or_else(|| tunnel_authority.map(str::to_owned))
+            .unwrap_or_else(|| "localhost".to_owned());
+        let path_and_query = req
+            .uri()
+            .path_and_query()
+            .map_or("/", |pq| pq.as_str())
+            .to_owned();
+
+        let mode = store.mode();
+        let matched_ch = if mode != NetworkMode::Passthrough {
+            store.ws_hub().match_channel(&host, &path_and_query)
+        } else {
+            None
+        };
+
+        if matched_ch.is_none() && mode == NetworkMode::Hermetic {
+            let diagnostic = json!({
+                "error": "oxium_hermetic_unmocked_websocket",
+                "message": format!("Blocked unmocked WebSocket: {}://{}{}", ws_scheme, host, path_and_query),
+                "suggested_mock": format!("net.ws({:?})", path_and_query.split_once('?').map_or(path_and_query.as_str(), |(p, _)| p))
+            });
+            let payload = serde_json::to_vec_pretty(&diagnostic).unwrap_or_default();
+            store.record_exchange(CapturedExchange {
+                started_mono_ms: epoch.elapsed().as_millis() as u64,
+                duration_ms: 0,
+                method: "WS_UPGRADE".into(),
+                scheme: ws_scheme,
+                host,
+                path_and_query,
+                request_headers: HashMap::new(),
+                request_body: String::new(),
+                response_status: 599,
+                response_headers: HashMap::new(),
+                response_body: String::from_utf8_lossy(&payload).into_owned(),
+                matched_stub_id: None,
+            });
+            return Response::builder()
+                .status(StatusCode::from_u16(599).unwrap())
+                .header("content-type", "application/json")
+                .body(Full::new(Bytes::from(payload)))
+                .unwrap();
+        }
+
+        let accept_key = compute_ws_accept_key(&sec_key);
+        let hub = store.ws_hub().clone();
+        let on_upgrade = hyper::upgrade::on(&mut req);
+        tokio::spawn(async move {
+            if let Ok(upgraded) = on_upgrade.await {
+                if let Some(ch) = matched_ch {
+                    serve_mock_ws_upgraded(
+                        upgraded,
+                        ch,
+                        hub,
+                        ws_scheme,
+                        host,
+                        path_and_query,
+                        epoch,
+                    )
+                    .await;
+                } else {
+                    relay_upstream_ws_upgraded(
+                        upgraded,
+                        hub,
+                        ws_scheme,
+                        host,
+                        path_and_query,
+                        epoch,
+                    )
+                    .await;
+                }
+            }
+        });
+
+        // Note: returns immediately without incrementing `in_flight` HTTP counter so persistent
+        // `ws://` / `wss://` streams never block Oxium's UI-action network quiescence gate!
+        return Response::builder()
+            .status(StatusCode::SWITCHING_PROTOCOLS)
+            .header(http::header::UPGRADE, "websocket")
+            .header(http::header::CONNECTION, "Upgrade")
+            .header("Sec-WebSocket-Accept", accept_key)
+            .body(Full::new(Bytes::new()))
+            .unwrap();
+    }
+
     store.inc_in_flight();
     let _guard = FlightGuard(store.clone());
 

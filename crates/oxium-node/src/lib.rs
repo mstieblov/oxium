@@ -5,7 +5,7 @@ use std::sync::Arc;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
-use oxium_netmock::{NetworkMode, WireMockMapping};
+use oxium_netmock::{NetworkMode, WireMockMapping, WsServerCommand};
 use oxium_protocol::{AtomicAction, NetworkExpectation, Selector};
 use oxium_recorder::CausalRecorder;
 use serde_json::json;
@@ -163,6 +163,63 @@ impl NativeNodeSession {
     pub fn captured_exchanges_json(&self) -> Result<String> {
         let list = self.inner.store().captured_exchanges();
         serde_json::to_string(&list).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub fn register_ws_channel(&self, url_path: String, host: Option<String>) -> String {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .register_channel(url_path, host, true);
+        ch.id.clone()
+    }
+
+    #[napi]
+    pub fn ws_push_text(&self, channel_id: String, text: String) -> Result<()> {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .get_channel(&channel_id)
+            .ok_or_else(|| Error::from_reason(format!("unknown WebSocket channel '{channel_id}'")))?;
+        ch.push_command(WsServerCommand::Text(text));
+        Ok(())
+    }
+
+    #[napi]
+    pub fn ws_add_auto_reply(
+        &self,
+        channel_id: String,
+        match_substring: String,
+        reply_payload: String,
+    ) -> Result<()> {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .get_channel(&channel_id)
+            .ok_or_else(|| Error::from_reason(format!("unknown WebSocket channel '{channel_id}'")))?;
+        ch.add_auto_reply(match_substring, reply_payload);
+        Ok(())
+    }
+
+    #[napi]
+    pub fn ws_close(&self, channel_id: String) -> Result<()> {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .get_channel(&channel_id)
+            .ok_or_else(|| Error::from_reason(format!("unknown WebSocket channel '{channel_id}'")))?;
+        ch.push_command(WsServerCommand::Close);
+        Ok(())
+    }
+
+    #[napi]
+    pub fn captured_ws_frames_json(&self) -> Result<String> {
+        let frames = self.inner.store().ws_hub().captured_frames();
+        serde_json::to_string(&frames).map_err(|e| Error::from_reason(e.to_string()))
     }
 
     #[napi]

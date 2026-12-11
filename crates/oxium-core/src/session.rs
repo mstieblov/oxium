@@ -234,6 +234,7 @@ impl OxiumSession {
         };
 
         let exchanges = self.store().captured_exchanges();
+        let ws_frames = self.store().ws_hub().captured_frames();
         let rec = self.report_manager.finalize_test(
             flight,
             &self.handshake.device_id,
@@ -243,6 +244,7 @@ impl OxiumSession {
             final_png,
             final_arena.as_ref(),
             exchanges,
+            ws_frames,
         )?;
         Ok(Some(rec))
     }
@@ -468,6 +470,128 @@ impl OxiumSession {
                         }
                     }
                 }
+                NetworkExpectation::WsConnected {
+                    channel_id,
+                    min_connections,
+                } => {
+                    let Some(ch) = self.store().ws_hub().get_channel(channel_id) else {
+                        return Err(OxiumError::NetworkExpectationFailed(format!(
+                            "unknown WebSocket mock channel '{channel_id}'"
+                        )));
+                    };
+                    let min_req = min_connections.unwrap_or(1);
+                    let total = ch.total_connections();
+                    if total >= min_req && ch.active_connections() >= 1 {
+                        Ok(())
+                    } else {
+                        Err((
+                            false,
+                            format!(
+                                "expected WebSocket channel '{}' ({}) to have >= {min_req} active connection(s), active={} total={total}",
+                                ch.id,
+                                ch.url_path,
+                                ch.active_connections()
+                            ),
+                        ))
+                    }
+                }
+                NetworkExpectation::WsReceivedText {
+                    channel_id,
+                    exact,
+                    contains,
+                    times,
+                } => {
+                    let Some(ch) = self.store().ws_hub().get_channel(channel_id) else {
+                        return Err(OxiumError::NetworkExpectationFailed(format!(
+                            "unknown WebSocket mock channel '{channel_id}'"
+                        )));
+                    };
+                    let texts = ch.received_texts();
+                    let matched_cnt = texts
+                        .iter()
+                        .filter(|t| {
+                            exact.as_ref().is_none_or(|e| *t == e)
+                                && contains.as_ref().is_none_or(|sub| t.contains(sub))
+                        })
+                        .count();
+                    if let Some(req_times) = *times {
+                        if matched_cnt > req_times {
+                            Err((
+                                true,
+                                format!(
+                                    "expected WebSocket '{}' to receive matching text {req_times} time(s), already received {matched_cnt}",
+                                    ch.url_path
+                                ),
+                            ))
+                        } else if matched_cnt == req_times {
+                            Ok(())
+                        } else {
+                            Err((
+                                false,
+                                format!(
+                                    "expected WebSocket '{}' to receive matching text {req_times} time(s), got {matched_cnt}",
+                                    ch.url_path
+                                ),
+                            ))
+                        }
+                    } else if matched_cnt >= 1 {
+                        Ok(())
+                    } else {
+                        Err((
+                            false,
+                            format!(
+                                "expected WebSocket '{}' to receive matching text frame, received: {:?}",
+                                ch.url_path, texts
+                            ),
+                        ))
+                    }
+                }
+                NetworkExpectation::WsReceivedJson {
+                    channel_id,
+                    expected,
+                } => {
+                    let Some(ch) = self.store().ws_hub().get_channel(channel_id) else {
+                        return Err(OxiumError::NetworkExpectationFailed(format!(
+                            "unknown WebSocket mock channel '{channel_id}'"
+                        )));
+                    };
+                    let texts = ch.received_texts();
+                    let found = texts.iter().any(|raw| {
+                        serde_json::from_str::<serde_json::Value>(raw)
+                            .is_ok_and(|actual| json_subset_matches(&actual, expected))
+                    });
+                    if found {
+                        Ok(())
+                    } else {
+                        Err((
+                            false,
+                            format!(
+                                "expected WebSocket '{}' to receive JSON matching {expected}, received: {:?}",
+                                ch.url_path, texts
+                            ),
+                        ))
+                    }
+                }
+                NetworkExpectation::WsClosed { channel_id } => {
+                    let Some(ch) = self.store().ws_hub().get_channel(channel_id) else {
+                        return Err(OxiumError::NetworkExpectationFailed(format!(
+                            "unknown WebSocket mock channel '{channel_id}'"
+                        )));
+                    };
+                    if ch.active_connections() == 0 && ch.closed_connections() >= 1 {
+                        Ok(())
+                    } else {
+                        Err((
+                            false,
+                            format!(
+                                "expected WebSocket '{}' to be closed (active={}, closed={})",
+                                ch.url_path,
+                                ch.active_connections(),
+                                ch.closed_connections()
+                            ),
+                        ))
+                    }
+                }
             };
 
             match check {
@@ -502,5 +626,16 @@ impl OxiumSession {
     pub fn reset_test_scope(&self) {
         self.store().reset_test_scope();
         let _ = self.agent.take_recorded_touches();
+    }
+}
+
+fn json_subset_matches(actual: &serde_json::Value, expected: &serde_json::Value) -> bool {
+    match (actual, expected) {
+        (serde_json::Value::Object(a_map), serde_json::Value::Object(e_map)) => {
+            e_map
+                .iter()
+                .all(|(k, e_val)| a_map.get(k).is_some_and(|a_val| json_subset_matches(a_val, e_val)))
+        }
+        _ => actual == expected,
     }
 }

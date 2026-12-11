@@ -18,6 +18,8 @@ __all__ = [
     "StubAssertions",
     "StubBuilder",
     "StubHandle",
+    "WsAssertions",
+    "WsChannelHandle",
     "connect",
     "expect",
 ]
@@ -163,6 +165,35 @@ class StubHandle:
         return self._session.stub_call_count(self.stub_id)
 
 
+@dataclass(frozen=True)
+class WsChannelHandle:
+    """Interactive handle to a mocked `ws://` or `wss://` WebSocket channel inside Oxium's MITM engine."""
+
+    _session: NativeSession
+    channel_id: str
+    url_path: str
+
+    def push_text(self, text: str) -> None:
+        """Pushes a real-time server text frame to connected mobile WebSocket clients (or buffers until connect)."""
+        self._session.ws_push_text(self.channel_id, text)
+
+    def push_json(self, payload: Any) -> None:
+        """Serializes `payload` as JSON and pushes it immediately over the mocked WebSocket."""
+        self._session.ws_push_text(self.channel_id, json.dumps(payload))
+
+    def auto_reply(self, when_contains: str, reply_payload: str | dict[str, Any]) -> WsChannelHandle:
+        rendered = (
+            reply_payload
+            if isinstance(reply_payload, str)
+            else json.dumps(reply_payload)
+        )
+        self._session.ws_add_auto_reply(self.channel_id, when_contains, rendered)
+        return self
+
+    def close(self) -> None:
+        self._session.ws_close(self.channel_id)
+
+
 @dataclass
 class StubBuilder:
     """Fluent builder for dynamic single-response or stateful sequence WireMock stubs."""
@@ -263,6 +294,15 @@ class NetworkController:
 
     def exchanges(self) -> list[dict[str, Any]]:
         return json.loads(self._session.captured_exchanges_json())
+
+    def ws(self, url_path: str, *, host: str | None = None) -> WsChannelHandle:
+        """Registers an interactive `ws://` / `wss://` mock channel for deterministic server-push testing."""
+        cid = self._session.register_ws_channel(url_path, host)
+        return WsChannelHandle(self._session, cid, url_path)
+
+    def ws_frames(self) -> list[dict[str, Any]]:
+        """Returns all recorded inbound and outbound `ws://` / `wss://` frames."""
+        return json.loads(self._session.captured_ws_frames_json())
 
     def assert_called(
         self, method: str, url_path: str, *, times: int | None = None
@@ -367,6 +407,64 @@ class NetworkAssertions:
         )
 
 
+@dataclass(frozen=True)
+class WsAssertions:
+    """Auto-retrying WebSocket (`ws://` / `wss://`) assertions executed inside Rust."""
+
+    _ws: WsChannelHandle
+    _timeout_ms: int | None = None
+
+    def to_be_connected(self, *, min_connections: int = 1) -> None:
+        self._ws._session.expect_network_json(
+            json.dumps(
+                {
+                    "kind": "ws_connected",
+                    "channel_id": self._ws.channel_id,
+                    "min_connections": min_connections,
+                }
+            ),
+            self._timeout_ms,
+        )
+
+    def to_have_received_text(
+        self,
+        exact: str | None = None,
+        *,
+        contains: str | None = None,
+        times: int | None = None,
+    ) -> None:
+        self._ws._session.expect_network_json(
+            json.dumps(
+                {
+                    "kind": "ws_received_text",
+                    "channel_id": self._ws.channel_id,
+                    "exact": exact,
+                    "contains": contains,
+                    "times": times,
+                }
+            ),
+            self._timeout_ms,
+        )
+
+    def to_have_received_json(self, expected: dict[str, Any] | list[Any]) -> None:
+        self._ws._session.expect_network_json(
+            json.dumps(
+                {
+                    "kind": "ws_received_json",
+                    "channel_id": self._ws.channel_id,
+                    "expected": expected,
+                }
+            ),
+            self._timeout_ms,
+        )
+
+    def to_be_closed(self) -> None:
+        self._ws._session.expect_network_json(
+            json.dumps({"kind": "ws_closed", "channel_id": self._ws.channel_id}),
+            self._timeout_ms,
+        )
+
+
 @overload
 def expect(
     target: ElementLocator, *, timeout_ms: int | None = None
@@ -375,23 +473,29 @@ def expect(
 def expect(target: StubHandle, *, timeout_ms: int | None = None) -> StubAssertions: ...
 @overload
 def expect(
+    target: WsChannelHandle, *, timeout_ms: int | None = None
+) -> WsAssertions: ...
+@overload
+def expect(
     target: NetworkController, *, timeout_ms: int | None = None
 ) -> NetworkAssertions: ...
 
 
 def expect(
-    target: ElementLocator | StubHandle | NetworkController,
+    target: ElementLocator | StubHandle | WsChannelHandle | NetworkController,
     *,
     timeout_ms: int | None = None,
-) -> LocatorAssertions | StubAssertions | NetworkAssertions:
-    """Playwright-style auto-retrying mobile UI and MITM WireMock assertion entry point."""
+) -> LocatorAssertions | StubAssertions | WsAssertions | NetworkAssertions:
+    """Playwright-style auto-retrying mobile UI, WireMock, and WebSocket assertion entry point."""
     if isinstance(target, ElementLocator):
         return LocatorAssertions(target, timeout_ms)
     if isinstance(target, StubHandle):
         return StubAssertions(target, timeout_ms)
+    if isinstance(target, WsChannelHandle):
+        return WsAssertions(target, timeout_ms)
     if isinstance(target, NetworkController):
         return NetworkAssertions(target, timeout_ms)
     raise TypeError(
         f"Unsupported expect() target: {type(target).__name__} "
-        "(expected ElementLocator, StubHandle, or NetworkController)"
+        "(expected ElementLocator, StubHandle, WsChannelHandle, or NetworkController)"
     )

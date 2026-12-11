@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
-use oxium_netmock::{NetworkMode, WireMockMapping};
+use oxium_netmock::{NetworkMode, WireMockMapping, WsServerCommand};
 use oxium_protocol::{AtomicAction, NetworkExpectation, Selector};
 use oxium_recorder::CausalRecorder;
 use pyo3::exceptions::{PyAssertionError, PyRuntimeError, PyValueError};
@@ -220,6 +220,65 @@ impl PyOxiumSession {
     pub fn captured_exchanges_json(&self) -> PyResult<String> {
         let list = self.inner.store().captured_exchanges();
         serde_json::to_string(&list).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (url_path, host = None))]
+    pub fn register_ws_channel(&self, url_path: &str, host: Option<&str>) -> String {
+        let ch = self.inner.store().ws_hub().register_channel(
+            url_path.to_owned(),
+            host.map(str::to_owned),
+            true,
+        );
+        ch.id.clone()
+    }
+
+    pub fn ws_push_text(&self, channel_id: &str, text: &str) -> PyResult<()> {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .get_channel(channel_id)
+            .ok_or_else(|| {
+                PyValueError::new_err(format!("unknown WebSocket channel '{channel_id}'"))
+            })?;
+        ch.push_command(WsServerCommand::Text(text.to_owned()));
+        Ok(())
+    }
+
+    pub fn ws_add_auto_reply(
+        &self,
+        channel_id: &str,
+        match_substring: &str,
+        reply_payload: &str,
+    ) -> PyResult<()> {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .get_channel(channel_id)
+            .ok_or_else(|| {
+                PyValueError::new_err(format!("unknown WebSocket channel '{channel_id}'"))
+            })?;
+        ch.add_auto_reply(match_substring.to_owned(), reply_payload.to_owned());
+        Ok(())
+    }
+
+    pub fn ws_close(&self, channel_id: &str) -> PyResult<()> {
+        let ch = self
+            .inner
+            .store()
+            .ws_hub()
+            .get_channel(channel_id)
+            .ok_or_else(|| {
+                PyValueError::new_err(format!("unknown WebSocket channel '{channel_id}'"))
+            })?;
+        ch.push_command(WsServerCommand::Close);
+        Ok(())
+    }
+
+    pub fn captured_ws_frames_json(&self) -> PyResult<String> {
+        let frames = self.inner.store().ws_hub().captured_frames();
+        serde_json::to_string(&frames).map_err(|e| PyRuntimeError::new_err(e.to_string()))
     }
 
     pub fn set_network_mode(&self, mode: &str) -> PyResult<()> {

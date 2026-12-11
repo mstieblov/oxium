@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use futures_util::{SinkExt, StreamExt};
 use http::Request;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
@@ -18,6 +19,9 @@ use serde_json::json;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::protocol::Message;
+use tokio_tungstenite::client_async;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum VirtualScreen {
@@ -31,6 +35,7 @@ enum VirtualScreen {
         balance_text: String,
         biometrics_enabled: bool,
         payment_status: Option<String>,
+        live_ws_banner: Option<String>,
     },
 }
 
@@ -486,7 +491,10 @@ async fn apply_interaction(
                             balance_text: balance,
                             biometrics_enabled: false,
                             payment_status: None,
+                            live_ws_banner: None,
                         };
+                        // Spawn background mobile app WebSocket listener ONLY when user taps `track_live_order_btn`
+                        // (so hermetic HTTP-only tests never trigger unmocked WS calls automatically!)
                     }
                     Ok((code, _)) => {
                         let mut guard = state.lock();
@@ -543,6 +551,13 @@ async fn apply_interaction(
                 {
                     *biometrics_enabled = !*biometrics_enabled;
                 }
+            } else if tid == "track_live_order_btn" {
+                let state_ws = Arc::clone(state);
+                tokio::spawn(async move {
+                    run_virtual_order_ws_subscriber(state_ws, proxy_addr).await;
+                });
+                // Yield briefly so handshake completes cleanly
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
         }
         _ => {}
@@ -658,6 +673,7 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
             balance_text,
             biometrics_enabled,
             payment_status,
+            live_ws_banner,
         } => {
             arena.push_node(NodeBuilder {
                 parent_idx: Some(root),
@@ -692,12 +708,32 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
                 parent_idx: Some(root),
                 role: UiRole::Button,
                 flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::CLICKABLE,
+                bounds: RectI16::new(440, 560, 560, 100),
+                test_id: Some("track_live_order_btn"),
+                label: Some("Track Live Order"),
+                text: Some("Track Live Order"),
+                ..Default::default()
+            });
+            arena.push_node(NodeBuilder {
+                parent_idx: Some(root),
+                role: UiRole::Button,
+                flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::CLICKABLE,
                 bounds: RectI16::new(80, 720, 920, 150),
                 test_id: Some("pay_now_btn"),
                 label: Some("Pay Now"),
                 text: Some("Pay Now"),
                 ..Default::default()
             });
+            if let Some(ws_msg) = live_ws_banner {
+                arena.push_node(NodeBuilder {
+                    parent_idx: Some(root),
+                    role: UiRole::Text,
+                    bounds: RectI16::new(80, 1560, 920, 100),
+                    test_id: Some("live_order_banner"),
+                    text: Some(ws_msg),
+                    ..Default::default()
+                });
+            }
             for idx in 1..=3 {
                 arena.push_node(NodeBuilder {
                     parent_idx: Some(root),
@@ -726,6 +762,7 @@ fn build_arena(screen: &mut VirtualScreen, epoch: Instant) -> UiArenaSnapshot {
 
 fn detect_screen_landmark(arena: &UiArenaSnapshot) -> Option<Selector> {
     for candidate in [
+        "live_order_banner",
         "payment_status_banner",
         "dashboard_greeting",
         "login_error_banner",
@@ -736,4 +773,40 @@ fn detect_screen_landmark(arena: &UiArenaSnapshot) -> Option<Selector> {
         }
     }
     None
+}
+
+async fn run_virtual_order_ws_subscriber(
+    state: Arc<Mutex<VirtualScreen>>,
+    proxy_addr: SocketAddr,
+) {
+    let Ok(tcp) = TcpStream::connect(proxy_addr).await else {
+        return;
+    };
+    let Ok(mut req) = "ws://api.shop.internal/v1/orders/stream".into_client_request() else {
+        return;
+    };
+    req.headers_mut()
+        .insert("host", "api.shop.internal".parse().unwrap());
+    let Ok((mut ws, _)) = client_async(req, tcp).await else {
+        return;
+    };
+
+    while let Some(Ok(msg)) = ws.next().await {
+        if let Message::Text(txt) = msg {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(txt.as_str()) {
+                let order_id = val["order_id"].as_str().unwrap_or("UNKNOWN");
+                let status = val["status"].as_str().unwrap_or("UPDATED");
+                {
+                    let mut guard = state.lock();
+                    if let VirtualScreen::Dashboard { live_ws_banner, .. } = &mut *guard {
+                        *live_ws_banner = Some(format!("Order {order_id}: {status}"));
+                    }
+                }
+                let ack = json!({ "type": "ACK", "order_id": order_id }).to_string();
+                let _ = ws.send(Message::Text(ack.into())).await;
+            }
+        } else if matches!(msg, Message::Close(_)) {
+            break;
+        }
+    }
 }

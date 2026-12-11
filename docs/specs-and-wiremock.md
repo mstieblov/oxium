@@ -107,4 +107,31 @@ def test_payment_gateway_retry(app, net):
 ```
 
 ### 3. Hermetic CI Mode (`599` Leak Blocking)
-Switch `[network] mode = "hermetic"` in CI (or `net.set_mode("hermetic")` per test). Any unmocked outbound HTTP/HTTPS call is blocked immediately with HTTP `599` and a ready-to-copy WireMock JSON stub template in the response payload and HAR trace.
+Switch `[network] mode = "hermetic"` in CI (or `net.set_mode("hermetic")` per test). Any unmocked outbound HTTP/HTTPS or `ws://`/`wss://` call is blocked immediately with HTTP `599` and a ready-to-copy stub template in the response payload.
+
+### 4. Real-Time WebSocket (`ws://` & `wss://`) Server-Push Mocking
+
+Because Oxium terminates TLS `CONNECT` tunnels prior to HTTP `101 Switching Protocols`, `net.ws(path)` mocks both `ws://` and `wss://` streams seamlessly without stalling UI network-quiescence gates:
+
+**Python (`pytest`):**
+```python
+def test_live_order_push(app, net):
+    ws = net.ws("/v1/orders/stream")
+    app.id("track_live_order_btn").tap()
+    expect(ws).to_be_connected()
+
+    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
+    expect(app.id("live_order_banner")).to_have_text("Order ORD-42: DRIVER_ARRIVED")
+    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
+```
+
+**TypeScript (`Vitest`):**
+```ts
+const ws = net.ws("/v1/orders/stream");
+await app.id("track_live_order_btn").tap();
+await expect(ws).toBeConnected();
+
+ws.pushJson({ order_id: "ORD-42", status: "DRIVER_ARRIVED" });
+await expect(app.id("live_order_banner")).toHaveText("Order ORD-42: DRIVER_ARRIVED");
+await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-42" });
+```

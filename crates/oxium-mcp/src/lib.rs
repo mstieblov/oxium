@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_netmock::{
-    NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
+    NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef, WsServerCommand,
 };
 use oxium_protocol::{
     AtomicAction, ExpectCondition, NONE_IDX, RecordedTouchEvent, Selector, UiArenaSnapshot, UiRole,
@@ -415,14 +415,85 @@ impl OxiumMcpServer {
                     })
                     .collect();
 
+                let ws_frames = sess.store().ws_hub().captured_frames();
                 Ok(vec![json!({
                     "type": "text",
                     "text": serde_json::to_string_pretty(&json!({
                         "mode": sess.store().mode(),
                         "exchange_count": exchanges.len(),
                         "exchanges": exchanges,
+                        "ws_frame_count": ws_frames.len(),
+                        "ws_frames": ws_frames,
                     })).unwrap()
                 })])
+            }
+
+            "oxium_ws_control" => {
+                let sess = self.ensure_session().await?;
+                let op = args["op"].as_str().unwrap_or("register");
+                match op {
+                    "register" => {
+                        let url_path = args["url_path"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'url_path'".to_owned())?
+                            .to_owned();
+                        let host = args["host"].as_str().map(str::to_owned);
+                        let ch = sess.store().ws_hub().register_channel(url_path, host, true);
+                        if let (Some(when_sub), Some(reply_txt)) = (
+                            args["auto_reply_when"].as_str(),
+                            args["auto_reply_payload"].as_str(),
+                        ) {
+                            ch.add_auto_reply(when_sub.to_owned(), reply_txt.to_owned());
+                        }
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": serde_json::to_string_pretty(&json!({
+                                "channel_id": ch.id,
+                                "url_path": ch.url_path,
+                            })).unwrap()
+                        })])
+                    }
+                    "push_json" | "push_text" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .ws_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown channel_id '{cid}'"))?;
+                        let payload = if op == "push_json" {
+                            serde_json::to_string(&args["json_body"])
+                                .map_err(|e| e.to_string())?
+                        } else {
+                            args["text"]
+                                .as_str()
+                                .ok_or_else(|| "missing 'text'".to_owned())?
+                                .to_owned()
+                        };
+                        ch.push_command(WsServerCommand::Text(payload));
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"pushed\":true}"
+                        })])
+                    }
+                    "close" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .ws_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown channel_id '{cid}'"))?;
+                        ch.push_command(WsServerCommand::Close);
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"closed\":true}"
+                        })])
+                    }
+                    other => Err(format!("unknown oxium_ws_control op '{other}'")),
+                }
             }
 
             "oxium_network_stub" => {
@@ -826,6 +897,24 @@ fn mcp_tool_schemas() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "oxium_ws_control",
+            "description": "Register a mocked WebSocket (`ws://` / `wss://`) channel, push real-time server JSON/text frames to the mobile app, or close the stream.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["op"],
+                "properties": {
+                    "op": { "type": "string", "enum": ["register", "push_json", "push_text", "close"] },
+                    "url_path": { "type": "string", "description": "WebSocket path when op == 'register' (e.g. '/v1/orders/stream')" },
+                    "host": { "type": "string" },
+                    "channel_id": { "type": "string", "description": "Returned channel_id for push_json / push_text / close" },
+                    "json_body": { "description": "JSON payload to push when op == 'push_json'" },
+                    "text": { "type": "string", "description": "Text frame to push when op == 'push_text'" },
+                    "auto_reply_when": { "type": "string" },
+                    "auto_reply_payload": { "type": "string" }
+                }
+            }
+        }),
+        json!({
             "name": "oxium_generate_spec",
             "description": "Correlate all verified UI actions and intercepted MITM HTTP(S) exchanges into deterministic Python (`pytest`) and TypeScript (`Vitest`) `expect(...)` test specs and sanitized WireMock JSON mappings.",
             "inputSchema": {
@@ -895,14 +984,14 @@ mod tests {
             .await
             .unwrap();
 
-        // 2. List tools -> 8 agentic tools exposed
+        // 2. List tools -> 9 agentic tools exposed
         let list = rpc(
             &mut client_w,
             &mut client_lines,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 9);
 
         // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
         let ui = rpc(

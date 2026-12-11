@@ -12,9 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Binary Wire Protocol & Contiguous UI Arena (`oxium-protocol`):**
   - 16-byte Little-Endian multiplexed `FrameHeader` (`0x4F58` `"OX"`) with LZ4 payload compression and 16 MiB payload bounds enforcement.
   - 48-byte `FlatUiNode` cache-line-dense UI snapshot (`OXUI`), interned `StringPool`, `XXH3` 64-bit structural quiescence hashing, modal-aware hit-testing, and pure-Rust wireframe PNG screenshot rendering (`Opcode::CaptureScreenshot`).
-- **Embedded Rust MITM Proxy & WireMock Engine (`oxium-netmock`):**
+- **Embedded Rust MITM Proxy, WireMock & WebSocket Engine (`oxium-netmock`):**
   - Dynamic ECDSA P-256 Root CA and per-host cached TLS leaf certificate generation (`rcgen` + `rustls`).
   - HTTP & HTTPS `CONNECT` MITM proxy (`hyper` 1.x) with WireMock `mappings/*.json` + `__files/*` compatibility, stateful response sequences (`503 -> 200`), per-device port isolation, and Hermetic CI leak blocking (`599`).
+  - Full `ws://` and `wss://` (`CONNECT` TLS MITM) WebSocket support: deterministic server-push mock channels (`net.ws(...).push_json(...)`), auto-reply rules, bidirectional upstream relaying, zero HTTP `in_flight` quiescence interference, and auto-retrying `expect(ws)` assertions.
 - **Mobile Transports & Native Micro-Daemons (`oxium-adb`, `oxium-ios`, `agents/*`):**
   - Pure-Rust async ADB smart-socket client (`127.0.0.1:5037`) with SHA-256 content-addressed `app_process` (`UID 2000`) bootstrap, reverse proxy tunneling, and animation disabling.
   - Android Kotlin `app_process` micro-daemon (`Main.kt`) and iOS Swift `XCTest` micro-daemon (`OxiumDaemonServer.swift`) speaking the identical `OX` / `OXUI` binary protocol.
