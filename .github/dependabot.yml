@@ -1,0 +1,47 @@
+version: 2
+updates:
+  # Keep SHA-pinned GitHub Actions up to date automatically
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Rust workspace crates
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      rust-dependencies:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # TypeScript / Node.js SDK (`packages/oxium`)
+  - package-ecosystem: "npm"
+    directory: "/packages/oxium"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      npm-dependencies:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Python SDK (`pyproject.toml`)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3

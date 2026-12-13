@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability (Private Advisory)
+    url: https://github.com/mstieblov/oxium/security/advisories/new
+    about: Confidentially report a security vulnerability via GitHub Private Vulnerability Reporting. Do NOT open a public issue.
