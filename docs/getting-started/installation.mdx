@@ -13,7 +13,7 @@ Oxium ships a native Rust engine wrapped by thin, zero-logic bindings for **Pyth
 - **Node.js / TypeScript SDK:** Node.js `20+` and `vitest`
 - **Android targets (optional):** `adb` (Android Platform Tools) and an emulator or USB device running **API 28+**
 - **iOS targets (optional, macOS only):** Xcode 15+ (`xcrun simctl` for simulators, `xcrun devicectl` + `iproxy` for physical devices) running **iOS 16+**
-- **Zero-device mode:** Oxium includes a built-in `virtual` loopback target so you can run the full engine, MITM WireMock, and `expect()` suite in CI with no emulator or simulator.
+- **Zero-device mode:** Oxium includes a built-in `virtual` loopback target so you can run the full engine, NetMock proxy, and `expect()` suite in CI with no emulator or simulator.
 
 ## Install Oxium
 
@@ -36,7 +36,7 @@ Oxium ships a native Rust engine wrapped by thin, zero-logic bindings for **Pyth
 
 ## Create `oxium.toml`
 
-Add a declarative `oxium.toml` at your repository root to configure your app identifiers, network mode, WireMock stub directories, and Flight Recorder policies:
+Add a declarative `oxium.toml` at your repository root to configure your app identifiers, network mode, NetMock stub directories, and Flight Recorder policies:
 
 ```toml
 [project]
@@ -70,11 +70,11 @@ trace = "on-failure"
 network_har = "on-failure"
 ```
 
-See the full [Configuration & CLI Reference](/configuration-and-cli/) for every option.
+See the full [Configuration & CLI Reference](../../configuration-and-cli/) for every option.
 
 ## Verify Your Environment
 
-Run `oxium doctor` to validate `oxium.toml`, test ECDSA P-256 MITM CA generation, list online ADB devices, and check available iOS simulators:
+Run `oxium doctor` to validate `oxium.toml`, test ECDSA P-256 NetMock Root CA generation, list online ADB devices, and check available iOS simulators:
 
 <Tabs syncKey="sdk">
   <TabItem label="Python (pytest)">
@@ -91,5 +91,5 @@ Run `oxium doctor` to validate `oxium.toml`, test ECDSA P-256 MITM CA generation
 
 ## Next Steps
 
-- [Writing Tests](/getting-started/writing-tests/) — Write your first cross-platform UI + WireMock spec.
-- [Running Tests](/getting-started/running-tests/) — Run specs against `virtual`, `android`, or `ios` targets and inspect reports.
+- [Writing Tests](../writing-tests/) — Write your first cross-platform UI + NetMock spec.
+- [Running Tests](../running-tests/) — Run specs against `virtual`, `android`, or `ios` targets and inspect reports.

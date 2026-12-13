@@ -24,13 +24,13 @@
 
 <p align="center">
   <strong>Native speed. Precise control.</strong><br />
-  Deterministic mobile UI &amp; network automation for <strong>Native</strong> (Android &amp; iOS) and <strong>React Native</strong>.<br />
+  Fast, reliable mobile UI &amp; network automation for <strong>Native</strong> (Android &amp; iOS) and <strong>React Native</strong>.<br />
   Free to use, modify, and distribute under <a href="LICENSE-APACHE">Apache-2.0</a> or <a href="LICENSE-MIT">MIT</a>.
 </p>
 
-**Oxium** is a fully open-source, enterprise-grade, deterministic mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
+**Oxium** is an open-source mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
 
-It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-internal hooks (Detox), and external JVM/Python proxy processes (WireMock + `mitmproxy`) with a **single Rust engine**, **flat binary memory arenas**, **embedded TLS MITM + WireMock stubbing**, **zero-I/O flight-recorder traces**, and a **built-in MCP server** for agentic spec authoring.
+It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-internal hooks (Detox), and external JVM/Python proxy processes with a **single Rust engine**, **flat binary memory arenas**, **embedded NetMock HTTPS proxy & stubbing (`oxium-netmock`)**, **zero-I/O flight-recorder traces**, and a **built-in MCP server** for agentic spec authoring.
 
 ---
 
@@ -40,18 +40,18 @@ It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-int
 | :--- | :--- | :--- | :--- | :--- |
 | **Host Runtime** | Node.js + Java drivers | Node.js | JVM | **Single static Rust engine (`Tokio`)** |
 | **Device Wire Protocol** | Chatty HTTP JSON + XML dumps (`400–1800ms`) | Custom WS + Grey-box RN hooks | gRPC | **16B Binary Multiplexed Stream + 48B `FlatUiNode` Arena (`2–8ms`)** |
-| **Native + React Native** | Black-box (flaky without sleeps) | Tightly coupled to RN internals | Black-box YAML | **Black-box 3-frame `XXH3` UI Quiescence + MITM Network Idle** |
+| **Native + React Native** | Black-box (flaky without sleeps) | Tightly coupled to RN internals | Black-box YAML | **Black-box 3-frame `XXH3` UI Quiescence + NetMock Network Idle** |
 | **Test Authoring** | Multi-client boilerplate | JS/TS (`await` every line) | YAML only | **Python (`pytest` / `PyO3`) & TypeScript (`Vitest` / `napi-rs`) + Rust `expect()`** |
-| **Network Mocking / MITM** | External tools required | None built-in | None built-in | **Embedded Rust HTTP/HTTPS + `ws://`/`wss://` MITM & WireMock** |
-| **Causal UI + API Recorder** | UI-only inspector | None | UI-only studio | **Monotonic Touch + MITM Correlator -> `pytest` + WireMock `.json`** |
+| **Network Mocking / Proxy** | External tools required | None built-in | None built-in | **Embedded Rust NetMock (`HTTP/HTTPS` + `ws://`/`wss://` proxy & stubs)** |
+| **Causal UI + API Recorder** | UI-only inspector | None | UI-only studio | **Monotonic Touch + NetMock Correlator -> `pytest` / `Vitest` + JSON stubs** |
 | **CI Flight Recorder** | Heavy video/XML logs always | Basic artifacts | Cloud-centric | **In-RAM Ring Buffer (`0` disk writes on pass) -> HTML, Perfetto, HAR, JUnit** |
-| **Agentic AI MCP** | External slow XML wrappers | None | None | **Native `oxium mcp` (`~20x` smaller semantic UI digest + live MITM stubbing)** |
+| **Agentic AI MCP** | External slow XML wrappers | None | None | **Native `oxium mcp` (`~20x` smaller semantic UI digest + live NetMock stubbing)** |
 
 ---
 
 ## Supported Platform Matrix
 
-| Platform | Minimum Floor | Actively Tested in CI | Targets & MITM TLS Support |
+| Platform | Minimum Floor | Actively Tested in CI | Targets & NetMock TLS Trust |
 | :--- | :--- | :--- | :--- |
 | **Android** | **API 28** (Android 9) | API 30, 33, 34, 35, 36 | Emulators & physical USB devices (`app_process` UID 2000, `--min-api 28`). Debug builds via `network_security_config.xml`, plus automated system CA overlay (including API 34+ Conscrypt APEX) on rooted / `userdebug` emulators. |
 | **iOS** | **iOS 16** | Latest 3 major iOS versions | iOS Simulators (`xcrun simctl` + zero-prompt keychain CA trust) & physical devices (`xcrun devicectl` + `iproxy` USB tunnel + `xcodebuild`). |
@@ -66,7 +66,7 @@ flowchart LR
     MCP["AI Agent (oxium mcp stdio)"] --> Core
     Core <-->|"16B FrameHeader + 48B FlatUiNode"| Android["Android app_process Daemon (UID 2000)"]
     Core <-->|"16B FrameHeader + 48B FlatUiNode"| IOS["iOS Swift XCTest Daemon"]
-    AndroidApp["Mobile App (Native / Compose / SwiftUI / RN)"] <-->|"HTTPS CONNECT MITM"| Proxy["Embedded Rust MITM + WireMock Engine"]
+    AndroidApp["Mobile App (Native / Compose / SwiftUI / RN)"] <-->|"HTTPS CONNECT"| Proxy["Embedded Rust NetMock Proxy"]
     Proxy <--> Core
     Core --> Reports["Reports: Offline HTML, Perfetto, HAR 1.2, JUnit XML"]
 ```
@@ -100,10 +100,10 @@ npm install -D oxium vitest
 cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
            -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core
 
-# Check environment, MITM Root CA, Android ADB, and iOS simctl
+# Check environment, NetMock Root CA, Android ADB, and iOS simctl
 cargo run -p oxium-cli -- doctor
 
-# Validate static WireMock JSON mappings
+# Validate static NetMock JSON mappings
 cargo run -p oxium-cli -- mock-verify --dir tests/mocks
 ```
 
@@ -119,7 +119,7 @@ cargo run -p oxium-cli -- run -v
 cargo run -p oxium-cli -- report
 ```
 
-### 3. Author Clean, Deterministic Specs (Python or TypeScript)
+### 3. Write Specs in Python or TypeScript
 
 **Python (`pytest`):**
 ```python
@@ -169,10 +169,10 @@ test("login and payment retry", async () => {
 });
 ```
 
-### 4. Causal UI + MITM Recorder, Android TLS Helper & Agentic MCP Server
+### 4. Causal UI + NetMock Recorder, Android TLS Helper & Agentic MCP Server
 
 ```bash
-# Record live Android/iOS or Virtual (`--demo`) UI gestures + MITM HTTP(S) traffic into Python or TypeScript specs
+# Record live Android/iOS or Virtual (`--demo`) UI gestures + NetMock HTTP(S) traffic into Python or TypeScript specs
 cargo run -p oxium-cli -- record --demo --lang py \
   --out tests/recorded/test_flow.py \
   --mocks-out tests/recorded/mocks
@@ -198,10 +198,14 @@ cargo run -p oxium-cli -- mcp
 
 Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](context7.json) and static documentation sites):
 
+* [**Getting Started: Installation & Writing Tests**](docs/getting-started/installation.mdx)
+* [**Guides: Locators, POM, NetMock & Best Practices**](docs/guides/page-object-model.mdx)
+* [**Oxium NetMock & WebSocket Mocking**](docs/guides/network-and-wiremock.mdx)
+* [**CI, Sharding & Advisors**](docs/ci/advisors-and-troubleshooting.md)
+* [**API Reference (`AppDriver`, `ElementLocator`, `NetworkController`, `expect`)**](docs/api/app-driver.mdx)
 * [**System Overview & Design Principles**](docs/overview.md)
-* [**Getting Started, `oxium.toml` & CLI Reference**](docs/getting-started.md)
+* [**Configuration & CLI Reference (`oxium.toml`)**](docs/configuration-and-cli.md)
 * [**Crate Architecture & Binary Wire Protocol (`OX` / `OXUI`)**](docs/modules-and-protocol.md)
-* [**Writing Python Specs & WireMock MITM Stubbing**](docs/specs-and-wiremock.md)
 * [**Flight Recorder, Traces (Perfetto / HAR) & CI Reporters**](docs/reporting-and-traces.md)
 * [**Agentic Spec Authoring with `oxium mcp`**](docs/agentic-mcp.md)
 * [**Package Registries & Trusted Publishing (`crates.io`, `npm`, `PyPI`)**](docs/publishing-and-registries.md)
@@ -213,11 +217,11 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 | Path | Registry | Description |
 | :--- | :--- | :--- |
 | [`crates/oxium-protocol`](crates/oxium-protocol) | [`crates.io`](https://crates.io/crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
-| [`crates/oxium-netmock`](crates/oxium-netmock) | [`crates.io`](https://crates.io/crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` MITM proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, WireMock engine, and live WebSocket server-push channels |
+| [`crates/oxium-netmock`](crates/oxium-netmock) | [`crates.io`](https://crates.io/crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` NetMock proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, JSON stubbing, and live WebSocket server-push channels |
 | [`crates/oxium-adb`](crates/oxium-adb) | [`crates.io`](https://crates.io/crates/oxium-adb) | Pure-Rust async ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` (`STAT`/`SEND`/`RECV`) client, auto-pushing SHA-256 `app_process` DEX, app lifecycle, deep links, and `screenrecord` pull |
 | [`crates/oxium-ios`](crates/oxium-ios) | [`crates.io`](https://crates.io/crates/oxium-ios) | iOS Simulator (`simctl`) & `xcodebuild` lifecycle, silent keychain Root CA injection, `SIMCTL_CHILD_HTTP_PROXY` app launch, `recordVideo`, and `XCTest` socket transport |
 | [`crates/oxium-core`](crates/oxium-core) | [`crates.io`](https://crates.io/crates/oxium-core) | Session supervisor, cross-process `DevicePool` parallel sharding, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, and `VirtualLoopback` device |
-| [`crates/oxium-recorder`](crates/oxium-recorder) | [`crates.io`](https://crates.io/crates/oxium-recorder) | Monotonic causal timeline correlator emitting both Python (`pytest`) and TypeScript (`Vitest`) specs + sanitized WireMock `mappings/*.json` |
+| [`crates/oxium-recorder`](crates/oxium-recorder) | [`crates.io`](https://crates.io/crates/oxium-recorder) | Monotonic causal timeline correlator emitting both Python (`pytest`) and TypeScript (`Vitest`) specs + sanitized NetMock `mappings/*.json` |
 | [`crates/oxium-reporter`](crates/oxium-reporter) | [`crates.io`](https://crates.io/crates/oxium-reporter) | In-RAM flight-recorder ring buffer, native `.mp4` + frame scrubber, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
 | [`crates/oxium-mcp`](crates/oxium-mcp) | [`crates.io`](https://crates.io/crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (10 tools, 3 resources) for AI-driven mobile exploration, lifecycle control, and spec generation |
 | [`crates/oxium-cli`](crates/oxium-cli) | [`crates.io`](https://crates.io/crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `android-netsec`, `report`, `mcp`) |

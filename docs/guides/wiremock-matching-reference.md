@@ -1,11 +1,11 @@
 ---
-title: WireMock Mapping Reference
-description: Static JSON mapping schema supported by Oxium's embedded Rust WireMock engine—request matchers, response bodies, delays, priorities, and __files/.
+title: NetMock Mapping Reference
+description: Static JSON mapping schema supported by Oxium's embedded Rust NetMock engine—request matchers, response bodies, delays, priorities, and __files/.
 ---
 
-# WireMock Mapping Reference
+# NetMock Mapping Reference
 
-Oxium's `oxium-netmock` crate loads standard WireMock JSON mappings from `[network].wiremock_dirs` (e.g., `tests/mocks/mappings/*.json`).
+Oxium's `oxium-netmock` crate loads JSON mappings from `[network].wiremock_dirs` (e.g., `tests/mocks/mappings/*.json`). Both single-mapping files and multi-mapping files (`{ "mappings": [ ... ] }`) are supported.
 
 ## Directory Structure
 
@@ -18,17 +18,25 @@ tests/mocks/
     └── catalog_payload.json
 ```
 
-## Mapping JSON Schema
+## Full Mapping JSON Example
 
 ```json
 {
+  "id": "auth-login-ok",
+  "name": "Login success",
   "priority": 5,
   "request": {
     "method": "POST",
     "urlPath": "/v1/auth/login",
     "headers": {
       "Content-Type": { "contains": "application/json" }
-    }
+    },
+    "queryParameters": {
+      "locale": { "equalTo": "en-US" }
+    },
+    "bodyPatterns": [
+      { "equalToJson": { "email": "qa@oxium.dev" } }
+    ]
   },
   "response": {
     "status": 200,
@@ -48,11 +56,14 @@ tests/mocks/
 
 ### `request` Matchers
 - `method`: HTTP method (`"GET"`, `"POST"`, `"PUT"`, `"DELETE"`, `"PATCH"`, `"ANY"`).
-- `urlPath`: Exact path match (ignoring query string).
-- `urlPathPattern`: Regex path match (e.g., `"/v1/orders/[0-9]+"`).
-- `url`: Exact path + query string match.
 - `host`: Optional hostname filter (useful when mocking multiple backend domains).
-- `headers` / `queryParameters`: Key-value matchers (`equalTo`, `contains`, `matches`).
+- `url`: Exact path + query string match (e.g., `"/v1/orders?status=open"`).
+- `urlPath`: Exact path match (ignoring query string).
+- `urlPattern`: Regex match against full path + query string.
+- `urlPathPattern`: Regex match against path only (e.g., `"/v1/orders/[0-9]+"`).
+- `headers`: Map of header name → `ValueMatcher` (`equalTo`, `contains`, `matches`, `equalToJson`).
+- `queryParameters`: Map of query parameter name → `ValueMatcher`.
+- `bodyPatterns`: Array of `ValueMatcher` objects (`equalTo`, `contains`, `matches`, `equalToJson`) evaluated against the request body.
 
 ### `response` & `responseSequence`
 - `status`: HTTP status code (default `200`).
@@ -61,7 +72,7 @@ tests/mocks/
 - `bodyFileName`: Path relative to `__files/` for large payloads.
 - `headers`: Map of response headers.
 - `fixedDelayMilliseconds`: Simulated network latency in milliseconds.
-- `responseSequence`: Array of response objects served in order on consecutive calls (used for retry sequences like `503 -> 200`).
+- `responseSequence`: Array of response objects served in order on consecutive calls (used for retry sequences like `503 -> 200`). Once the sequence reaches its last item, subsequent calls repeat the final response.
 
 ### `priority`
 Lower numeric values take precedence (`priority: 1` overrides `priority: 5`). Dynamic stubs registered via `net.stub(...)` and `net.sequence(...)` default to `priority: 1`, allowing per-test overrides of baseline `mappings/*.json` files.

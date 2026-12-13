@@ -54,11 +54,9 @@ export default defineConfig({
     starlight({
       title: 'Oxium',
       description:
-        'Enterprise-grade, deterministic Rust mobile UI & MITM WireMock automation engine for Native and React Native apps.',
+        'Rust-powered mobile UI and NetMock automation engine for Native and React Native apps.',
       logo: {
-        light: '../assets/logos/oxium-horizontal-light.svg',
-        dark: '../assets/logos/oxium-horizontal-dark.svg',
-        replacesTitle: true,
+        src: '../assets/logos/oxium-symbol-gradient.svg',
       },
       favicon: '/favicon.svg',
       head: [
@@ -73,7 +71,8 @@ export default defineConfig({
         { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
       ],
       components: {
-        SiteTitle: './src/components/SiteTitle.astro',
+        Header: './src/components/Header.astro',
+        Footer: './src/components/Footer.astro',
       },
       social: [
         {
@@ -101,12 +100,12 @@ export default defineConfig({
             { label: 'Locators', slug: 'guides/locators' },
             { label: 'Actions & UI Quiescence', slug: 'guides/actions-and-quiescence' },
             { label: 'Assertions (expect)', slug: 'guides/assertions' },
-            { label: 'Network, MITM & WireMock', slug: 'guides/network-and-wiremock' },
+            { label: 'Network & Oxium NetMock', slug: 'guides/network-and-wiremock' },
             { label: 'Page Object Model (POM)', slug: 'guides/page-object-model' },
             { label: 'Test Structure & Isolation', slug: 'guides/test-structure-and-isolation' },
             { label: 'Best Practices', slug: 'guides/best-practices' },
             { label: 'Causal Recorder & Codegen', slug: 'guides/causal-recorder-and-codegen' },
-            { label: 'WireMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
+            { label: 'NetMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
             { label: 'Migrating from Appium & Detox', slug: 'guides/migrating-from-appium-and-detox' },
           ],
         },
@@ -123,7 +122,7 @@ export default defineConfig({
           items: [
             { label: 'AppDriver', slug: 'api/app-driver' },
             { label: 'ElementLocator', slug: 'api/element-locator' },
-            { label: 'NetworkController & WireMock', slug: 'api/network-controller' },
+            { label: 'NetworkController & NetMock', slug: 'api/network-controller' },
             { label: 'Assertions (expect)', slug: 'api/assertions' },
             { label: 'Sessions, connect() & Fixtures', slug: 'api/session-and-fixtures' },
           ],
@@ -143,22 +142,16 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: 'Python Getting Started', slug: 'python/getting-started' },
-            { label: 'Python Specs & WireMock', slug: 'python/specs-and-wiremock' },
+            { label: 'Python Specs & NetMock', slug: 'python/specs-and-wiremock' },
             { label: 'Node.js Getting Started', slug: 'node/getting-started' },
-            { label: 'Node.js Specs & WireMock', slug: 'node/specs-and-wiremock' },
+            { label: 'Node.js Specs & NetMock', slug: 'node/specs-and-wiremock' },
           ],
         },
         {
-          label: 'Release',
+          label: 'Changelog',
           items: [
-            { label: 'Publishing & Registries', slug: 'publishing-and-registries' },
-            {
-              label: 'Changelog',
-              items: [
-                { label: 'All Releases', link: '/changelog/' },
-                ...changelogVersions,
-              ],
-            },
+            { label: 'All Releases', link: '/changelog/' },
+            ...changelogVersions,
           ],
         },
       ],

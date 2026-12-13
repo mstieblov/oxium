@@ -8,13 +8,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 <StarlightPage
   frontmatter={{
-    title: 'Oxium — Automate beyond limits.',
+    title: 'Oxium — Mobile UI & Network Testing',
     description:
-      'Deterministic Rust mobile UI & MITM WireMock automation engine for Native (Android/iOS) and React Native apps.',
+      'Rust-powered mobile UI and network automation for Android, iOS, and React Native apps.',
     template: 'splash',
     hero: {
       tagline:
-        'Deterministic mobile UI and network automation for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
+        'Open-source, fast, reliable mobile UI and network testing for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
       image: {
         file: heroLogo,
         alt: 'Oxium logo',
@@ -41,37 +41,53 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     },
   }}
 >
-  <CardGrid stagger>
-    <Card title="Sub-10ms Binary Wire Protocol" icon="rocket">
-      Replaces chatty WebDriver HTTP/XML dumps with a 16-byte multiplexed stream and 48-byte{' '}
-      <code>FlatUiNode</code> memory arena.
+  <div class="oxium-registry-strip" aria-label="Package Registries">
+    <span>Available on:</span>
+    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
+    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
+    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
+    <a href="https://opencollective.com/oxium" target="_blank" rel="noopener noreferrer">Open Collective</a>
+  </div>
+
+  <CardGrid>
+    <Card title="Rust Engine & Sub-10ms Protocol" icon="rocket">
+      Runs on a single Tokio runtime with a 16-byte multiplexed stream and 48-byte{' '}
+      <code>FlatUiNode</code> arena—replacing slow WebDriver XML dumps (400–1,800ms → 2–8ms).
     </Card>
-    <Card title="Zero-Flake Quiescence" icon="approve-check">
-      3-frame <code>XXH3</code> UI stability detection combined with embedded MITM network-idle
-      gates—no arbitrary <code>sleep()</code> calls.
+    <Card title="Atomic Actions & UI Quiescence" icon="approve-check">
+      On-device 3-frame <code>XXH3</code> stability checks paired with external network-idle
+      detection—no <code>sleep()</code> calls or split find-and-tap roundtrips.
     </Card>
-    <Card title="Embedded HTTPS MITM & WireMock" icon="setting">
-      Isolate per-device proxy listeners, stateful retry sequences, and <code>ws://</code> /{' '}
-      <code>wss://</code> mocks in Rust.
+    <Card title="Built-in NetMock & WebSockets" icon="setting">
+      Per-device Rust HTTPS proxy (<code>oxium-netmock</code>) for static/dynamic stubs, retry
+      sequences, and <code>ws://</code> / <code>wss://</code> mocks—isolated per parallel worker.
     </Card>
-    <Card title="Python, TypeScript & MCP" icon="puzzle">
-      Synchronous <code>pytest</code> (PyO3), <code>Vitest</code> (napi-rs), Rust{' '}
-      <code>expect()</code>, and a built-in <code>oxium mcp</code> server for AI-assisted test
-      authoring.
+    <Card title="Zero-I/O Flight Recorder & SDKs" icon="puzzle">
+      Passing runs write nothing to disk; failures flush Perfetto traces, redacted HAR 1.2, and
+      frame-scrubber HTML. First-class Python (<code>PyO3</code>), TypeScript, and{' '}
+      <code>oxium mcp</code>.
     </Card>
   </CardGrid>
 
   <section style="margin-top: 2.5rem;">
     <h2>Explore the Documentation</h2>
-    <CardGrid>
+    <div class="oxium-registry-strip" aria-label="Package Registries">
+    <span>Available on:</span>
+    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
+    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
+    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
+    <a href="https://opencollective.com/oxium" target="_blank" rel="noopener noreferrer">Open Collective</a>
+  </div>
+
+  <CardGrid>
       <LinkCard
         title="Page Object Model (POM)"
         description="Structure large suites with typed Page Objects and reusable screen components."
         href={`${base}/guides/page-object-model/`}
       />
       <LinkCard
-        title="Network, MITM & WireMock"
-        description="Static mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
+        title="Network & Oxium NetMock"
+        description="Static JSON mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
         href={`${base}/guides/network-and-wiremock/`}
       />
       <LinkCard

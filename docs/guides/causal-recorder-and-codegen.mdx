@@ -1,11 +1,11 @@
 ---
 title: Causal Recorder & Codegen
-description: Record live mobile UI touches and MITM network traffic into replayable Python (pytest) or TypeScript (Vitest) specs and redacted WireMock stubs.
+description: Record live mobile UI touches and NetMock network traffic into replayable Python (pytest) or TypeScript (Vitest) specs and redacted JSON stubs.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-`oxium record` captures **correlated UI interactions and MITM HTTP/HTTPS exchanges** in real time, then synthesizes a clean, replayable test spec and redacted WireMock `mappings/*.json` directory.
+`oxium record` captures **correlated UI interactions and NetMock HTTP/HTTPS exchanges** in real time, then synthesizes a clean, replayable test spec and redacted `mappings/*.json` stubs.
 
 ## Try the Zero-Device Demo
 
@@ -37,8 +37,8 @@ oxium record --target android --lang ts --duration-secs 30 --out tests/recorded/
 Press `Ctrl+C` (or wait for `--duration-secs`) to stop recording. Oxium writes:
 
 1. The generated `.py` or `.test.ts` spec using semantic locators (`app.id(...)`, `app.role(...)`, `expect(...)`).
-2. Sanitized WireMock `mappings/*.json` stubs with sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`) automatically scrubbed.
+2. Sanitized NetMock `mappings/*.json` stubs with sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`) automatically scrubbed.
 
 ## Alternative: AI Agent Spec Authoring via MCP
 
-For interactive exploration and self-healing test authoring inside Antigravity, Claude Code, or Cursor, use `oxium mcp` (`oxium_inspect_ui`, `oxium_act`, `oxium_generate_spec`). See [Agentic Spec Authoring (MCP)](/agentic-mcp/).
+For interactive exploration and self-healing test authoring inside Antigravity, Claude Code, or Cursor, use `oxium mcp` (`oxium_inspect_ui`, `oxium_act`, `oxium_generate_spec`). See [Agentic Spec Authoring (MCP)](../../agentic-mcp/).

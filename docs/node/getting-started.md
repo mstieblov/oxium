@@ -23,7 +23,7 @@ Create a minimal `oxium.toml` at your project root (see [Configuration & CLI](..
 npx oxium doctor
 ```
 
-`oxium doctor` validates `oxium.toml`, verifies ECDSA P-256 MITM CA generation, lists online ADB devices, and checks iOS `simctl` simulators.
+`oxium doctor` validates `oxium.toml`, verifies ECDSA P-256 NetMock Root CA generation, lists online ADB devices, and checks iOS `simctl` simulators.
 
 ## 3. Write Your First `Vitest` Spec
 
@@ -73,6 +73,6 @@ When all tests pass under `on-failure` reporting, Oxium keeps **0 disk writes** 
 
 ## Next Steps
 
-- [Writing Specs, `expect()` & WireMock](../specs-and-wiremock/) — Locators, deep links, stateful WireMock, and WebSocket mocks.
+- [Writing Specs, `expect()` & NetMock](../specs-and-wiremock/) — Locators, deep links, stateful NetMock sequences, and WebSocket mocks.
 - [Configuration & CLI Reference](../../configuration-and-cli/) — Full `oxium.toml` schema, CLI commands, and building from source.
 - [Agentic Spec Authoring (MCP)](../../agentic-mcp/) — Connect `oxium mcp` to your AI coding agent.

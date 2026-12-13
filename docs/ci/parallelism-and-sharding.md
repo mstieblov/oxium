@@ -1,11 +1,11 @@
 ---
 title: Parallelism & Sharding
-description: Scale Oxium across parallel device workers and CI matrix shards with isolated per-device MITM proxy listeners and WireMock state.
+description: Scale Oxium across parallel device workers and CI matrix shards with isolated per-device NetMock proxy listeners and stub state.
 ---
 
 # Parallelism & Sharding
 
-Oxium is built for **hermetic multi-device parallelism**. Each `OxiumSession` binds its own ephemeral loopback proxy (`127.0.0.1:<port>`) and isolated `WireMockStore` on the shared Tokio runtime.
+Oxium is built for **hermetic multi-device parallelism**. Each `OxiumSession` binds its own ephemeral loopback proxy (`127.0.0.1:<port>`) and isolated NetMock stub store on the shared Tokio runtime.
 
 ## Per-Device Isolation Guarantee
 
@@ -29,6 +29,6 @@ strategy:
 
 For `virtual` target suites or multi-emulator runners, distribute test files across workers:
 
-- **Python (`pytest-xdist`):** `pytest -n auto` (each worker process connects its own `OxiumSession` and isolated MITM proxy).
+- **Python (`pytest-xdist`):** `pytest -n auto` (each worker process connects its own `OxiumSession` and isolated NetMock proxy).
 - **TypeScript (`Vitest`):** Vitest runs test files in isolated worker threads/processes by default; each file's `connect()` binds an independent proxy listener.
 - **Separate report directories per shard:** Pass `--oxium-report-dir reports/shard-1` (or `OXIUM_REPORT_DIR`) when running multiple shards on the same machine so `summary.json` and `junit.xml` do not overwrite each other.

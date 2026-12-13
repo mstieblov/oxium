@@ -1,0 +1,66 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<Default {...Astro.props}>
+  <slot />
+</Default>
+
+<footer class="oxium-footer" aria-label="Site Footer">
+  <div class="oxium-footer-grid">
+    <div class="oxium-footer-col">
+      <h4>Docs</h4>
+      <ul>
+        <li><a href={`${base}/getting-started/installation/`}>Getting Started</a></li>
+        <li><a href={`${base}/guides/locators/`}>Locators &amp; Actions</a></li>
+        <li><a href={`${base}/guides/page-object-model/`}>Page Object Model (POM)</a></li>
+        <li><a href={`${base}/guides/network-and-wiremock/`}>Network &amp; Oxium NetMock</a></li>
+        <li><a href={`${base}/ci/advisors-and-troubleshooting/`}>CI &amp; Advisors</a></li>
+      </ul>
+    </div>
+    <div class="oxium-footer-col">
+      <h4>API Reference</h4>
+      <ul>
+        <li><a href={`${base}/api/app-driver/`}>AppDriver</a></li>
+        <li><a href={`${base}/api/element-locator/`}>ElementLocator</a></li>
+        <li><a href={`${base}/api/network-controller/`}>NetworkController &amp; NetMock</a></li>
+        <li><a href={`${base}/api/assertions/`}>Assertions (expect)</a></li>
+        <li><a href={`${base}/api/session-and-fixtures/`}>Sessions &amp; Fixtures</a></li>
+      </ul>
+    </div>
+    <div class="oxium-footer-col">
+      <h4>Resources</h4>
+      <ul>
+        <li><a href={`${base}/overview/`}>System Overview</a></li>
+        <li><a href={`${base}/configuration-and-cli/`}>Configuration &amp; CLI</a></li>
+        <li><a href={`${base}/agentic-mcp/`}>Agentic Spec Authoring (MCP)</a></li>
+        <li><a href={`${base}/reporting-and-traces/`}>Flight Recorder &amp; Traces</a></li>
+        <li><a href={`${base}/changelog/`}>Changelog</a></li>
+      </ul>
+    </div>
+    <div class="oxium-footer-col">
+      <h4>Packages</h4>
+      <ul>
+        <li><a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io (oxium-sdk)</a></li>
+        <li><a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI (oxium)</a></li>
+        <li><a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm (oxium)</a></li>
+        <li><a href="https://docs.rs/oxium-sdk" target="_blank" rel="noopener noreferrer">docs.rs</a></li>
+      </ul>
+    </div>
+    <div class="oxium-footer-col">
+      <h4>Community &amp; Support</h4>
+      <ul>
+        <li><a href="https://github.com/mstieblov/oxium" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+        <li><a href="https://github.com/mstieblov/oxium/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a></li>
+        <li><a href="https://opencollective.com/oxium" target="_blank" rel="noopener noreferrer">Donate (Open Collective)</a></li>
+        <li><a href="https://github.com/sponsors/mstieblov" target="_blank" rel="noopener noreferrer">GitHub Sponsors</a></li>
+        <li><a href="https://github.com/mstieblov/oxium/blob/main/LICENSE-APACHE" target="_blank" rel="noopener noreferrer">Apache-2.0</a> / <a href="https://github.com/mstieblov/oxium/blob/main/LICENSE-MIT" target="_blank" rel="noopener noreferrer">MIT</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="oxium-footer-bottom">
+    <span>Oxium — Rust mobile UI &amp; NetMock automation engine.</span>
+  </div>
+</footer>
