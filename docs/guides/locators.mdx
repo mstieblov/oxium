@@ -1,0 +1,77 @@
+---
+title: Locators
+description: Cross-platform semantic locators in Oxium across React Native, Android Views, Jetpack Compose, SwiftUI, and UIKit.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Locators are lazy, zero-logic handles (`ElementLocator`) that describe *how* to find a mobile UI element inside Oxium's binary `FlatUiNode` arena. They never cache stale coordinates—every action or `expect()` call resolves the locator fresh on-device after layout quiescence.
+
+## Recommended Selector Priority
+
+Prefer cross-platform semantic selectors in this order so the exact same test runs on Android, iOS, and React Native:
+
+1. **`id(...)`** — Stable test identifier (`testID`, `resource-id`, `testTag`, `accessibilityIdentifier`)
+2. **`label(...)`** — Accessibility label (`accessibilityLabel`, `contentDescription`)
+3. **`role(..., text=...)`** — Semantic role (`button`, `checkbox`, `switch`, `textbox`, `list_item`, etc.) optionally combined with visible text
+4. **`placeholder(...)`** — Input hint / placeholder text
+5. **`text(...)` / `text_contains(...)` (`textContains(...)`)** — Exact or substring visible text
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    # 1. Test ID (RN testID, Android resource-id, Compose testTag, iOS accessibilityIdentifier)
+    app.id("email_input").type_text("user@corp.io")
+
+    # 2. Accessibility Label (contentDescription / accessibilityLabel)
+    app.label("Close Dialog").tap()
+
+    # 3. Semantic Role + Optional Visible Text
+    app.role("button", text="Pay Now").tap()
+
+    # 4. Placeholder / Hint Text
+    app.placeholder("Search orders").type_text("INV-2049")
+
+    # 5. Exact Text & Substring Text
+    expect(app.text("Order #INV-2049")).to_be_visible()
+    expect(app.text_contains("INV-2049")).to_be_visible()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    // 1. Test ID (RN testID, Android resource-id, Compose testTag, iOS accessibilityIdentifier)
+    await app.id("email_input").typeText("user@corp.io");
+
+    // 2. Accessibility Label (contentDescription / accessibilityLabel)
+    await app.label("Close Dialog").tap();
+
+    // 3. Semantic Role + Optional Visible Text
+    await app.role("button", { text: "Pay Now" }).tap();
+
+    // 4. Placeholder / Hint Text
+    await app.placeholder("Search orders").typeText("INV-2049");
+
+    // 5. Exact Text & Substring Text
+    await expect(app.text("Order #INV-2049")).toBeVisible();
+    await expect(app.textContains("INV-2049")).toBeVisible();
+    ```
+  </TabItem>
+</Tabs>
+
+## How Frameworks Map to `FlatUiNode`
+
+Native and React Native frameworks project their semantics into the OS accessibility tree, which Oxium serializes into 48-byte `FlatUiNode` records:
+
+| Framework | App Property | `FlatUiNode` Field | Oxium Locator |
+| :--- | :--- | :--- | :--- |
+| **React Native (Paper & Fabric)** | `testID="login_btn"` | `test_id_str` | `app.id("login_btn")` |
+| **Android XML Views** | `android:id="@+id/login_btn"` | `test_id_str` (package prefix normalized) | `app.id("login_btn")` |
+| **Jetpack Compose** | `Modifier.semantics { testTag = "login_btn" }` (`testTagsAsResourceId = true`) | `test_id_str` | `app.id("login_btn")` |
+| **iOS UIKit / SwiftUI** | `.accessibilityIdentifier("login_btn")` | `test_id_str` | `app.id("login_btn")` |
+| **Accessibility Labels** | `accessibilityLabel` / `contentDescription` | `label_str` | `app.label("Sign In")` |
+
+> **Tip:** On Android, `com.example.shop:id/email_input` is automatically suffix-normalized so `app.id("email_input")` matches cleanly without hardcoding the package name.
+
+## Inspecting Live Selectors with MCP
+
+Instead of guessing `testID` or `role` strings from static app code, connect your AI coding assistant to `oxium mcp` and call `oxium_inspect_ui`. It returns every visible node's pre-computed `recommended_selector` directly from the live `FlatUiNode` arena in under 5ms. See [Agentic Spec Authoring (MCP)](/agentic-mcp/).

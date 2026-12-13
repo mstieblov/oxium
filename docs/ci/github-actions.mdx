@@ -1,0 +1,115 @@
+---
+title: GitHub Actions CI
+description: Configure GitHub Actions for Oxium mobile E2E suites across VirtualLoopback, Android emulators, and iOS simulators with automated annotations and artifact uploads.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Oxium integrates natively with GitHub Actions—emitting `::error` workflow annotations and `$GITHUB_STEP_SUMMARY` tables when `"github"` is listed in `[reporting].formats`.
+
+## Fast PR Gate (`virtual` Target)
+
+Run your full WireMock, POM, and SDK suite on `ubuntu-latest` in seconds with zero emulator overhead:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```yaml
+    name: Mobile E2E (Virtual)
+    on: [push, pull_request]
+
+    jobs:
+      e2e-virtual:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - uses: actions/setup-python@v5
+            with:
+              python-version: "3.12"
+          - run: pip install oxium pytest
+          - run: oxium doctor
+          - run: oxium mock-verify --dir tests/mocks
+          - run: oxium run --runner pytest -- -v
+          - name: Upload Oxium Failure Reports
+            if: failure()
+            uses: actions/upload-artifact@v4
+            with:
+              name: oxium-reports
+              path: reports/
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```yaml
+    name: Mobile E2E (Virtual)
+    on: [push, pull_request]
+
+    jobs:
+      e2e-virtual:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - uses: actions/setup-node@v4
+            with:
+              node-version: "22"
+          - run: npm ci
+          - run: npx oxium doctor
+          - run: npx oxium mock-verify --dir tests/mocks
+          - run: npx oxium run --runner vitest
+          - name: Upload Oxium Failure Reports
+            if: failure()
+            uses: actions/upload-artifact@v4
+            with:
+              name: oxium-reports
+              path: reports/
+    ```
+  </TabItem>
+</Tabs>
+
+## Android Emulator CI (`ubuntu-latest` with KVM)
+
+Enable hardware acceleration on Linux runners and pass `--oxium-target=android`:
+
+```yaml
+jobs:
+  android-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            oxium doctor
+            oxium mock-verify --dir tests/mocks
+            oxium run --runner pytest -- --oxium-target=android -v
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-oxium-reports
+          path: reports/
+```
+
+## iOS Simulator CI (`macos-15`)
+
+```yaml
+jobs:
+  ios-e2e:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: oxium doctor
+      - run: oxium mock-verify --dir tests/mocks
+      - run: oxium run --runner pytest -- --oxium-target=ios -v
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-oxium-reports
+          path: reports/
+```

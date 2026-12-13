@@ -1,0 +1,95 @@
+---
+title: Installation
+description: Install Oxium for Python (pytest) or Node.js/TypeScript (Vitest), verify your device environment with oxium doctor, and configure oxium.toml.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Oxium ships a native Rust engine wrapped by thin, zero-logic bindings for **Python (`pytest`)** and **Node.js / TypeScript (`Vitest`)**, plus a standalone `oxium` CLI binary.
+
+## Prerequisites
+
+- **Python SDK:** Python `3.10+` and `pytest`
+- **Node.js / TypeScript SDK:** Node.js `20+` and `vitest`
+- **Android targets (optional):** `adb` (Android Platform Tools) and an emulator or USB device running **API 28+**
+- **iOS targets (optional, macOS only):** Xcode 15+ (`xcrun simctl` for simulators, `xcrun devicectl` + `iproxy` for physical devices) running **iOS 16+**
+- **Zero-device mode:** Oxium includes a built-in `virtual` loopback target so you can run the full engine, MITM WireMock, and `expect()` suite in CI with no emulator or simulator.
+
+## Install Oxium
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```bash
+    # With uv (recommended)
+    uv add --dev oxium pytest
+
+    # Or with pip
+    pip install oxium pytest
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```bash
+    npm install -D oxium vitest
+    ```
+  </TabItem>
+</Tabs>
+
+## Create `oxium.toml`
+
+Add a declarative `oxium.toml` at your repository root to configure your app identifiers, network mode, WireMock stub directories, and Flight Recorder policies:
+
+```toml
+[project]
+name = "my-mobile-suite"
+default_timeout_ms = 5000
+quiescence_frames = 3
+
+[app.android]
+package = "com.example.shop"
+apk = "artifacts/app-qa.apk"
+clear_state_each_test = true
+disable_animations = true
+
+[app.ios]
+bundle_id = "com.example.shop"
+app_path = "artifacts/Shop.app"
+simulator_device = "iPhone 16"
+simulator_os = "18.2"
+
+[network]
+mode = "hybrid" # "passthrough" | "hybrid" | "hermetic"
+wiremock_dirs = ["tests/mocks"]
+passthrough_hosts = ["127.0.0.1", "localhost"]
+redact_headers = ["Authorization", "Cookie", "Set-Cookie", "X-Api-Key"]
+
+[reporting]
+output_dir = "reports"
+formats = ["console", "html", "junit", "json", "github"]
+screenshots = "on-failure"
+trace = "on-failure"
+network_har = "on-failure"
+```
+
+See the full [Configuration & CLI Reference](/configuration-and-cli/) for every option.
+
+## Verify Your Environment
+
+Run `oxium doctor` to validate `oxium.toml`, test ECDSA P-256 MITM CA generation, list online ADB devices, and check available iOS simulators:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```bash
+    oxium doctor
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```bash
+    npx oxium doctor
+    ```
+  </TabItem>
+</Tabs>
+
+## Next Steps
+
+- [Writing Tests](/getting-started/writing-tests/) — Write your first cross-platform UI + WireMock spec.
+- [Running Tests](/getting-started/running-tests/) — Run specs against `virtual`, `android`, or `ios` targets and inspect reports.

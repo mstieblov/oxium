@@ -1,0 +1,264 @@
+---
+title: AppDriver
+description: Complete API reference for AppDriver—semantic locator factories, app lifecycle (install, launch, terminate, clearState), deep links, pressBack, and screenshots.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`AppDriver` is the primary entry point for interacting with the mobile application under test. In `pytest`, it is injected automatically via the `app` fixture; in TypeScript, it is returned from `connect()` and passed into `runTracedTest(({ app }) => ...)`.
+
+## Properties
+
+### `device_id` / `deviceId`
+
+Returns the active target device identifier (e.g., `"virtual-loopback"`, an Android ADB serial, or an iOS simulator/device ID).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    device: str = app.device_id
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const device: string = app.deviceId;
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## Locator Factories
+
+All locator factories return a lazy `ElementLocator` handle without making a device roundtrip.
+
+### `id(test_id)` / `id(testId)`
+
+Matches React Native `testID`, Android `resource-id` (suffix-normalized), Jetpack Compose `testTag`, or iOS `accessibilityIdentifier`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    locator = app.id("login_submit_btn")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const locator = app.id("login_submit_btn");
+    ```
+  </TabItem>
+</Tabs>
+
+### `label(accessibility_label)` / `label(accessibilityLabel)`
+
+Matches accessibility labels (`accessibilityLabel` on iOS/RN, `contentDescription` on Android).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    locator = app.label("Close Dialog")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const locator = app.label("Close Dialog");
+    ```
+  </TabItem>
+</Tabs>
+
+### `role(role_name, *, text=None)` / `role(roleName, opts?)`
+
+Matches semantic accessibility role (case-insensitive, e.g. `"button"`, `"checkbox"`, `"switch"`, `"textbox"`, `"list_item"`), optionally combined with exact visible text.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    pay_btn = app.role("button", text="Pay Now")
+    rows = app.role("list_item")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const payBtn = app.role("button", { text: "Pay Now" });
+    const rows = app.role("list_item");
+    ```
+  </TabItem>
+</Tabs>
+
+### `placeholder(hint_text)` / `placeholder(hintText)`
+
+Matches input hint / placeholder text.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    search = app.placeholder("Search orders")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const search = app.placeholder("Search orders");
+    ```
+  </TabItem>
+</Tabs>
+
+### `text(exact_text)` / `text(exactText)`
+
+Matches elements with exact visible text.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    banner = app.text("Payment confirmed")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const banner = app.text("Payment confirmed");
+    ```
+  </TabItem>
+</Tabs>
+
+### `text_contains(substring)` / `textContains(substring)`
+
+Matches elements whose visible text contains `substring`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    order = app.text_contains("INV-2049")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const order = app.textContains("INV-2049");
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## Navigation, Lifecycle & Capture
+
+### `install(app_path)` / `install(appPath)`
+
+Installs an `.apk` (Android) or `.app` bundle (iOS Simulator) onto the active device.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.install("artifacts/app-qa.apk")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.install("artifacts/app-qa.apk");
+    ```
+  </TabItem>
+</Tabs>
+
+### `launch(app_id=None)` / `launch(appId?)`
+
+Cold-launches or foregrounds the target app. Defaults to the `package` (Android) or `bundle_id` (iOS) configured in `oxium.toml`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.launch()
+    app.launch("com.example.shop")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.launch();
+    await app.launch("com.example.shop");
+    ```
+  </TabItem>
+</Tabs>
+
+### `terminate(app_id=None)` / `terminate(appId?)`
+
+Force-stops / terminates the target app.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.terminate()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.terminate();
+    ```
+  </TabItem>
+</Tabs>
+
+### `clear_state(app_id=None)` / `clearState(appId?)`
+
+Clears app data and permissions, resetting the app to a clean cold-launch state.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.clear_state()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.clearState();
+    ```
+  </TabItem>
+</Tabs>
+
+### `open_deep_link(url)` / `openDeepLink(url)`
+
+Opens a custom URI scheme (`myapp://...`), Universal/App Link (`https://...`), or Expo Go route (`exp://127.0.0.1:8081/--/...`).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.open_deep_link("myapp://orders/INV-2049")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.openDeepLink("myapp://orders/INV-2049");
+    ```
+  </TabItem>
+</Tabs>
+
+### `press_back(timeout_ms=None)` / `pressBack(opts?)`
+
+Executes an atomic, quiescence-gated system Back navigation and returns the action response metadata.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.press_back()
+    app.press_back(timeout_ms=3000)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.pressBack();
+    await app.pressBack({ timeoutMs: 3000 });
+    ```
+  </TabItem>
+</Tabs>
+
+### `screenshot(save_path=None)` / `screenshot(savePath?)`
+
+Captures a live PNG screenshot from the device, returning raw PNG bytes (`bytes` in Python, `Buffer` in TypeScript) and optionally writing it to `save_path` / `savePath`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    png: bytes = app.screenshot("reports/manual.png")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const png: Buffer = await app.screenshot("reports/manual.png");
+    ```
+  </TabItem>
+</Tabs>

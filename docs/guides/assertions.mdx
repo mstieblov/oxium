@@ -1,0 +1,129 @@
+---
+title: Assertions (expect)
+description: Auto-retrying Rust-backed expect() assertions for mobile UI elements, WireMock stubs, HTTP traffic, and WebSocket channels.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Oxium provides a Playwright-style `expect(...)` API backed by Rust's polling engine. Instead of failing on a transient animation frame or an in-flight API call, `expect(...)` retries inside Rust until the condition holds or `timeout_ms` (`timeoutMs`) expires.
+
+## UI Assertions (`ElementLocator`)
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    from oxium import expect
+
+    # Visibility & interaction state
+    expect(app.id("submit_btn")).to_be_visible()
+    expect(app.id("loading_spinner")).not_to_be_visible()
+    expect(app.id("submit_btn")).to_be_enabled()
+    expect(app.id("submit_btn")).to_be_disabled()
+    expect(app.id("terms_checkbox")).to_be_checked()
+    expect(app.id("terms_checkbox")).not_to_be_checked()
+    expect(app.id("email_input")).to_be_focused()
+
+    # Text & collection count
+    expect(app.id("total_price")).to_have_text("$49.00")
+    expect(app.id("order_banner")).to_contain_text("INV-")
+    expect(app.id("total_price")).to_match_text(r"^\$\d+\.\d{2}$")
+    expect(app.role("list_item")).to_have_count(3)
+
+    # Custom timeout override
+    expect(app.id("receipt_card"), timeout_ms=10_000).to_be_visible()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    import { expect } from "oxium";
+
+    // Visibility & interaction state
+    await expect(app.id("submit_btn")).toBeVisible();
+    await expect(app.id("loading_spinner")).notToBeVisible();
+    await expect(app.id("submit_btn")).toBeEnabled();
+    await expect(app.id("submit_btn")).toBeDisabled();
+    await expect(app.id("terms_checkbox")).toBeChecked();
+    await expect(app.id("terms_checkbox")).notToBeChecked();
+    await expect(app.id("email_input")).toBeFocused();
+
+    // Text & collection count
+    await expect(app.id("total_price")).toHaveText("$49.00");
+    await expect(app.id("order_banner")).toContainText("INV-");
+    await expect(app.id("total_price")).toMatchText(/^\$\d+\.\d{2}$/);
+    await expect(app.role("list_item")).toHaveCount(3);
+
+    // Custom timeout override
+    await expect(app.id("receipt_card"), { timeoutMs: 10_000 }).toBeVisible();
+    ```
+  </TabItem>
+</Tabs>
+
+## WireMock & HTTP Assertions (`StubHandle` & `NetworkController`)
+
+Verify that the mobile app actually triggered expected backend calls, retried failures, and made zero unexpected outbound requests:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    # Assert a specific StubHandle was invoked
+    expect(payment_stub).to_have_been_called(times=2)
+    expect(payment_stub).to_have_been_called(min_times=1)
+
+    # Assert any endpoint on the MITM proxy was called
+    expect(net).to_have_called("POST", "/v1/auth/login", times=1, status=200)
+
+    # Assert zero unmocked requests leaked past WireMock stubs
+    expect(net).to_have_no_unmocked_requests()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    // Assert a specific StubHandle was invoked
+    await expect(paymentStub).toHaveBeenCalled({ times: 2 });
+    await expect(paymentStub).toHaveBeenCalled({ minTimes: 1 });
+
+    // Assert any endpoint on the MITM proxy was called
+    await expect(net).toHaveCalled("POST", "/v1/auth/login", { times: 1, status: 200 });
+
+    // Assert zero unmocked requests leaked past WireMock stubs
+    await expect(net).toHaveNoUnmockedRequests();
+    ```
+  </TabItem>
+</Tabs>
+
+## WebSocket Assertions (`WsChannelHandle`)
+
+Verify real-time `ws://` and `wss://` handshakes, client acknowledgments, and socket closures:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    ws = net.ws("/v1/orders/stream")
+    app.id("track_live_order_btn").tap()
+
+    expect(ws).to_be_connected()
+    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
+
+    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
+    expect(ws).to_have_received_text(contains="DRIVER_ARRIVED")
+
+    ws.close()
+    expect(ws).to_be_closed()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    const ws = net.ws("/v1/orders/stream");
+    await app.id("track_live_order_btn").tap();
+
+    await expect(ws).toBeConnected();
+    ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
+
+    await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
+    await expect(ws).toHaveReceivedText({ contains: "OUT_FOR_DELIVERY" });
+
+    ws.close();
+    await expect(ws).toBeClosed();
+    ```
+  </TabItem>
+</Tabs>

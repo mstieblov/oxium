@@ -50,8 +50,8 @@ await app.role("button", { text: "Pay Now" }).tap();
 
 // 4. Placeholder / Exact Text / Substring Text
 await app.placeholder("Search orders").typeText("INV-2049");
-await app.text("Order #INV-2049").assertVisible();
-await app.textContains("INV-2049").assertVisible();
+await expect(app.text("Order #INV-2049")).toBeVisible();
+await expect(app.textContains("INV-2049")).toBeVisible();
 
 // 5. Live PNG Screenshot (returns Buffer and optionally saves to disk)
 const pngBytes = await app.screenshot("artifacts/manual_check.png");
@@ -66,7 +66,6 @@ const pngBytes = await app.screenshot("artifacts/manual_check.png");
 - `.clearText()`
 - `.swipe(dx, dy, 250)`
 - `.scrollUntilVisible({ maxSwipes: 5, dx: 0, dy: -500 })` — atomically scrolls virtualized lists (`RecyclerView`, `LazyColumn`, `FlatList`, `UITableView`) until the element settles across 3 frames
-- `.assertVisible()` / `.assertNotVisible()`
 
 ### App Lifecycle & Deep Links
 
