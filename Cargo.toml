@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/oxium-protocol",
     "crates/oxium-netmock",
@@ -16,10 +16,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
+rust-version = "1.100"
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/mstieblov/oxium"
+documentation = "https://docs.rs/oxium-sdk"
 readme = "README.md"
 keywords = ["mobile", "automation", "testing", "android", "wiremock"]
 categories = ["development-tools::testing", "command-line-utilities"]
@@ -41,13 +43,13 @@ parking_lot = "0.13.0"
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 rcgen = { version = "0.14.12", features = ["pem", "x509-parser"] }
 regex = "1.13.2"
-rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 thiserror = "2.0.21"
-tokio = { version = "1.54.1", features = ["full"] }
+tokio = { version = "1.54.2", features = ["full"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "connect"] }
 toml = "1.2.3"
@@ -55,11 +57,11 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
-oxium-protocol = { version = "0.1.0", path = "crates/oxium-protocol" }
-oxium-netmock = { version = "0.1.0", path = "crates/oxium-netmock" }
-oxium-adb = { version = "0.1.0", path = "crates/oxium-adb" }
-oxium-ios = { version = "0.1.0", path = "crates/oxium-ios" }
-oxium-core = { version = "0.1.0", path = "crates/oxium-core" }
-oxium-recorder = { version = "0.1.0", path = "crates/oxium-recorder" }
-oxium-reporter = { version = "0.1.0", path = "crates/oxium-reporter" }
-oxium-mcp = { version = "0.1.0", path = "crates/oxium-mcp" }
+oxium-protocol = { version = "0.1.1", path = "crates/oxium-protocol" }
+oxium-netmock = { version = "0.1.1", path = "crates/oxium-netmock" }
+oxium-adb = { version = "0.1.1", path = "crates/oxium-adb" }
+oxium-ios = { version = "0.1.1", path = "crates/oxium-ios" }
+oxium-core = { version = "0.1.1", path = "crates/oxium-core" }
+oxium-recorder = { version = "0.1.1", path = "crates/oxium-recorder" }
+oxium-reporter = { version = "0.1.1", path = "crates/oxium-reporter" }
+oxium-mcp = { version = "0.1.1", path = "crates/oxium-mcp" }

@@ -7,10 +7,22 @@ description: Install Oxium, configure oxium.toml for local and CI execution, and
 
 ## Prerequisites
 
-- **Rust:** `1.85+` (Edition 2024)
-- **Python:** `3.10+` (`uv` and `maturin` recommended for local development)
+- **Rust:** `1.100+`
+- **Python:** `3.10+` (`3.14` recommended; `uv` and `maturin` for local source builds)
+- **Node.js (Optional for TypeScript / `Vitest` specs):** `22+` (Active LTS recommended)
 - **Android (Optional for VirtualLoopback):** Android SDK `adb` (`adbd` on `127.0.0.1:5037`)
 - **iOS (macOS hosts):** Xcode Command Line Tools (`xcrun simctl` / `devicectl`)
+
+## Installing from Package Registries
+
+```bash
+# Rust CLI (`oxium` binary) & Rust umbrella SDK (`crates.io`)
+cargo install oxium-cli
+cargo add oxium-sdk
+
+# TypeScript / Vitest SDK (`npmjs.com`)
+npm install -D oxium vitest
+```
 
 ## Building from Source
 

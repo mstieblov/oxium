@@ -5,6 +5,17 @@ All notable changes to **Oxium** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-13
+
+### Changed
+
+- **Rust Core & Workspace Dependencies:**
+  - Upgraded Cargo workspace to `resolver = "3"` with `rust-version = "1.100"` across all crates and updated `README.md` / `docs/` badges and prerequisites from `Rust 2024` (`1.85+`) to `Rust 1.100+`.
+  - Bumped Rust, Node.js, and CI workflow dependencies (`rustls` `0.23.49`, `tokio` `1.54.2`, `indexmap` `2.15.0`, `mio` `1.2.6`, `socket2` `0.6.7`, `tracing-core` `0.1.37`, `tracing-attributes` `0.1.32`, `postcss` `8.5.35`, Python `3.14`, Node `lts/*`, and pinned GitHub Actions).
+- **`crates.io` Registry & Multi-Registry Publishing:**
+  - Added `documentation = "https://docs.rs/<crate>"` metadata across all 10 published `oxium-*` crates, live `crates.io` / `docs.rs` / `npm` badges, and `cargo install oxium-cli` / `cargo add oxium-sdk` quickstart instructions.
+  - Updated `publish-registries.yml`, `scripts/publish-registries.sh`, and `scripts/check-version.sh` to check exact crate/npm versions (`/api/v1/crates/<crate>/<version>`, `npm view oxium@<version>`) and enforce internal `[workspace.dependencies]` version synchronization.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

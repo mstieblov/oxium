@@ -23,12 +23,12 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
 
       - name: Install uv & Python LTS
         uses: astral-sh/setup-uv@v10.4.2
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Verify SemVer release version sync
         run: ./scripts/check-version.sh

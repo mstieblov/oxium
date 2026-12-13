@@ -48,7 +48,7 @@ Monotonic timeline merger (`CausalRecorder`) sorting and partitioning `RecordedT
 Bounded in-RAM `FlightRecorder` ring buffer (`VecDeque<RingFrame>`) and multi-format exporters: single-file offline HTML Trace & Frame-Scrubber Viewer (`index.html`), Google Perfetto `traceEvents` (`trace.perfetto.json`), redacted HAR 1.2 (`network.har`), ASCII/binary UI hierarchy dumps, JUnit XML (`[[ATTACHMENT|...]]`), and GitHub Actions summaries.
 
 ### 8. `oxium-mcp` (`crates/oxium-mcp`)
-Model Context Protocol JSON-RPC 2.0 `stdio` server exposing 8 tools and 3 resources for AI-assisted spec authoring.
+Model Context Protocol JSON-RPC 2.0 `stdio` server exposing 10 tools and 3 resources for AI-assisted spec authoring.
 
 ### 9. `oxium-py` (`crates/oxium-py`) & `python/oxium`
 Zero-logic `PyO3` `abi3-py310` native extension releasing the Python GIL (`py.detach`) on every blocking Tokio operation, paired with the `pytest11` fixture & failure-reporting plugin.

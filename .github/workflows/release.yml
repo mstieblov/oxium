@@ -54,7 +54,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: astral-sh/setup-uv@v10.4.2
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Build cp310-abi3 wheel & sdist
         run: |
@@ -89,7 +89,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: "22"
+          node-version: "lts/*"
 
       - name: Build oxium-node native addon & npm tarball
         run: |

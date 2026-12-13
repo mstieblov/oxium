@@ -2,8 +2,10 @@
 name = "oxium-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://github.com/mstieblov/oxium/tree/main/docs"
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
