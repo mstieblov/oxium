@@ -60,4 +60,32 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       authoring.
     </Card>
   </CardGrid>
+
+  <section style="margin-top: 2.5rem;">
+    <h2>Supported Platform Matrix</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Platform</th>
+          <th>Minimum Floor</th>
+          <th>Actively Tested in CI</th>
+          <th>Targets</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Android</strong></td>
+          <td>API 28 (Android 9)</td>
+          <td>API 30, 33, 34, 35, 36</td>
+          <td>Emulators &amp; USB devices (<code>app_process</code> + API 34+ Conscrypt CA overlay)</td>
+        </tr>
+        <tr>
+          <td><strong>iOS</strong></td>
+          <td>iOS 16</td>
+          <td>Latest 3 major iOS versions</td>
+          <td>Simulators (<code>simctl</code>) &amp; physical devices (<code>devicectl</code> + <code>iproxy</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
 </StarlightPage>

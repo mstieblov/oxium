@@ -1,0 +1,31 @@
+name: Setup Python (uv)
+description: Installs uv, configures Python LTS, and optionally creates a .venv with requested packages.
+
+inputs:
+  python-version:
+    description: Python version to install via uv
+    required: false
+    default: "3.14"
+  venv-packages:
+    description: Space-separated packages to install into .venv (leave empty to skip venv creation)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install uv & Python
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Create .venv and install tooling
+      if: ${{ inputs.venv-packages != '' }}
+      shell: bash
+      env:
+        VENV_PACKAGES: ${{ inputs.venv-packages }}
+      run: |
+        set -euo pipefail
+        uv venv .venv
+        # shellcheck disable=SC2086
+        uv pip install --python .venv/bin/python ${VENV_PACKAGES}

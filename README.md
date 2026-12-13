@@ -42,6 +42,15 @@ It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-int
 
 ---
 
+## Supported Platform Matrix
+
+| Platform | Minimum Floor | Actively Tested in CI | Targets & MITM TLS Support |
+| :--- | :--- | :--- | :--- |
+| **Android** | **API 28** (Android 9) | API 30, 33, 34, 35, 36 | Emulators & physical USB devices (`app_process` UID 2000, `--min-api 28`). Debug builds via `network_security_config.xml`, plus automated system CA overlay (including API 34+ Conscrypt APEX) on rooted / `userdebug` emulators. |
+| **iOS** | **iOS 16** | Latest 3 major iOS versions | iOS Simulators (`xcrun simctl` + zero-prompt keychain CA trust) & physical devices (`xcrun devicectl` + `iproxy` USB tunnel + `xcodebuild`). |
+
+---
+
 ## Architecture Overview
 
 ```mermaid

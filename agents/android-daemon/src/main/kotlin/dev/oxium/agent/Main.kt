@@ -135,17 +135,40 @@ object Main {
 
     /**
      * Binds hidden Android `UiAutomationConnection` directly under `shell` (`UID 2000`),
-     * matching Android's `uiautomator` / `scrcpy` pattern across API 28–36.
+     * matching Android's `uiautomator` / `scrcpy` pattern across API 28–36+.
+     * Includes constructor and `connect` signature fallbacks for forward AOSP compatibility.
      */
     private fun connectShellUiAutomation(looper: Looper, coexisting: Boolean): UiAutomation {
         val connClass = Class.forName("android.app.UiAutomationConnection")
         val iConnClass = Class.forName("android.app.IUiAutomationConnection")
-        val connInstance = connClass.getDeclaredConstructor().newInstance()
-        val ctor = UiAutomation::class.java.getDeclaredConstructor(Looper::class.java, iConnClass)
-        val uiAuto = ctor.newInstance(looper, connInstance)
-        val connectMethod = UiAutomation::class.java.getDeclaredMethod("connect", Int::class.javaPrimitiveType)
+        val connCtor = connClass.getDeclaredConstructor().apply { isAccessible = true }
+        val connInstance = connCtor.newInstance()
+
+        val uiAuto: UiAutomation = try {
+            val ctor = UiAutomation::class.java
+                .getDeclaredConstructor(Looper::class.java, iConnClass)
+                .apply { isAccessible = true }
+            ctor.newInstance(looper, connInstance)
+        } catch (_: NoSuchMethodException) {
+            val handlerClass = android.os.Handler::class.java
+            val ctor = UiAutomation::class.java
+                .getDeclaredConstructor(handlerClass, iConnClass)
+                .apply { isAccessible = true }
+            ctor.newInstance(android.os.Handler(looper), connInstance)
+        }
+
         val connectFlags = if (coexisting) UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES else 0
-        connectMethod.invoke(uiAuto, connectFlags)
+        try {
+            val connectWithFlags = UiAutomation::class.java
+                .getDeclaredMethod("connect", Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            connectWithFlags.invoke(uiAuto, connectFlags)
+        } catch (_: NoSuchMethodException) {
+            val connectNoArgs = UiAutomation::class.java
+                .getDeclaredMethod("connect")
+                .apply { isAccessible = true }
+            connectNoArgs.invoke(uiAuto)
+        }
 
         uiAuto.serviceInfo = uiAuto.serviceInfo?.apply {
             flags = flags or
@@ -344,6 +367,19 @@ object Main {
         try {
             val dmGlobalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
             val instance = dmGlobalClass.getDeclaredMethod("getInstance").invoke(null)
+            // Prefer DisplayInfo (`logicalWidth` / `logicalHeight`) on API 31+ to avoid deprecated Display.getRealSize
+            try {
+                val displayInfo = dmGlobalClass
+                    .getDeclaredMethod("getDisplayInfo", Int::class.javaPrimitiveType)
+                    .invoke(instance, Display.DEFAULT_DISPLAY)
+                if (displayInfo != null) {
+                    val infoClass = displayInfo.javaClass
+                    val w = infoClass.getField("logicalWidth").getInt(displayInfo)
+                    val h = infoClass.getField("logicalHeight").getInt(displayInfo)
+                    if (w > 0 && h > 0) return Point(w, h)
+                }
+            } catch (_: Throwable) {
+            }
             val realDisplay = dmGlobalClass
                 .getDeclaredMethod("getRealDisplay", Int::class.javaPrimitiveType)
                 .invoke(instance, Display.DEFAULT_DISPLAY) as? Display
@@ -377,7 +413,7 @@ object Main {
             .put("os_version", "API $sdk")
             .put("screen_width", size.x)
             .put("screen_height", size.y)
-            .put("agent_version", "0.1.0")
+            .put("agent_version", "0.2.0")
             .toString()
         return json.toByteArray(StandardCharsets.UTF_8)
     }

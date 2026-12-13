@@ -23,6 +23,7 @@ kotlinc "$SCRIPT_DIR/src/main/kotlin/dev/oxium/agent/Main.kt" \
   -d "$BUILD_DIR/classes"
 
 "$D8_BIN" --release \
+  --min-api 28 \
   --lib "$PLATFORM_JAR" \
   --output "$BUILD_DIR/dex" \
   "$BUILD_DIR"/classes/dev/oxium/agent/*.class

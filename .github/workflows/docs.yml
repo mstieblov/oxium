@@ -9,6 +9,7 @@ on:
       - 'assets/**'
       - 'CHANGELOG.md'
       - '.github/workflows/docs.yml'
+      - '.github/actions/setup-node/**'
   pull_request:
     branches: [main]
     paths:
@@ -17,7 +18,12 @@ on:
       - 'assets/**'
       - 'CHANGELOG.md'
       - '.github/workflows/docs.yml'
+      - '.github/actions/setup-node/**'
   workflow_dispatch:
+
+concurrency:
+  group: site-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -25,6 +31,7 @@ jobs:
   build-site:
     name: Build Astro Starlight Site
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -32,10 +39,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Setup Node.js & npm cache
+        uses: ./.github/actions/setup-node
         with:
-          node-version: 'lts/*'
-          cache: npm
           cache-dependency-path: site/package-lock.json
 
       - name: Install dependencies
