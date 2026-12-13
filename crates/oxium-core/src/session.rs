@@ -965,15 +965,26 @@ impl Drop for OxiumSession {
             proxy_port,
             ..
         } = &self.backend
-            && let Ok(handle) = tokio::runtime::Handle::try_current()
         {
             let adb_cl = adb.clone();
             let ser = serial.clone();
             let port = *proxy_port;
-            handle.spawn(async move {
-                let _ = adb_cl.configure_global_http_proxy(&ser, None).await;
-                let _ = adb_cl.remove_reverse_proxy_tunnel(&ser, port).await;
-            });
+            let cleanup = async move {
+                let _ = tokio::time::timeout(Duration::from_millis(500), async {
+                    let _ = adb_cl.configure_global_http_proxy(&ser, None).await;
+                    let _ = adb_cl.remove_reverse_proxy_tunnel(&ser, port).await;
+                })
+                .await;
+            };
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(cleanup);
+            } else if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                .enable_io()
+                .enable_time()
+                .build()
+            {
+                rt.block_on(cleanup);
+            }
         }
     }
 }

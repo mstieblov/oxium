@@ -720,7 +720,16 @@ object Main {
 
             val elapsed = SystemClock.uptimeMillis() - startedMs
             if (elapsed >= timeoutMs) {
-                val visibleIds = snap.nodes.mapNotNull { it.testId }.distinct().take(20)
+                val visibleIds = snap.nodes
+                    .asSequence()
+                    .filter { it.isVisible && it.layer == 0 }
+                    .mapNotNull { node ->
+                        node.testId?.takeUnless { it.startsWith("com.android.systemui:") }
+                            ?: node.label
+                    }
+                    .distinct()
+                    .take(20)
+                    .toList()
                 val reason = lastMismatchReason ?: "selector matched ${matches.size} nodes"
                 return buildActionResponseJson(
                     ok = false,
@@ -728,7 +737,7 @@ object Main {
                     elapsedMs = elapsed,
                     bounds = null,
                     matchedText = null,
-                    diagnostic = "$reason after ${elapsed}ms (visible test_ids: $visibleIds)"
+                    diagnostic = "$reason after ${elapsed}ms (visible app ids/labels: $visibleIds)"
                 )
             }
             Thread.sleep(16L)

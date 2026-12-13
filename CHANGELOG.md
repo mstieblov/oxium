@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Embedded `crates/oxium-core/assets/oxium-agent.dex` into `oxium-core` as the built-in fallback so isolated `pip install oxium`, `npm install oxium`, and `crates.io` installs auto-push the Android daemon with zero configuration.
   - Fixed `AdbClient::ensure_agent_daemon_running` to detach the daemon using `setsid env` (with `nohup env` fallback) + `sleep 0.3`, resolving both `nohup: exec CLASSPATH=...: No such file or directory` and legacy ADB `shell:` PTY `SIGHUP` termination.
   - Caught `EOFException` and `IOException` in `Main.kt` `handleClient` so clean client disconnects keep the on-device daemon resident across sessions instead of triggering `SIGKILL` via `RuntimeInit`.
+  - Fixed `OxiumSession::drop` to synchronously clean up Android `http_proxy` (`:0`) and `adb reverse` tunnels (with a 500ms timeout) when dropped outside an active Tokio runtime (e.g. from synchronous Python/Node tests).
+  - Filtered `com.android.systemui` status-bar noise out of Android selector-failure diagnostics so failures report visible app `test_ids` and accessibility labels.
 
 ## [0.2.0] - 2026-12-13
 
