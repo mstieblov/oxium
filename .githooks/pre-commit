@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Oxium Git pre-commit hook: blocks committing API keys, tokens, private keys, and .env files.
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+
+python3 "$ROOT_DIR/scripts/scan-secrets.py" --staged
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --no-banner
+fi

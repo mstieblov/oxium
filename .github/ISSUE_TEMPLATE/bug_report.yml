@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a deterministic reproduction or regression in Oxium's Rust core, micro-daemons, MITM engine, or Python/TypeScript SDKs.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Security Note:** Never paste real API tokens, private keys, or internal `.har` dumps containing production credentials. For security vulnerabilities, use [Private Vulnerability Reporting](https://github.com/mstieblov/oxium/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Oxium Version & Host OS
+      placeholder: "e.g. Oxium v0.1.0, Linux x86_64 / macOS 15 arm64"
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target Mobile Platform / App Runtime
+      options:
+        - Android Native (Views / Jetpack Compose)
+        - Android React Native (Paper / Fabric / Expo)
+        - iOS Simulator Native (UIKit / SwiftUI)
+        - iOS Simulator React Native (Paper / Fabric / Expo)
+        - Host CLI / MITM NetMock / MCP Server (Platform-independent)
+    validations:
+      required: true
+  - type: dropdown
+    id: sdk
+    attributes:
+      label: Spec / Interface Used
+      options:
+        - Python SDK (pytest / PyO3)
+        - TypeScript SDK (Vitest / napi-rs)
+        - Rust Core / CLI (oxium)
+        - MCP Server (oxium mcp)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction Steps
+      description: Minimal spec, WireMock stub, or CLI command reproducing the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Include redacted CLI output or `oxium doctor` diagnostics.
+    validations:
+      required: true

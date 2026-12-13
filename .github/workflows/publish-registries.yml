@@ -14,25 +14,28 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   publish-crates-io:
     name: Publish Rust Crates to crates.io
     runs-on: ubuntu-latest
+    environment: ${{ inputs.dry_run != true && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify synchronized release version
         run: ./scripts/check-version.sh
 
       - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Authenticate via crates.io GitHub OIDC Trusted Publishing (if configured)
         id: crates_oidc
         continue-on-error: true
-        uses: rust-lang/crates-io-auth-action@v1.0.6
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
       - name: Publish workspace crates in topological order
         env:
@@ -98,10 +101,14 @@ jobs:
   publish-npm:
     name: Publish TypeScript SDK (`oxium`) to npm
     runs-on: ubuntu-latest
+    environment: ${{ inputs.dry_run != true && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "lts/*"
           registry-url: "https://registry.npmjs.org"
@@ -127,10 +134,14 @@ jobs:
   publish-pypi:
     name: Publish Python SDK (`oxium`) to PyPI
     runs-on: ubuntu-latest
+    environment: ${{ inputs.dry_run != true && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Build abi3 Python wheel & sdist
         run: |
@@ -141,7 +152,7 @@ jobs:
       - name: Publish to PyPI (Trusted Publishing OIDC or PYPI_API_TOKEN)
         if: ${{ inputs.dry_run != true }}
         continue-on-error: true
-        uses: pypa/gh-action-pypi-publish@v1.14.3
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true

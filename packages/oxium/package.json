@@ -39,6 +39,7 @@
     "src"
   ],
   "scripts": {
+    "prepare": "[ ! -f ../../scripts/install-hooks.sh ] || bash ../../scripts/install-hooks.sh",
     "build": "tsc -p tsconfig.build.json",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",

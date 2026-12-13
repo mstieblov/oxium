@@ -6,7 +6,7 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-cli:
@@ -22,23 +22,26 @@ jobs:
             target: aarch64-apple-darwin
             archive: oxium-cli-macos-arm64.tar.gz
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify tag matches VERSION
         run: ./scripts/check-version.sh
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
 
       - name: Build release oxium CLI binary
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+          ARCHIVE_NAME: ${{ matrix.archive }}
         run: |
-          cargo build --release -p oxium-cli --target ${{ matrix.target }}
-          tar -C target/${{ matrix.target }}/release -czf ${{ matrix.archive }} oxium
+          cargo build --release -p oxium-cli --target "${TARGET_TRIPLE}"
+          tar -C "target/${TARGET_TRIPLE}/release" -czf "${ARCHIVE_NAME}" oxium
 
       - name: Upload CLI binary asset
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.target }}
           path: ${{ matrix.archive }}
@@ -50,24 +53,26 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
 
       - name: Build cp310-abi3 wheel & sdist
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           uv venv .venv
           uv pip install --python .venv/bin/python maturin
-          if [[ "${{ runner.os }}" == "Linux" ]]; then
+          if [[ "${RUNNER_OS_NAME}" == "Linux" ]]; then
             .venv/bin/maturin build --release --sdist --compatibility linux --out dist-py
           else
             .venv/bin/maturin build --release --out dist-py
           fi
 
       - name: Upload Python wheel & sdist
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-${{ matrix.os }}
           path: dist-py/*
@@ -85,24 +90,27 @@ jobs:
             platform: darwin-arm64
             lib_file: liboxium_node.dylib
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v7.2.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "lts/*"
 
       - name: Build oxium-node native addon & npm tarball
+        env:
+          NODE_PLATFORM: ${{ matrix.platform }}
+          LIB_FILENAME: ${{ matrix.lib_file }}
         run: |
           mkdir -p dist-node
           cargo build --release -p oxium-node
-          cp "target/release/${{ matrix.lib_file }}" "dist-node/oxium.${{ matrix.platform }}.node"
-          if [[ "${{ matrix.platform }}" == "linux-x64-gnu" ]]; then
+          cp "target/release/${LIB_FILENAME}" "dist-node/oxium.${NODE_PLATFORM}.node"
+          if [[ "${NODE_PLATFORM}" == "linux-x64-gnu" ]]; then
             OUT_NODE_DIR="$PWD/dist-node"
             (cd packages/oxium && npm install && npm pack --pack-destination "$OUT_NODE_DIR")
           fi
 
       - name: Upload Node addon & tarball
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: node-${{ matrix.platform }}
           path: dist-node/*
@@ -111,14 +119,30 @@ jobs:
     name: Create GitHub Release
     needs: [build-cli, build-python-wheels, build-node-sdk]
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist-assets
           merge-multiple: true
+
+      - name: Generate SHA256SUMS manifest
+        run: |
+          cd dist-assets
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: "dist-assets/*"
 
       - name: Publish GitHub Release
         env:
