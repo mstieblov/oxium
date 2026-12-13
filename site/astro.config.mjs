@@ -73,7 +73,7 @@ export default defineConfig({
         { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
       ],
       components: {
-        SiteTitle: './src/components/SiteTitle.astro',
+        Header: './src/components/Header.astro',
         Footer: './src/components/Footer.astro',
       },
       social: [

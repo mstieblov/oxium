@@ -1,0 +1,129 @@
+---
+import config from 'virtual:starlight/user-config';
+import Search from '@astrojs/starlight/components/Search.astro';
+import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+
+const shouldRenderSearch =
+  config.pagefind || config.components.Search !== '@astrojs/starlight/components/Search.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const currentPath = Astro.url.pathname;
+
+const navLinks = [
+  { label: 'Docs', href: `${base}/getting-started/installation/`, match: '/getting-started/' },
+  { label: 'Guides', href: `${base}/guides/locators/`, match: '/guides/' },
+  { label: 'API', href: `${base}/api/app-driver/`, match: '/api/' },
+  { label: 'Changelog', href: `${base}/changelog/`, match: '/changelog/' },
+];
+---
+
+<div class="oxium-header">
+  <div class="oxium-header-left">
+    <div class="title-wrapper sl-flex"><SiteTitle /></div>
+    <nav class="oxium-header-nav" aria-label="Primary Navigation">
+      {
+        navLinks.map((item) => (
+          <a
+            class:list={['oxium-nav-link', { active: currentPath.includes(item.match) }]}
+            href={item.href}
+          >
+            {item.label}
+          </a>
+        ))
+      }
+    </nav>
+  </div>
+
+  <div class="oxium-header-right print:hidden">
+    <div class="oxium-sdk-switch" role="group" aria-label="SDK Language">
+      <button type="button" class="oxium-sdk-btn" data-sdk="python" aria-pressed="true">
+        Python
+      </button>
+      <button type="button" class="oxium-sdk-btn" data-sdk="node" aria-pressed="false">
+        TypeScript
+      </button>
+    </div>
+
+    <div class="sl-hidden md:sl-flex right-group">
+      <div class="sl-flex social-icons"><SocialIcons /></div>
+      <ThemeSelect />
+    </div>
+
+    {shouldRenderSearch && <div class="oxium-search-wrap"><Search /></div>}
+  </div>
+</div>
+
+<script is:inline>
+  (() => {
+    const STORAGE_KEY = 'oxium-sdk';
+    const path = window.location.pathname;
+    const isNodePath = path.includes('/node/');
+    const isPythonPath = path.includes('/python/');
+
+    const stored = localStorage.getItem(STORAGE_KEY);
+    const activeSdk = isNodePath
+      ? 'node'
+      : isPythonPath
+        ? 'python'
+        : stored === 'node'
+          ? 'node'
+          : 'python';
+
+    localStorage.setItem(STORAGE_KEY, activeSdk);
+    document.documentElement.dataset.oxiumSdk = activeSdk;
+
+    const syncStarlightTabs = (sdk) => {
+      const targetPrefix = sdk === 'node' ? 'TypeScript' : 'Python';
+      document.querySelectorAll('starlight-tabs[data-sync-key="sdk"]').forEach((tabsEl) => {
+        const tabs = tabsEl.querySelectorAll('[role="tab"]');
+        for (const tab of tabs) {
+          if (tab.textContent && tab.textContent.trim().startsWith(targetPrefix)) {
+            if (tab.getAttribute('aria-selected') !== 'true') {
+              tab.click();
+            }
+            break;
+          }
+        }
+      });
+    };
+
+    const syncUi = (sdk) => {
+      document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
+        const isSelected = btn.getAttribute('data-sdk') === sdk;
+        btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        btn.classList.toggle('is-active', isSelected);
+      });
+      syncStarlightTabs(sdk);
+    };
+
+    const init = () => {
+      syncUi(activeSdk);
+      document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextSdk = btn.getAttribute('data-sdk') === 'node' ? 'node' : 'python';
+          localStorage.setItem(STORAGE_KEY, nextSdk);
+          document.documentElement.dataset.oxiumSdk = nextSdk;
+
+          const current = window.location.pathname;
+          if (current.includes('/python/')) {
+            window.location.pathname = current.replace('/python/', `/${nextSdk}/`);
+            return;
+          }
+          if (current.includes('/node/')) {
+            window.location.pathname = current.replace('/node/', `/${nextSdk}/`);
+            return;
+          }
+          syncUi(nextSdk);
+        });
+      });
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  })();
+</script>
