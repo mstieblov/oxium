@@ -6,6 +6,7 @@
   <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk.svg?label=crates.io" alt="crates.io: oxium-sdk" /></a>
   <a href="https://docs.rs/oxium-sdk"><img src="https://img.shields.io/docsrs/oxium-sdk" alt="docs.rs: oxium-sdk" /></a>
   <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/v/oxium.svg" alt="npm: oxium" /></a>
+  <a href="https://pypi.org/project/oxium/"><img src="https://img.shields.io/pypi/v/oxium.svg" alt="PyPI: oxium" /></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/core-Rust%201.100%2B-orange.svg" alt="Rust 1.100+" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg" alt="Python 3.10+ (pytest)" /></a>
   <a href="packages/oxium/package.json"><img src="https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg" alt="TypeScript (Vitest / napi-rs)" /></a>
@@ -58,7 +59,7 @@ flowchart LR
 
 ## Quickstart
 
-### 0. Install from Package Registries (`crates.io` & `npm`)
+### 0. Install from Package Registries (`crates.io`, `PyPI`, & `npm`)
 
 ```bash
 # Install the `oxium` CLI binary from crates.io
@@ -66,6 +67,11 @@ cargo install oxium-cli
 
 # Or embed the official Rust umbrella SDK in your own Cargo project
 cargo add oxium-sdk
+
+# Install the Python SDK (`pytest` + `PyO3 abi3`) from PyPI
+pip install oxium
+# or with uv:
+uv add oxium
 
 # Install the TypeScript / Node.js SDK (`Vitest` + `napi-rs`)
 npm install -D oxium vitest
