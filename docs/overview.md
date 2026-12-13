@@ -10,7 +10,7 @@ Oxium treats mobile end-to-end automation like an **embedded deterministic contr
 ## Core Design Invariants
 
 1. **Zero Business Logic in Language Bindings:**
-   All selector matching, 3-frame `XXH3` structural quiescence detection, socket multiplexing, TLS certificate minting, WireMock stub matching, causal recording, and trace reporting live 100% in Rust crates. The Python `PyO3` (`abi3`) binding detaches the Python GIL (`py.detach`) and delegates directly to Tokio.
+   All selector matching, 3-frame `XXH3` structural quiescence detection, socket multiplexing, TLS certificate minting, NetMock stub matching, causal recording, and trace reporting live 100% in Rust crates. The Python `PyO3` (`abi3`) binding detaches the Python GIL (`py.detach`) and delegates directly to Tokio.
 2. **Flat Binary Memory Arenas (`OX` / `OXUI`):**
    Appium's primary bottleneck is dumping nested XML strings on every query (`400–1,800ms`). Oxium serializes the entire interactive screen into contiguous 48-byte `FlatUiNode` structs and a deduplicated UTF-8 `StringPool` (`~15 KB` LZ4-compressed for 1,000 views, captured and scanned in `2–8ms`).
 3. **Agent-Side Atomic Actions & Quiescence Gates:**
