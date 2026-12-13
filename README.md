@@ -11,6 +11,10 @@
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg" alt="Python 3.10+ (pytest)" /></a>
   <a href="packages/oxium/package.json"><img src="https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg" alt="TypeScript (Vitest / napi-rs)" /></a>
   <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg" alt="License: Apache-2.0 OR MIT" /></a>
+  <br />
+  <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/d/oxium-sdk.svg?label=crates.io%20downloads" alt="crates.io downloads: oxium-sdk" /></a>
+  <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/dt/oxium.svg?label=npm%20downloads" alt="npm downloads: oxium" /></a>
+  <a href="https://pepy.tech/projects/oxium"><img src="https://img.shields.io/pepy/dt/oxium.svg?label=PyPI%20downloads" alt="PyPI downloads: oxium" /></a>
 </p>
 
 <h3 align="center">An open-source, Rust-powered mobile automation engine.</h3>
