@@ -5,6 +5,9 @@ const siteUrl =
   process.env.ASTRO_SITE ??
   (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://mstieblov.github.io');
 const basePath = process.env.ASTRO_BASE ?? (process.env.VERCEL ? '/' : '/oxium');
+const normalizedBase = basePath === '/' ? '' : basePath.replace(/\/$/, '');
+const ogImageUrl = `${siteUrl.replace(/\/$/, '')}${normalizedBase}/og-banner.png`;
+const isPreview = process.env.VERCEL_ENV === 'preview';
 
 export default defineConfig({
   site: siteUrl,
@@ -27,6 +30,17 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: '/favicon.svg',
+      head: [
+        ...(isPreview
+          ? [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' } }]
+          : []),
+        { tag: 'meta', attrs: { name: 'theme-color', content: '#4f46e5' } },
+        { tag: 'meta', attrs: { property: 'og:type', content: 'website' } },
+        { tag: 'meta', attrs: { property: 'og:site_name', content: 'Oxium' } },
+        { tag: 'meta', attrs: { property: 'og:image', content: ogImageUrl } },
+        { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
+      ],
       components: {
         SiteTitle: './src/components/SiteTitle.astro',
       },
