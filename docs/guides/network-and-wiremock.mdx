@@ -5,7 +5,7 @@ description: Intercept HTTPS traffic with Oxium NetMock, load static JSON mappin
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Every Oxium session binds an isolated, per-device **embedded HTTPS proxy & stubbing engine (`oxium-netmock`)** on the shared Tokio runtime. You get deterministic API mocking, network-idle awareness, and HAR 1.2 recording for unmodified native and React Native apps.
+Every Oxium session binds an isolated, per-device **embedded HTTPS proxy & stubbing engine (`oxium-netmock`)** on the shared Tokio runtime. You get predictable API mocking, network-idle awareness, and HAR 1.2 recording for unmodified native and React Native apps.
 
 ## Proxy Modes
 
@@ -15,7 +15,7 @@ Configure `[network].mode` in `oxium.toml` or switch dynamically per test:
 | :--- | :--- | :--- |
 | `"passthrough"` | Observes and records traffic to HAR without modifying responses. | Smoke tests against live staging backends. |
 | `"hybrid"` | Serves matching NetMock stubs first; falls back to live upstream for unmatched requests. | Local development & partial backend mocking. |
-| `"hermetic"` | Serves matching NetMock stubs; **blocks** unmocked requests with HTTP `599` and a ready-to-paste JSON stub suggestion. | Strict, zero-flake CI pull-request gates. |
+| `"hermetic"` | Serves matching NetMock stubs; **blocks** unmocked requests with HTTP `599` and a ready-to-paste JSON stub suggestion. | Strict CI pull-request gates. |
 
 <Tabs syncKey="sdk">
   <TabItem label="Python (pytest)">

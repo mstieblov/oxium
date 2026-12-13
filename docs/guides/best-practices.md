@@ -1,6 +1,6 @@
 ---
 title: Best Practices
-description: Proven patterns for zero-flake mobile E2E testing with Oxium—semantic selectors, hermetic CI mode, preflight mock validation, and secret redaction.
+description: Practical patterns for reliable mobile E2E testing with Oxium—semantic selectors, hermetic CI mode, preflight mock validation, and secret redaction.
 ---
 
 # Best Practices

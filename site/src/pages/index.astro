@@ -8,13 +8,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 <StarlightPage
   frontmatter={{
-    title: 'Oxium — Automate beyond limits.',
+    title: 'Oxium — Mobile UI & Network Testing',
     description:
-      'Deterministic Rust mobile UI & NetMock automation engine for Native (Android/iOS) and React Native apps.',
+      'Rust-powered mobile UI and network automation for Android, iOS, and React Native apps.',
     template: 'splash',
     hero: {
       tagline:
-        'Deterministic mobile UI and network automation for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
+        'Fast, reliable mobile UI and network testing for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
       image: {
         file: heroLogo,
         alt: 'Oxium logo',
@@ -46,13 +46,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       Replaces chatty WebDriver HTTP/XML dumps with a 16-byte multiplexed stream and 48-byte{' '}
       <code>FlatUiNode</code> memory arena.
     </Card>
-    <Card title="Zero-Flake Quiescence" icon="approve-check">
-      3-frame <code>XXH3</code> UI stability detection combined with embedded NetMock network-idle
-      gates—no arbitrary <code>sleep()</code> calls.
+    <Card title="UI Quiescence" icon="approve-check">
+      3-frame <code>XXH3</code> layout stability detection paired with NetMock network-idle
+      checks—no manual <code>sleep()</code> calls.
     </Card>
     <Card title="Embedded HTTPS NetMock Proxy" icon="setting">
-      Isolate per-device proxy listeners, stateful retry sequences, and <code>ws://</code> /{' '}
-      <code>wss://</code> mocks in Rust.
+      Per-device proxy listeners, stateful retry sequences, and <code>ws://</code> /{' '}
+      <code>wss://</code> mocks built in Rust.
     </Card>
     <Card title="Python, TypeScript & MCP" icon="puzzle">
       Synchronous <code>pytest</code> (PyO3), <code>Vitest</code> (napi-rs), Rust{' '}

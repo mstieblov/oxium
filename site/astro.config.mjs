@@ -54,7 +54,7 @@ export default defineConfig({
     starlight({
       title: 'Oxium',
       description:
-        'Enterprise-grade, deterministic Rust mobile UI & NetMock automation engine for Native and React Native apps.',
+        'Rust-powered mobile UI and NetMock automation engine for Native and React Native apps.',
       logo: {
         light: '../assets/logos/oxium-horizontal-light.svg',
         dark: '../assets/logos/oxium-horizontal-dark.svg',

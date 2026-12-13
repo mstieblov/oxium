@@ -1,11 +1,11 @@
 ---
 title: System Overview & Design Principles
-description: How Oxium achieves deterministic, sub-10ms UI automation and embedded NetMock HTTPS testing across Native and React Native mobile apps.
+description: How Oxium runs sub-10ms UI automation and embedded NetMock HTTPS testing across Native and React Native mobile apps.
 ---
 
 # System Overview & Design Principles
 
-Oxium treats mobile end-to-end automation like an **embedded deterministic control system** rather than a browser WebDriver adapter.
+Oxium runs mobile end-to-end automation as an **embedded Rust control loop** rather than a browser WebDriver adapter.
 
 ## Core Design Invariants
 

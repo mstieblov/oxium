@@ -24,11 +24,11 @@
 
 <p align="center">
   <strong>Native speed. Precise control.</strong><br />
-  Deterministic mobile UI &amp; network automation for <strong>Native</strong> (Android &amp; iOS) and <strong>React Native</strong>.<br />
+  Fast, reliable mobile UI &amp; network automation for <strong>Native</strong> (Android &amp; iOS) and <strong>React Native</strong>.<br />
   Free to use, modify, and distribute under <a href="LICENSE-APACHE">Apache-2.0</a> or <a href="LICENSE-MIT">MIT</a>.
 </p>
 
-**Oxium** is a fully open-source, enterprise-grade, deterministic mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
+**Oxium** is an open-source mobile UI and network automation engine written in **Rust** for **Native** (Android Views / Jetpack Compose, iOS UIKit / SwiftUI) and **React Native** (Paper & Fabric) apps.
 
 It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-internal hooks (Detox), and external JVM/Python proxy processes with a **single Rust engine**, **flat binary memory arenas**, **embedded NetMock HTTPS proxy & stubbing (`oxium-netmock`)**, **zero-I/O flight-recorder traces**, and a **built-in MCP server** for agentic spec authoring.
 
@@ -119,7 +119,7 @@ cargo run -p oxium-cli -- run -v
 cargo run -p oxium-cli -- report
 ```
 
-### 3. Author Clean, Deterministic Specs (Python or TypeScript)
+### 3. Write Specs in Python or TypeScript
 
 **Python (`pytest`):**
 ```python
