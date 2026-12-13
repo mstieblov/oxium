@@ -1,0 +1,197 @@
+---
+title: ElementLocator
+description: Complete API reference for ElementLocator—tap, doubleTap, longPress, typeText, clearText, swipe, and scrollUntilVisible with exact parameters and return values.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`ElementLocator` is returned by `app.id()`, `app.label()`, `app.role()`, `app.placeholder()`, `app.text()`, and `app.text_contains()` / `app.textContains()`.
+
+Every action executes atomically inside Rust's 3-frame `XXH3` quiescence loop and returns an `ActionResponse` object (`dict` in Python, `ActionResponse` interface in TypeScript):
+
+```ts
+interface ActionResponse {
+  ok: boolean;
+  settled_frames: number;
+  elapsed_ms: number;
+  matched_bounds?: { x: number; y: number; w: number; h: number } | null;
+  matched_text?: string | null;
+  diagnostic?: string | null;
+}
+```
+
+---
+
+## `tap`
+
+Waits for element uniqueness and 3-frame `XXH3` quiescence, then taps the center of the element's bounding box.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    res = app.id("login_submit_btn").tap(timeout_ms=5000)
+    ```
+    - `timeout_ms: int | None = None` — Override `[project].default_timeout_ms`.
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const res = await app.id("login_submit_btn").tap({ timeoutMs: 5000 });
+    ```
+    - `opts?: { timeoutMs?: number }` — Override `[project].default_timeout_ms`.
+  </TabItem>
+</Tabs>
+
+---
+
+## `double_tap` / `doubleTap`
+
+Performs a quiescence-gated double-tap gesture on the element.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.id("photo_preview").double_tap(timeout_ms=None)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.id("photo_preview").doubleTap({ timeoutMs: 5000 });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## `long_press` / `longPress`
+
+Presses and holds the element for `duration_ms` (`durationMs`) milliseconds (useful for context menus, drag handles, and touch-and-hold previews).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.id("message_bubble").long_press(duration_ms=600, timeout_ms=None)
+    ```
+    - `duration_ms: int = 600`
+    - `timeout_ms: int | None = None`
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.id("message_bubble").longPress(600, { timeoutMs: 5000 });
+    ```
+    - `durationMs = 600`
+    - `opts?: { timeoutMs?: number }`
+  </TabItem>
+</Tabs>
+
+---
+
+## `type_text` / `typeText`
+
+Focuses the element, optionally clears existing text (`clear_first` / `clearFirst`), and types `text`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.id("email_input").type_text("qa@oxium.dev", clear_first=True, timeout_ms=None)
+    ```
+    - `text: str`
+    - `clear_first: bool = True`
+    - `timeout_ms: int | None = None`
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.id("email_input").typeText("ts@oxium.dev", {
+      clearFirst: true,
+      timeoutMs: 5000,
+    });
+    ```
+    - `text: string`
+    - `opts?: { clearFirst?: boolean; timeoutMs?: number }` (`clearFirst` defaults to `true`)
+  </TabItem>
+</Tabs>
+
+---
+
+## `clear_text` / `clearText`
+
+Clears all text inside an input field.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.id("email_input").clear_text(timeout_ms=None)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.id("email_input").clearText({ timeoutMs: 5000 });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## `swipe`
+
+Executes a directional swipe gesture starting from the element's center by delta `(dx, dy)` pixels over `duration_ms` (`durationMs`).
+
+- Negative `dx` swipes left; positive `dx` swipes right.
+- Negative `dy` scrolls/swipes up (moving content down); positive `dy` swipes down.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    # Swipe left on a carousel
+    app.id("hero_carousel").swipe(dx=-400, dy=0, duration_ms=250, timeout_ms=None)
+    ```
+    - `dx: int`, `dy: int`
+    - `duration_ms: int = 250`
+    - `timeout_ms: int | None = None`
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    // Swipe left on a carousel
+    await app.id("hero_carousel").swipe(-400, 0, 250, { timeoutMs: 5000 });
+    ```
+    - `dx: number`, `dy: number`
+    - `durationMs = 250`
+    - `opts?: { timeoutMs?: number }`
+  </TabItem>
+</Tabs>
+
+---
+
+## `scroll_until_visible` / `scrollUntilVisible`
+
+Atomically swipes and waits for 3-frame quiescence up to `max_swipes` (`maxSwipes`) times until the target element becomes visible in virtualized lists (`RecyclerView`, `LazyColumn`, `FlatList`, `UITableView`).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.id("order_row_42").scroll_until_visible(
+        max_swipes=5,
+        dx=0,
+        dy=-500,
+        duration_ms=250,
+        timeout_ms=None,
+    )
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.id("order_row_42").scrollUntilVisible({
+      maxSwipes: 5,
+      dx: 0,
+      dy: -500,
+      durationMs: 250,
+      timeoutMs: 10_000,
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## Visibility Helpers (Python)
+
+In Python, `ElementLocator` also provides shorthand `.assert_visible(timeout_ms=None)` and `.assert_not_visible(timeout_ms=None)`. Across both Python and TypeScript, prefer `expect(locator).to_be_visible()` / `await expect(locator).toBeVisible()` for consistency with all other assertions.

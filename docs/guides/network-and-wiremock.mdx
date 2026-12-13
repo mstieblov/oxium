@@ -1,0 +1,139 @@
+---
+title: Network, MITM & WireMock
+description: Intercept HTTPS traffic, load static WireMock mappings, build stateful retry sequences, mock WebSockets, and bypass cert-pinned hosts.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Every Oxium session binds an isolated, per-device **HTTP/HTTPS MITM & WireMock proxy** (`oxium-netmock`) on the shared Tokio runtime. You get deterministic API mocking, network-idle awareness, and HAR 1.2 recording for unmodified native and React Native apps.
+
+## Proxy Modes
+
+Configure `[network].mode` in `oxium.toml` or switch dynamically per test:
+
+| Mode | Behavior | Recommended Use |
+| :--- | :--- | :--- |
+| `"passthrough"` | Observes and records traffic to HAR without modifying responses. | Smoke tests against live staging backends. |
+| `"hybrid"` | Serves matching WireMock stubs first; falls back to live upstream for unmatched requests. | Local development & partial backend mocking. |
+| `"hermetic"` | Serves matching WireMock stubs; **blocks** unmocked requests with HTTP `599` and a ready-to-paste JSON stub suggestion. | Strict, zero-flake CI pull-request gates. |
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    net.set_mode("hermetic")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    net.setMode("hermetic");
+    ```
+  </TabItem>
+</Tabs>
+
+## Static WireMock Mappings (`mappings/*.json`)
+
+Place standard WireMock JSON files in `tests/mocks/mappings/` (configured via `[network].wiremock_dirs` in `oxium.toml` or loaded with `load_wiremock_dir` / `loadWiremockDir`):
+
+```json
+{
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/auth/login"
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "token": "mock-jwt-token",
+      "user": { "name": "Enterprise QA" }
+    }
+  }
+}
+```
+
+Validate all mappings before CI runs with:
+
+```bash
+oxium mock-verify --dir tests/mocks
+```
+
+## Dynamic Stubs & Stateful Retry Sequences
+
+Register test-scoped stubs (automatically cleared when the test finishes) or multi-step sequences to verify retry and error-recovery UX:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    # Single dynamic stub
+    net.stub("GET", "/v1/profile", status=200, json_body={"tier": "enterprise"})
+
+    # Stateful retry sequence: first call returns 503, second returns 200
+    payment_stub = (
+        net.sequence("POST", "/v2/payments")
+        .then_respond(503, json_body={"error": "temporary_gateway_timeout"}, delay_ms=50)
+        .then_respond(200, json_body={"message": "Payment confirmed"})
+        .register()
+    )
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    // Single dynamic stub
+    net.stub("GET", "/v1/profile", { status: 200, jsonBody: { tier: "enterprise" } });
+
+    // Stateful retry sequence: first call returns 503, second returns 200
+    const paymentStub = net
+      .sequence("POST", "/v2/payments")
+      .thenRespond(503, { jsonBody: { error: "temporary_gateway_timeout" }, delayMs: 50 })
+      .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
+      .register();
+    ```
+  </TabItem>
+</Tabs>
+
+## Interactive WebSocket Mocking (`ws://` / `wss://`)
+
+Mock real-time streams, push server frames on demand, and register auto-replies:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    ws = net.ws("/v1/orders/stream")
+    ws.auto_reply("PING", {"type": "PONG"})
+
+    app.id("track_live_order_btn").tap()
+    expect(ws).to_be_connected()
+
+    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
+    expect(app.id("live_order_banner")).to_have_text("Order ORD-42: DRIVER_ARRIVED")
+    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
+
+    ws.close()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    const ws = net.ws("/v1/orders/stream");
+    ws.autoReply("PING", { type: "PONG" });
+
+    await app.id("track_live_order_btn").tap();
+    await expect(ws).toBeConnected();
+
+    ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
+    await expect(app.id("live_order_banner")).toHaveText("Order ORD-77: OUT_FOR_DELIVERY");
+    await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
+
+    ws.close();
+    ```
+  </TabItem>
+</Tabs>
+
+## Certificate-Pinned Hosts & Device CA Trust
+
+- **Cert-pinned third-party SDKs** (e.g., Crashlytics, Play Services, Metro bundler): bypass TLS termination with raw TCP splicing via `passthrough_hosts` in `oxium.toml` or at runtime:
+  - Python: `net.add_passthrough_host("*.googleapis.com")`
+  - TypeScript: `net.addPassthroughHost("*.googleapis.com")`
+- **Android Debug Builds:** Generate `res/xml/network_security_config.xml` + `res/raw/oxium_root_ca.pem` via `oxium android-netsec`.
+- **Android Rooted / `userdebug` Emulators (API 28–36):** Oxium automatically installs its ECDSA P-256 Root CA via a tmpfs system CA overlay (including API 34+ Conscrypt APEX).
+- **iOS Simulators:** Oxium installs its Root CA zero-prompt via `xcrun simctl keychain add-root-cert`.

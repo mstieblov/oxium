@@ -1,0 +1,87 @@
+---
+title: Running Tests
+description: Execute Oxium suites against virtual, Android, and iOS targets using oxium run, pytest, or Vitest, and inspect generated reports.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+You can run Oxium suites through the unified `oxium run` CLI (which auto-detects `pytest` or `vitest` and flushes suite reports) or directly via your test runner.
+
+## Running via `oxium run`
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```bash
+    # Auto-detect runner and use oxium.toml
+    oxium run --runner pytest -v
+
+    # Target a specific Android device or iOS simulator
+    oxium run --runner pytest -- --oxium-target=android --oxium-device=emulator-5554
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```bash
+    # Auto-detect runner and use oxium.toml
+    npx oxium run --runner vitest
+
+    # Pass extra Vitest arguments after --
+    npx oxium run --runner vitest -- tests/checkout.test.ts
+    ```
+  </TabItem>
+</Tabs>
+
+## Running via Native Test Runner
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    Oxium's `pytest11` plugin registers four CLI options (and matching environment variables):
+
+    | Flag | Env Var | Default | Description |
+    | :--- | :--- | :--- | :--- |
+    | `--oxium-target` | `OXIUM_TARGET` | `virtual` | Runtime target: `virtual`, `android`, or `ios` |
+    | `--oxium-config` | `OXIUM_CONFIG` | `oxium.toml` | Path to declarative configuration file |
+    | `--oxium-device` | `OXIUM_DEVICE` | `None` | Android ADB serial or iOS XCTest daemon `host:port` |
+    | `--oxium-report-dir` | `OXIUM_REPORT_DIR` | `reports` | Override `[reporting].output_dir` |
+
+    ```bash
+    # Run against VirtualLoopback (zero emulator)
+    pytest -v
+
+    # Run against an Android emulator
+    pytest --oxium-target=android --oxium-device=emulator-5554 -v
+
+    # Run against an iOS simulator (macOS)
+    pytest --oxium-target=ios -v
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    Pass target options via `connect({ target, configPath, device, reportDir })` or environment variables read by your test helper:
+
+    ```bash
+    # Run all Vitest specs
+    npx vitest run
+
+    # Run a single spec file
+    npx vitest run tests/oxium.e2e.test.ts
+    ```
+  </TabItem>
+</Tabs>
+
+## Runtime Targets
+
+- **`virtual`:** In-process `VirtualLoopback` mobile screen + real Rust MITM WireMock proxy. Ideal for fast PR gates, SDK tests, and CI environments without Android/iOS runtimes.
+- **`android`:** Pure-Rust ADB transport communicating with Oxium's `app_process` (`UID 2000`) micro-daemon over a 16-byte binary wire protocol. Supports API 28+ emulators and physical USB devices.
+- **`ios`:** XCTest micro-daemon over `xcrun simctl` (Simulators) or `xcrun devicectl` + `iproxy` (physical devices). Requires macOS and iOS 16+.
+
+## Inspecting Reports
+
+After a run, inspect the generated summary and open the offline HTML Trace & Frame-Scrubber Viewer:
+
+```bash
+oxium report --dir reports
+```
+
+- `reports/index.html` — Single-file offline HTML viewer with step timeline, MITM network log, and frame-by-frame failure scrubber.
+- `reports/junit.xml` — JUnit XML with attachment markers for GitLab CI, Jenkins, and Azure DevOps.
+- `reports/summary.json` — Machine-readable suite summary.
+- `reports/artifacts/<test_slug>/` — Per-failure `failure.png`, `recording.mp4`, `trace.perfetto.json`, `network.har`, and `hierarchy.txt`.

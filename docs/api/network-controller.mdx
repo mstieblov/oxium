@@ -1,0 +1,130 @@
+---
+title: NetworkController, WireMock & WebSockets
+description: Complete API reference for NetworkController, StubBuilder, StubHandle, and WsChannelHandle in Python and TypeScript.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`NetworkController` (`net`) controls Oxium's per-device embedded Rust HTTPS MITM proxy, WireMock engine, and WebSocket mock channels.
+
+## `NetworkController`
+
+### `proxy_url` / `proxyUrl`
+
+Returns the isolated loopback proxy URL bound for this session (e.g., `http://127.0.0.1:49152`).
+
+### `set_mode(mode)` / `setMode(mode)`
+
+Switches the proxy mode at runtime: `"passthrough"`, `"hybrid"`, or `"hermetic"`.
+
+### `add_passthrough_host(host_pattern)` / `addPassthroughHost(hostPattern)`
+
+Bypasses TLS MITM termination via raw TCP splicing for cert-pinned domains (exact hostname or wildcard `*.domain.tld`).
+
+### `load_wiremock_dir(path)` / `loadWiremockDir(dirPath)`
+
+Loads WireMock JSON mappings from `path` (or `path/mappings/`) and returns the number of loaded stubs.
+
+### `stub(method, url_path, ...)` / `stub(method, urlPath, opts?)`
+
+Registers an immediate single-response WireMock stub and returns a `StubHandle`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    handle = net.stub(
+        "GET",
+        "/v1/profile",
+        status=200,
+        json_body={"tier": "enterprise"},
+        host=None,
+        delay_ms=0,
+    )
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const handle = net.stub("GET", "/v1/profile", {
+      status: 200,
+      jsonBody: { tier: "enterprise" },
+      headers: { "X-Env": "qa" },
+      host: undefined,
+      delayMs: 0,
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+### `sequence(method, url_path, ...)` / `sequence(method, urlPath, opts?)`
+
+Starts a `StubBuilder` for multi-step stateful responses (e.g., `503 -> 200` retry flows).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    stub = (
+        net.sequence("POST", "/v2/payments")
+        .then_respond(503, json_body={"retryable": True}, delay_ms=50)
+        .then_respond(200, json_body={"message": "Payment confirmed"})
+        .register()
+    )
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const stub = net
+      .sequence("POST", "/v2/payments")
+      .thenRespond(503, { jsonBody: { retryable: true }, delayMs: 50 })
+      .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
+      .register();
+    ```
+  </TabItem>
+</Tabs>
+
+### `exchanges()`
+
+Returns a list/array of all intercepted HTTP/HTTPS `CapturedExchange` records for the current test scope (method, scheme, host, `path_and_query`, headers, bodies, `response_status`, `matched_stub_id`, `duration_ms`).
+
+### `ws(url_path, ...)` / `ws(urlPath, opts?)`
+
+Registers an interactive `ws://` / `wss://` mock channel and returns a `WsChannelHandle`.
+
+### `ws_frames()` / `wsFrames()`
+
+Returns all recorded inbound and outbound `CapturedWsFrame` records for the current test scope.
+
+---
+
+## `StubHandle`
+
+Returned by `net.stub(...)` and `StubBuilder.register()`.
+
+- **`stub.call_count` / `stub.callCount`** — Number of times this stub was matched in the current test scope.
+- **`stub.stub_id` / `stub.stubId`** — Unique stub identifier.
+
+---
+
+## `WsChannelHandle`
+
+Returned by `net.ws(...)`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    ws = net.ws("/v1/orders/stream")
+    ws.auto_reply("PING", {"type": "PONG"})
+    ws.push_text("connected")
+    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
+    ws.close()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const ws = net.ws("/v1/orders/stream");
+    ws.autoReply("PING", { type: "PONG" });
+    ws.pushText("connected");
+    ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
+    ws.close();
+    ```
+  </TabItem>
+</Tabs>

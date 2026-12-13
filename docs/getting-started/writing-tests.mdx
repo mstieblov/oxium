@@ -1,0 +1,91 @@
+---
+title: Writing Tests
+description: Write your first deterministic mobile UI and WireMock test with Oxium's locators, atomic actions, and auto-retrying expect() assertions.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quiescence-gated actions**, and an **embedded per-device MITM WireMock engine** in one flow.
+
+## Your First Test
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    Oxium's `pytest11` plugin automatically injects `app` (`AppDriver`) and `net` (`NetworkController`) fixtures into any test function. Every call is **synchronous** and releases the Python GIL into Rust's Tokio runtime—never use `async`/`await`.
+
+    ```python
+    # tests/test_checkout.py
+    from oxium import AppDriver, NetworkController, expect
+
+
+    def test_checkout_with_retry(app: AppDriver, net: NetworkController) -> None:
+        # 1. Mock POST /v2/payments with a stateful 503 -> 200 retry sequence
+        payment_stub = (
+            net.sequence("POST", "/v2/payments")
+            .then_respond(503, json_body={"retryable": True}, delay_ms=50)
+            .then_respond(200, json_body={"message": "Payment confirmed"})
+            .register()
+        )
+
+        # 2. Interact using cross-platform semantic locators
+        app.id("email_input").type_text("qa@oxium.dev")
+        expect(app.role("button", text="Pay Now")).to_be_enabled()
+        app.role("button", text="Pay Now").tap()
+
+        # 3. Assert UI and network state with Rust-backed auto-retrying expect()
+        expect(app.text("Payment confirmed")).to_be_visible()
+        expect(payment_stub).to_have_been_called(times=2)
+        expect(net).to_have_no_unmocked_requests()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    Connect to an Oxium session with `connect()` and wrap each test case in `runTracedTest(...)` so the Flight Recorder captures step spans, ring-buffer frames, and HAR traffic automatically on failure.
+
+    ```ts
+    // tests/checkout.test.ts
+    import { describe, it } from "vitest";
+    import { connect, expect } from "oxium";
+
+    describe("Checkout flow", () => {
+      it("retries transient 503 responses and confirms payment", async () => {
+        const { runTracedTest } = await connect({
+          target: "virtual",
+          configPath: "oxium.toml",
+        });
+
+        await runTracedTest("checkout_with_retry", async ({ app, net }) => {
+          // 1. Mock POST /v2/payments with a stateful 503 -> 200 retry sequence
+          const paymentStub = net
+            .sequence("POST", "/v2/payments")
+            .thenRespond(503, { jsonBody: { retryable: true }, delayMs: 50 })
+            .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
+            .register();
+
+          // 2. Interact using cross-platform semantic locators
+          await app.id("email_input").typeText("ts-engineer@oxium.dev");
+          await expect(app.role("button", { text: "Pay Now" })).toBeEnabled();
+          await app.role("button", { text: "Pay Now" }).tap();
+
+          // 3. Assert UI and network state with Rust-backed auto-retrying expect()
+          await expect(app.text("Payment confirmed")).toBeVisible();
+          await expect(paymentStub).toHaveBeenCalled({ times: 2 });
+          await expect(net).toHaveNoUnmockedRequests();
+        });
+      });
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+## What Happens Under the Hood
+
+1. **No `sleep()` or manual waits:** Every action (`.tap()`, `.type_text()` / `.typeText()`) waits on-device until the target element resolves uniquely and the visible hierarchy's `XXH3` hash and target bounds stay identical across `quiescence_frames` consecutive frames (default `3`).
+2. **Automatic network synchronization:** Because Oxium's Rust engine owns the HTTP/HTTPS MITM proxy, it observes in-flight requests outside the app process.
+3. **Auto-retrying `expect()`:** Unlike one-shot assertions, `expect(locator)` and `expect(net)` poll inside Rust up to `default_timeout_ms` (or an explicit `timeout_ms` / `timeoutMs` override).
+4. **Zero-I/O passing runs:** Under `on-failure` reporting, passing tests drop the in-RAM Flight Recorder ring buffer with zero disk writes. Failed tests flush screenshots, Perfetto traces, redacted HAR 1.2, and UI hierarchy dumps automatically.
+
+## Next Steps
+
+- [Locators](/guides/locators/) — Choosing resilient cross-platform selectors.
+- [Page Object Model (POM)](/guides/page-object-model/) — Scaling tests with typed Page Objects.
+- [Network & WireMock](/guides/network-and-wiremock/) — Static mappings, dynamic sequences, and WebSocket mocks.

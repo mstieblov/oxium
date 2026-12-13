@@ -1,6 +1,6 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import heroLogo from '../../../assets/logos/oxium-symbol-gradient.svg';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -22,13 +22,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       actions: [
         {
           text: 'Get Started',
-          link: `${base}/python/getting-started/`,
+          link: `${base}/getting-started/installation/`,
           icon: 'right-arrow',
           variant: 'primary',
         },
         {
-          text: 'System Overview',
-          link: `${base}/overview/`,
+          text: 'API Reference',
+          link: `${base}/api/app-driver/`,
           variant: 'secondary',
         },
         {
@@ -60,6 +60,32 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       authoring.
     </Card>
   </CardGrid>
+
+  <section style="margin-top: 2.5rem;">
+    <h2>Explore the Documentation</h2>
+    <CardGrid>
+      <LinkCard
+        title="Page Object Model (POM)"
+        description="Structure large suites with typed Page Objects and reusable screen components."
+        href={`${base}/guides/page-object-model/`}
+      />
+      <LinkCard
+        title="Network, MITM & WireMock"
+        description="Static mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
+        href={`${base}/guides/network-and-wiremock/`}
+      />
+      <LinkCard
+        title="CI & Advisors"
+        description="GitHub Actions workflows, device sharding, hermetic 599 diagnostics, and Perfetto traces."
+        href={`${base}/ci/advisors-and-troubleshooting/`}
+      />
+      <LinkCard
+        title="Migrating from Appium & Detox"
+        description="Map WebDriver and Detox selectors, waits, and mocks to Oxium's Rust engine."
+        href={`${base}/guides/migrating-from-appium-and-detox/`}
+      />
+    </CardGrid>
+  </section>
 
   <section style="margin-top: 2.5rem;">
     <h2>Supported Platform Matrix</h2>

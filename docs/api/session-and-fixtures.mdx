@@ -1,0 +1,72 @@
+---
+title: Sessions, connect() & Fixtures
+description: API reference for connect(), OxiumContext, runTracedTest(), NativeSession lifecycle, and pytest plugin fixtures.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## `connect(...)`
+
+Opens an Oxium mobile automation and MITM WireMock session without requiring `pytest` (useful for custom scripts, Vitest suites, or standalone harnesses).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    from oxium import connect
+
+    app, net, session = connect(
+        target="virtual",          # "virtual" | "android" | "ios"
+        config_path="oxium.toml",
+        serial_or_addr=None,       # ADB serial or iOS daemon host:port
+        report_dir=None,           # Override [reporting].output_dir
+    )
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    import { connect } from "oxium";
+
+    const { app, net, session, runTracedTest } = await connect({
+      target: "virtual",       // "virtual" | "android" | "ios"
+      configPath: "oxium.toml",
+      device: undefined,       // ADB serial or iOS daemon host:port
+      reportDir: undefined,    // Override [reporting].output_dir
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+## Test Scope & Flight Recorder Lifecycle
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    Oxium's `pytest11` plugin registers:
+
+    - **`oxium_native_session` (`scope="session"`):** Connects once per `pytest` session and calls `session.flush_suite_reports()` at teardown.
+    - **`oxium_test_scope` (per-test):** Calls `begin_test(nodeid)` before the test, and `finish_test(passed, failure_msg)` + `reset_test_scope()` after the test.
+    - **`app` (`AppDriver`):** Built on `oxium_test_scope`.
+    - **`net` (`NetworkController`):** Built on `oxium_test_scope`.
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    Use `runTracedTest(testName, fn)` from `connect()` to wrap each test with `beginTest`, `finishTest`, and `resetTestScope`, and call `session.flushSuiteReports()` in `afterAll`:
+
+    ```ts
+    import { afterAll, describe, it } from "vitest";
+    import { connect, expect } from "oxium";
+
+    describe("Suite", async () => {
+      const { runTracedTest, session } = await connect({ configPath: "oxium.toml" });
+
+      afterAll(() => {
+        session.flushSuiteReports();
+      });
+
+      it("runs a traced test", async () => {
+        await runTracedTest("runs_a_traced_test", async ({ app, net }) => {
+          await expect(app.id("email_input")).toBeVisible();
+        });
+      });
+    });
+    ```
+  </TabItem>
+</Tabs>

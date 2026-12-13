@@ -34,15 +34,27 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     localStorage.setItem(STORAGE_KEY, activeSdk);
     document.documentElement.dataset.oxiumSdk = activeSdk;
 
+    const syncStarlightTabs = (sdk) => {
+      const targetPrefix = sdk === 'node' ? 'TypeScript' : 'Python';
+      document.querySelectorAll('starlight-tabs[data-sync-key="sdk"]').forEach((tabsEl) => {
+        const tabs = tabsEl.querySelectorAll('[role="tab"]');
+        for (const tab of tabs) {
+          if (tab.textContent && tab.textContent.trim().startsWith(targetPrefix)) {
+            if (tab.getAttribute('aria-selected') !== 'true') {
+              tab.click();
+            }
+            break;
+          }
+        }
+      });
+    };
+
     const syncUi = (sdk) => {
       const select = document.getElementById('oxium-sdk-select');
       if (select && select.value !== sdk) {
         select.value = sdk;
       }
-      const cta = document.querySelector(`.hero a[href$="/getting-started/"]`);
-      if (cta) {
-        cta.setAttribute('href', `${base}/${sdk}/getting-started/`);
-      }
+      syncStarlightTabs(sdk);
     };
 
     const init = () => {

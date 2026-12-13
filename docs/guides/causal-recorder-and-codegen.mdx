@@ -1,0 +1,44 @@
+---
+title: Causal Recorder & Codegen
+description: Record live mobile UI touches and MITM network traffic into replayable Python (pytest) or TypeScript (Vitest) specs and redacted WireMock stubs.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`oxium record` captures **correlated UI interactions and MITM HTTP/HTTPS exchanges** in real time, then synthesizes a clean, replayable test spec and redacted WireMock `mappings/*.json` directory.
+
+## Try the Zero-Device Demo
+
+Run the built-in virtual mobile app demo with zero emulator or simulator setup:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```bash
+    oxium record --demo --lang py --out tests/recorded/test_demo.py --mocks-out tests/recorded/mocks
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```bash
+    oxium record --demo --lang ts --out tests/recorded/demo.test.ts --mocks-out tests/recorded/mocks
+    ```
+  </TabItem>
+</Tabs>
+
+## Record Against a Live Android or iOS Device
+
+```bash
+# Record from an online Android device/emulator into a Python spec
+oxium record --target android --out tests/recorded/test_checkout.py --mocks-out tests/recorded/mocks
+
+# Record for 30 seconds into a TypeScript Vitest spec
+oxium record --target android --lang ts --duration-secs 30 --out tests/recorded/checkout.test.ts
+```
+
+Press `Ctrl+C` (or wait for `--duration-secs`) to stop recording. Oxium writes:
+
+1. The generated `.py` or `.test.ts` spec using semantic locators (`app.id(...)`, `app.role(...)`, `expect(...)`).
+2. Sanitized WireMock `mappings/*.json` stubs with sensitive headers (`Authorization`, `Cookie`, `X-Api-Key`) automatically scrubbed.
+
+## Alternative: AI Agent Spec Authoring via MCP
+
+For interactive exploration and self-healing test authoring inside Antigravity, Claude Code, or Cursor, use `oxium mcp` (`oxium_inspect_ui`, `oxium_act`, `oxium_generate_spec`). See [Agentic Spec Authoring (MCP)](/agentic-mcp/).

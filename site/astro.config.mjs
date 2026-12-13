@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+const require = createRequire(import.meta.url);
+const starlightComponentsEntry = require.resolve('@astrojs/starlight/components');
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const changelogRaw = readFileSync(resolve(__dirname, '../CHANGELOG.md'), 'utf-8');
 const changelogVersions = [...changelogRaw.matchAll(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/gm)].map(
@@ -33,6 +36,14 @@ export default defineConfig({
   site: siteUrl,
   base: basePath,
   vite: {
+    resolve: {
+      alias: [
+        {
+          find: /^@astrojs\/starlight\/components$/,
+          replacement: starlightComponentsEntry,
+        },
+      ],
+    },
     server: {
       fs: {
         allow: ['..'],
@@ -77,27 +88,64 @@ export default defineConfig({
       customCss: ['./src/styles/custom.css'],
       sidebar: [
         {
-          label: 'Python SDK',
+          label: 'Getting Started',
           items: [
-            { label: 'Getting Started', slug: 'python/getting-started' },
-            { label: 'Specs, expect() & WireMock', slug: 'python/specs-and-wiremock' },
+            { label: 'Installation', slug: 'getting-started/installation' },
+            { label: 'Writing Tests', slug: 'getting-started/writing-tests' },
+            { label: 'Running Tests', slug: 'getting-started/running-tests' },
           ],
         },
         {
-          label: 'Node.js (TS) SDK',
+          label: 'Guides',
           items: [
-            { label: 'Getting Started', slug: 'node/getting-started' },
-            { label: 'Specs, expect() & WireMock', slug: 'node/specs-and-wiremock' },
+            { label: 'Locators', slug: 'guides/locators' },
+            { label: 'Actions & UI Quiescence', slug: 'guides/actions-and-quiescence' },
+            { label: 'Assertions (expect)', slug: 'guides/assertions' },
+            { label: 'Network, MITM & WireMock', slug: 'guides/network-and-wiremock' },
+            { label: 'Page Object Model (POM)', slug: 'guides/page-object-model' },
+            { label: 'Test Structure & Isolation', slug: 'guides/test-structure-and-isolation' },
+            { label: 'Best Practices', slug: 'guides/best-practices' },
+            { label: 'Causal Recorder & Codegen', slug: 'guides/causal-recorder-and-codegen' },
+            { label: 'WireMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
+            { label: 'Migrating from Appium & Detox', slug: 'guides/migrating-from-appium-and-detox' },
           ],
         },
         {
-          label: 'Core & Architecture',
+          label: 'CI & Advisors',
+          items: [
+            { label: 'GitHub Actions CI', slug: 'ci/github-actions' },
+            { label: 'Parallelism & Sharding', slug: 'ci/parallelism-and-sharding' },
+            { label: 'CI Advisors & Troubleshooting', slug: 'ci/advisors-and-troubleshooting' },
+          ],
+        },
+        {
+          label: 'API Reference',
+          items: [
+            { label: 'AppDriver', slug: 'api/app-driver' },
+            { label: 'ElementLocator', slug: 'api/element-locator' },
+            { label: 'NetworkController & WireMock', slug: 'api/network-controller' },
+            { label: 'Assertions (expect)', slug: 'api/assertions' },
+            { label: 'Sessions, connect() & Fixtures', slug: 'api/session-and-fixtures' },
+          ],
+        },
+        {
+          label: 'Core, MCP & Architecture',
           items: [
             { label: 'System Overview', slug: 'overview' },
             { label: 'Configuration & CLI', slug: 'configuration-and-cli' },
             { label: 'Agentic Spec Authoring (MCP)', slug: 'agentic-mcp' },
             { label: 'Flight Recorder & Traces', slug: 'reporting-and-traces' },
             { label: 'Crates & Wire Protocol', slug: 'modules-and-protocol' },
+          ],
+        },
+        {
+          label: 'SDK Quickstarts',
+          collapsed: true,
+          items: [
+            { label: 'Python Getting Started', slug: 'python/getting-started' },
+            { label: 'Python Specs & WireMock', slug: 'python/specs-and-wiremock' },
+            { label: 'Node.js Getting Started', slug: 'node/getting-started' },
+            { label: 'Node.js Specs & WireMock', slug: 'node/specs-and-wiremock' },
           ],
         },
         {

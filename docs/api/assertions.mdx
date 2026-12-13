@@ -1,0 +1,85 @@
+---
+title: Assertions (expect)
+description: Complete API reference for Oxium's Rust-backed auto-retrying expect() assertions—LocatorAssertions, StubAssertions, NetworkAssertions, and WsAssertions.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`expect(target, ...)` accepts an `ElementLocator`, `StubHandle`, `NetworkController`, or `WsChannelHandle` and returns the matching assertion object. All assertions poll inside Rust until satisfied or `timeout_ms` (`timeoutMs`) expires.
+
+## `LocatorAssertions` (`expect(locator)`)
+
+| Condition | Python | TypeScript |
+| :--- | :--- | :--- |
+| Visible | `.to_be_visible()` | `.toBeVisible()` |
+| Hidden / Not visible | `.not_to_be_visible()` | `.notToBeVisible()` |
+| Enabled | `.to_be_enabled()` | `.toBeEnabled()` |
+| Disabled | `.to_be_disabled()` | `.toBeDisabled()` |
+| Checked | `.to_be_checked()` | `.toBeChecked()` |
+| Unchecked | `.not_to_be_checked()` | `.notToBeChecked()` |
+| Focused | `.to_be_focused()` | `.toBeFocused()` |
+| Exact text | `.to_have_text(expected)` | `.toHaveText(expected)` |
+| Substring text | `.to_contain_text(substring)` | `.toContainText(substring)` |
+| Regex text | `.to_match_text(pattern)` | `.toMatchText(pattern)` |
+| Element count | `.to_have_count(count)` | `.toHaveCount(count)` |
+
+---
+
+## `StubAssertions` (`expect(stub)`)
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    expect(stub).to_have_been_called(times=2)
+    expect(stub).to_have_been_called(min_times=1)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await expect(stub).toHaveBeenCalled({ times: 2 });
+    await expect(stub).toHaveBeenCalled({ minTimes: 1 });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## `NetworkAssertions` (`expect(net)`)
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    expect(net).to_have_called("POST", "/v1/auth/login", times=1, status=200)
+    expect(net).to_have_no_unmocked_requests()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await expect(net).toHaveCalled("POST", "/v1/auth/login", { times: 1, status: 200 });
+    await expect(net).toHaveNoUnmockedRequests();
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## `WsAssertions` (`expect(ws)`)
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    expect(ws).to_be_connected(min_connections=1)
+    expect(ws).to_have_received_text(exact=None, contains="DRIVER_ARRIVED", times=None)
+    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
+    expect(ws).to_be_closed()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await expect(ws).toBeConnected({ minConnections: 1 });
+    await expect(ws).toHaveReceivedText({ contains: "OUT_FOR_DELIVERY" });
+    await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
+    await expect(ws).toBeClosed();
+    ```
+  </TabItem>
+</Tabs>

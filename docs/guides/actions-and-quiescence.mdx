@@ -1,0 +1,109 @@
+---
+title: Actions & UI Quiescence
+description: Atomic, 3-frame XXH3 quiescence-gated actions in Oxium—taps, typing, swipes, virtualized list scrolling, and deep links without sleep().
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Traditional mobile automation tools split element lookup (`findElement`) and interaction (`click(x, y)`) across separate host-to-device roundtrips, causing taps to miss mid-animation. Oxium executes every action **atomically on-device** inside a single `ExecuteAction` RPC.
+
+## 3-Frame `XXH3` Quiescence Gate
+
+Before tapping or typing, Oxium's device daemon polls the binary `FlatUiNode` arena until:
+
+1. The target selector resolves uniquely.
+2. The visible UI hierarchy's `XXH3` structural hash and the target element's bounding box remain identical across `quiescence_frames` consecutive frames (default `3` frames, ~48ms at 60Hz).
+
+This eliminates arbitrary `time.sleep()` / `setTimeout()` calls while preventing mid-transition mis-taps.
+
+## Supported Element Actions
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    # Tapping & pressing
+    app.id("submit_btn").tap()
+    app.id("card_item").double_tap()
+    app.id("context_item").long_press(duration_ms=600)
+
+    # Text entry (clears existing text by default)
+    app.id("email_input").type_text("qa@oxium.dev", clear_first=True)
+    app.id("email_input").clear_text()
+
+    # Gestures & virtualized list scrolling
+    app.id("carousel").swipe(dx=-400, dy=0, duration_ms=250)
+    app.id("order_row_42").scroll_until_visible(max_swipes=5, dx=0, dy=-500)
+
+    # Per-action deadline override
+    app.id("slow_report_btn").tap(timeout_ms=10_000)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    // Tapping & pressing
+    await app.id("submit_btn").tap();
+    await app.id("card_item").doubleTap();
+    await app.id("context_item").longPress(600);
+
+    // Text entry (clears existing text by default)
+    await app.id("email_input").typeText("ts@oxium.dev", { clearFirst: true });
+    await app.id("email_input").clearText();
+
+    // Gestures & virtualized list scrolling
+    await app.id("carousel").swipe(-400, 0, 250);
+    await app.id("order_row_42").scrollUntilVisible({ maxSwipes: 5, dx: 0, dy: -500 });
+
+    // Per-action deadline override
+    await app.id("slow_report_btn").tap({ timeoutMs: 10_000 });
+    ```
+  </TabItem>
+</Tabs>
+
+## Virtualized Lists (`scroll_until_visible` / `scrollUntilVisible`)
+
+Native and React Native virtualized lists (`RecyclerView`, `LazyColumn`, `FlatList`, `UITableView`) recycle off-screen rows, so elements beyond the viewport do not exist in the accessibility tree until scrolled into view.
+
+`scroll_until_visible` / `scrollUntilVisible` runs an atomic swipe-and-settle loop on-device up to `max_swipes` (`maxSwipes`) iterations, waiting for 3-frame quiescence after each swipe until the target locator appears.
+
+## App Lifecycle, System Back & Deep Links
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    # Lifecycle management
+    app.install("artifacts/app-qa.apk")
+    app.launch()
+    app.terminate()
+    app.clear_state()
+
+    # Deep links (custom scheme, Universal/App Link, or Expo Go route)
+    app.open_deep_link("myapp://orders/INV-2049")
+    app.open_deep_link("exp://127.0.0.1:8081/--/dashboard?user=QA")
+
+    # Quiescence-gated system Back
+    app.press_back()
+
+    # Live PNG screenshot
+    png_bytes = app.screenshot("artifacts/manual_check.png")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    // Lifecycle management
+    await app.install("artifacts/app-qa.apk");
+    await app.launch();
+    await app.terminate();
+    await app.clearState();
+
+    // Deep links (custom scheme, Universal/App Link, or Expo Go route)
+    await app.openDeepLink("myapp://orders/INV-2049");
+    await app.openDeepLink("exp://127.0.0.1:8081/--/dashboard?user=QA");
+
+    // Quiescence-gated system Back
+    await app.pressBack();
+
+    // Live PNG screenshot (returns Buffer)
+    const pngBytes = await app.screenshot("artifacts/manual_check.png");
+    ```
+  </TabItem>
+</Tabs>

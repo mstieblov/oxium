@@ -1,0 +1,188 @@
+---
+title: Page Object Model (POM)
+description: Structure scalable mobile test suites using typed Page Object Model classes and fixtures in Python (pytest) and TypeScript (Vitest).
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+As your mobile suite grows, repeating raw selectors (`app.id("login_submit_btn")`) across dozens of test files makes UI refactors expensive. The **Page Object Model (POM)** encapsulates each screen's locators and domain flows in a dedicated class, keeping your tests readable and maintainable.
+
+## Designing an Oxium Page Object
+
+Follow these principles when writing Page Objects for Oxium:
+
+1. **Store `ElementLocator` properties, not coordinates or snapshots.** Because Oxium locators are lazy handles, defining `self.email_input = app.id("email_input")` in `__init__` (or `readonly emailInput: ElementLocator` in `constructor`) incurs zero device calls until an action or `expect()` runs.
+2. **Keep navigation/interaction methods focused on user intent** (`sign_in(email, password)`), and expose locators so test files can assert outcomes with `expect(...)`.
+3. **Never add `sleep()` inside Page Objects.** Oxium's 3-frame `XXH3` quiescence gate already settles animations between steps.
+
+## Example: `LoginPage` & `CheckoutPage`
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    Define typed Page Objects in `tests/pages/` and inject them via `pytest` fixtures in `tests/conftest.py`:
+
+    ```python
+    # tests/pages/login_page.py
+    from oxium import AppDriver, ElementLocator, expect
+
+
+    class LoginPage:
+        def __init__(self, app: AppDriver) -> None:
+            self.app = app
+            self.email_input: ElementLocator = app.id("email_input")
+            self.password_input: ElementLocator = app.id("password_input")
+            self.submit_button: ElementLocator = app.id("login_submit_btn")
+            self.error_banner: ElementLocator = app.id("login_error_banner")
+
+        def open_via_deep_link(self) -> None:
+            self.app.open_deep_link("myapp://login")
+
+        def sign_in(self, email: str, password: str) -> None:
+            self.email_input.type_text(email)
+            self.password_input.type_text(password)
+            expect(self.submit_button).to_be_enabled()
+            self.submit_button.tap()
+    ```
+
+    ```python
+    # tests/conftest.py
+    import pytest
+    from oxium import AppDriver
+    from tests.pages.login_page import LoginPage
+
+
+    @pytest.fixture()
+    def login_page(app: AppDriver) -> LoginPage:
+        return LoginPage(app)
+    ```
+
+    ```python
+    # tests/specs/test_auth.py
+    from oxium import AppDriver, NetworkController, expect
+    from tests.pages.login_page import LoginPage
+
+
+    def test_invalid_credentials_shows_error(
+        login_page: LoginPage,
+        app: AppDriver,
+        net: NetworkController,
+    ) -> None:
+        net.stub("POST", "/v1/auth/login", status=401, json_body={"error": "invalid_credentials"})
+
+        login_page.sign_in("qa@oxium.dev", "wrong-pass")
+        expect(login_page.error_banner).to_be_visible()
+        expect(login_page.error_banner).to_contain_text("invalid")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    Define typed Page Objects in `tests/pages/` and instantiate them inside `runTracedTest(...)`:
+
+    ```ts
+    // tests/pages/LoginPage.ts
+    import { expect, type AppDriver, type ElementLocator } from "oxium";
+
+    export class LoginPage {
+      readonly emailInput: ElementLocator;
+      readonly passwordInput: ElementLocator;
+      readonly submitButton: ElementLocator;
+      readonly errorBanner: ElementLocator;
+
+      constructor(private readonly app: AppDriver) {
+        this.emailInput = app.id("email_input");
+        this.passwordInput = app.id("password_input");
+        this.submitButton = app.id("login_submit_btn");
+        this.errorBanner = app.id("login_error_banner");
+      }
+
+      async openViaDeepLink(): Promise<void> {
+        await this.app.openDeepLink("myapp://login");
+      }
+
+      async signIn(email: string, password: string): Promise<void> {
+        await this.emailInput.typeText(email);
+        await this.passwordInput.typeText(password);
+        await expect(this.submitButton).toBeEnabled();
+        await this.submitButton.tap();
+      }
+    }
+    ```
+
+    ```ts
+    // tests/specs/auth.test.ts
+    import { describe, it } from "vitest";
+    import { connect, expect } from "oxium";
+    import { LoginPage } from "../pages/LoginPage.ts";
+
+    describe("Authentication", () => {
+      it("shows an error banner on 401", async () => {
+        const { runTracedTest } = await connect({ configPath: "oxium.toml" });
+
+        await runTracedTest("invalid_credentials_shows_error", async ({ app, net }) => {
+          net.stub("POST", "/v1/auth/login", {
+            status: 401,
+            jsonBody: { error: "invalid_credentials" },
+          });
+
+          const loginPage = new LoginPage(app);
+          await loginPage.signIn("ts@oxium.dev", "wrong-pass");
+
+          await expect(loginPage.errorBanner).toBeVisible();
+          await expect(loginPage.errorBanner).toContainText("invalid");
+        });
+      });
+    });
+    ```
+  </TabItem>
+</Tabs>
+
+## Composing Reusable Screen Components
+
+For shared mobile UI patterns (navigation bars, bottom sheets, confirmation modals), compose smaller component objects inside your Page Objects:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    class TabBar:
+        def __init__(self, app: AppDriver) -> None:
+            self.home_tab = app.id("tab_home")
+            self.orders_tab = app.id("tab_orders")
+            self.profile_tab = app.id("tab_profile")
+
+        def go_to_orders(self) -> None:
+            self.orders_tab.tap()
+
+
+    class OrdersPage:
+        def __init__(self, app: AppDriver) -> None:
+            self.app = app
+            self.tabs = TabBar(app)
+            self.order_rows = app.role("list_item")
+
+        def open_order(self, order_id: str) -> None:
+            order = self.app.id(f"order_{order_id}")
+            order.scroll_until_visible(max_swipes=5)
+            order.tap()
+    ```
+    Keep component classes small and inject `app` at construction time.
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    export class TabBar {
+      readonly homeTab: ElementLocator;
+      readonly ordersTab: ElementLocator;
+      readonly profileTab: ElementLocator;
+
+      constructor(app: AppDriver) {
+        this.homeTab = app.id("tab_home");
+        this.ordersTab = app.id("tab_orders");
+        this.profileTab = app.id("tab_profile");
+      }
+
+      async goToOrders(): Promise<void> {
+        await this.ordersTab.tap();
+      }
+    }
+    ```
+    Keep component classes small and inject `app` at construction time.
+  </TabItem>
+</Tabs>

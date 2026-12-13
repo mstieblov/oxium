@@ -31,32 +31,30 @@ Connect to an Oxium session with `connect()` and use the async `app`, `net`, and
 
 ```ts
 // tests/checkout.test.ts
-import { afterEach, describe, it } from "vitest";
-import { connect, expect, type OxiumSession } from "oxium";
-
-let session: OxiumSession | undefined;
-
-afterEach(async () => {
-  await session?.close();
-});
+import { afterAll, describe, it } from "vitest";
+import { connect, expect } from "oxium";
 
 describe("Checkout flow", () => {
   it("retries transient 503 responses and confirms payment", async () => {
-    const ctx = await connect({ configPath: "oxium.toml" });
-    session = ctx.session;
-    const { app, net } = ctx;
+    const { runTracedTest, session } = await connect({ configPath: "oxium.toml" });
 
-    const stub = net
-      .sequence("POST", "/v2/payments")
-      .thenRespond(503, { jsonBody: { retryable: true }, delayMs: 50 })
-      .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
-      .register();
+    try {
+      await runTracedTest("checkout_retry", async ({ app, net }) => {
+        const stub = net
+          .sequence("POST", "/v2/payments")
+          .thenRespond(503, { jsonBody: { retryable: true }, delayMs: 50 })
+          .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
+          .register();
 
-    await app.id("email_input").typeText("ts-engineer@oxium.dev");
-    await app.role("button", { text: "Pay Now" }).tap();
+        await app.id("email_input").typeText("ts-engineer@oxium.dev");
+        await app.role("button", { text: "Pay Now" }).tap();
 
-    await expect(app.text("Payment confirmed")).toBeVisible();
-    await expect(stub).toHaveBeenCalled({ times: 2 });
+        await expect(app.text("Payment confirmed")).toBeVisible();
+        await expect(stub).toHaveBeenCalled({ times: 2 });
+      });
+    } finally {
+      session.flushSuiteReports();
+    }
   });
 });
 ```
