@@ -149,16 +149,10 @@ export default defineConfig({
           ],
         },
         {
-          label: 'Release',
+          label: 'Changelog',
           items: [
-            { label: 'Publishing & Registries', slug: 'publishing-and-registries' },
-            {
-              label: 'Changelog',
-              items: [
-                { label: 'All Releases', link: '/changelog/' },
-                ...changelogVersions,
-              ],
-            },
+            { label: 'All Releases', link: '/changelog/' },
+            ...changelogVersions,
           ],
         },
       ],
