@@ -112,12 +112,22 @@
 }
 
 /* Unified header controls: GitHub icon, Theme switcher & Playwright-style Search pill */
+.oxium-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
 .right-group {
-  gap: 0.5rem;
+  display: flex;
+  gap: 0.6rem;
   align-items: center;
 }
 
 .right-group .social-icons {
+  display: flex;
+  align-items: center;
   gap: 0.4rem;
 }
 
@@ -132,6 +142,7 @@
   width: 2rem;
   height: 2rem;
   padding: 0;
+  margin: 0;
   border-radius: 0.5rem;
   border: 1px solid var(--sl-color-hairline);
   background-color: var(--sl-color-gray-6);
@@ -147,10 +158,10 @@
 
 starlight-theme-select label {
   height: 2rem;
+  margin: 0;
   border-radius: 0.5rem;
   border: 1px solid var(--sl-color-hairline);
   background-color: var(--sl-color-gray-6);
-  padding-inline: 0.5rem;
   transition: border-color 150ms ease;
 }
 
@@ -161,7 +172,7 @@ starlight-theme-select label:hover {
 starlight-theme-select select {
   font-size: var(--sl-text-xs);
   font-weight: 600;
-  padding-block: 0.2rem;
+  height: 100%;
 }
 
 .oxium-search-wrap {
@@ -172,8 +183,11 @@ starlight-theme-select select {
 site-search button[data-open-modal] {
   display: inline-flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   height: 2rem;
-  min-width: 10.5rem;
+  min-width: 11rem;
+  padding-inline: 0.65rem;
   border-radius: 0.5rem;
   border: 1px solid var(--sl-color-hairline);
   background-color: var(--sl-color-gray-6);
