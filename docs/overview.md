@@ -1,6 +1,6 @@
 ---
 title: System Overview & Design Principles
-description: How Oxium achieves deterministic, sub-10ms UI automation and embedded HTTPS MITM WireMock testing across Native and React Native mobile apps.
+description: How Oxium achieves deterministic, sub-10ms UI automation and embedded NetMock HTTPS testing across Native and React Native mobile apps.
 ---
 
 # System Overview & Design Principles
@@ -15,8 +15,8 @@ Oxium treats mobile end-to-end automation like an **embedded deterministic contr
    Appium's primary bottleneck is dumping nested XML strings on every query (`400–1,800ms`). Oxium serializes the entire interactive screen into contiguous 48-byte `FlatUiNode` structs and a deduplicated UTF-8 `StringPool` (`~15 KB` LZ4-compressed for 1,000 views, captured and scanned in `2–8ms`).
 3. **Agent-Side Atomic Actions & Quiescence Gates:**
    Oxium never splits `find_element` and `tap(x, y)` across separate host roundtrips. A single `ExecuteAction` RPC waits on-device until the target element resolves uniquely and the visible hierarchy's `XXH3` hash and target bounds remain identical across `quiescence_frames` consecutive frames (default `3` frames, ~48ms at 60Hz).
-4. **Embedded Per-Device HTTPS MITM & WireMock Engine:**
-   Because the Rust host owns the HTTP/HTTPS `CONNECT` proxy, Oxium automatically synchronizes with in-flight network calls *outside* the app process (giving Detox-level network idle awareness to unmodified release APKs and pure Swift/Kotlin apps) while isolating WireMock stubs per parallel CI device worker.
+4. **Embedded Per-Device NetMock Proxy (`oxium-netmock`):**
+   Because the Rust host owns the HTTP/HTTPS `CONNECT` proxy, Oxium automatically synchronizes with in-flight network calls *outside* the app process (giving network idle awareness to unmodified release APKs and pure Swift/Kotlin apps) while isolating NetMock stubs per parallel CI device worker.
 5. **Zero-Disk-I/O Flight Recorder on Passing Runs:**
    Pre-failure screen frames stay inside a bounded in-RAM `VecDeque` ring buffer. Passing tests under `on-failure` incur zero disk writes; failed tests flush `.png` screenshots, ring-buffer frames, Perfetto microsecond traces, redacted HAR 1.2 archives, and UI hierarchy dumps automatically.
 
@@ -36,7 +36,7 @@ React Native (both Legacy Paper and New Architecture / Fabric), Jetpack Compose,
 
 Oxium targets modern mobile OS releases where current AndroidX / Jetpack Compose, SwiftUI, and React Native (Fabric) apps actively run:
 
-| Platform | Minimum Floor | Actively Tested in CI | Device Targets & MITM Trust |
+| Platform | Minimum Floor | Actively Tested in CI | Device Targets & NetMock Trust |
 | :--- | :--- | :--- | :--- |
 | **Android** | **API 28** (Android 9) | API 30, 33, 34, 35, 36 | Emulators & physical USB devices via pure-Rust ADB (`app_process` UID 2000). Debug builds via `network_security_config.xml`; rooted / `userdebug` emulators (including API 34+ Conscrypt APEX) via tmpfs system CA overlay (`install_system_mitm_ca`). |
 | **iOS** | **iOS 16** | Latest 3 major iOS versions | Simulators (`xcrun simctl` + zero-prompt `keychain add-root-cert`) & physical devices via Xcode 15+ CoreDevice (`xcrun devicectl` + `iproxy` USB tunnel + `xcodebuild test-without-building`). |

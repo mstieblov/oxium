@@ -45,7 +45,7 @@ It replaces chatty WebDriver HTTP/XML middleware (Appium), brittle framework-int
 | **Network Mocking / Proxy** | External tools required | None built-in | None built-in | **Embedded Rust NetMock (`HTTP/HTTPS` + `ws://`/`wss://` proxy & stubs)** |
 | **Causal UI + API Recorder** | UI-only inspector | None | UI-only studio | **Monotonic Touch + NetMock Correlator -> `pytest` / `Vitest` + JSON stubs** |
 | **CI Flight Recorder** | Heavy video/XML logs always | Basic artifacts | Cloud-centric | **In-RAM Ring Buffer (`0` disk writes on pass) -> HTML, Perfetto, HAR, JUnit** |
-| **Agentic AI MCP** | External slow XML wrappers | None | None | **Native `oxium mcp` (`~20x` smaller semantic UI digest + live MITM stubbing)** |
+| **Agentic AI MCP** | External slow XML wrappers | None | None | **Native `oxium mcp` (`~20x` smaller semantic UI digest + live NetMock stubbing)** |
 
 ---
 
@@ -103,7 +103,7 @@ cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
 # Check environment, NetMock Root CA, Android ADB, and iOS simctl
 cargo run -p oxium-cli -- doctor
 
-# Validate static NetMock JSON mappings (WireMock-compatible)
+# Validate static NetMock JSON mappings
 cargo run -p oxium-cli -- mock-verify --dir tests/mocks
 ```
 
@@ -217,7 +217,7 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 | Path | Registry | Description |
 | :--- | :--- | :--- |
 | [`crates/oxium-protocol`](crates/oxium-protocol) | [`crates.io`](https://crates.io/crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
-| [`crates/oxium-netmock`](crates/oxium-netmock) | [`crates.io`](https://crates.io/crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` NetMock proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, WireMock-compatible JSON stubbing, and live WebSocket server-push channels |
+| [`crates/oxium-netmock`](crates/oxium-netmock) | [`crates.io`](https://crates.io/crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` NetMock proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, JSON stubbing, and live WebSocket server-push channels |
 | [`crates/oxium-adb`](crates/oxium-adb) | [`crates.io`](https://crates.io/crates/oxium-adb) | Pure-Rust async ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` (`STAT`/`SEND`/`RECV`) client, auto-pushing SHA-256 `app_process` DEX, app lifecycle, deep links, and `screenrecord` pull |
 | [`crates/oxium-ios`](crates/oxium-ios) | [`crates.io`](https://crates.io/crates/oxium-ios) | iOS Simulator (`simctl`) & `xcodebuild` lifecycle, silent keychain Root CA injection, `SIMCTL_CHILD_HTTP_PROXY` app launch, `recordVideo`, and `XCTest` socket transport |
 | [`crates/oxium-core`](crates/oxium-core) | [`crates.io`](https://crates.io/crates/oxium-core) | Session supervisor, cross-process `DevicePool` parallel sharding, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, and `VirtualLoopback` device |
