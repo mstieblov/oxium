@@ -173,7 +173,7 @@ starlight-theme-select .label-icon {
 }
 
 starlight-theme-select .caret {
-  right: 0.45rem;
+  display: none;
 }
 
 starlight-theme-select select {
@@ -182,12 +182,12 @@ starlight-theme-select select {
   font-size: var(--sl-text-xs);
   font-weight: 600;
   width: auto;
-  min-width: 5.25rem;
+  min-width: 4.5rem;
   height: 100%;
   margin-inline: 0;
   padding-block: 0;
   padding-inline-start: 1.85rem;
-  padding-inline-end: 1.6rem;
+  padding-inline-end: 0.65rem;
   line-height: 1.875rem;
   background: transparent;
   color: inherit;
