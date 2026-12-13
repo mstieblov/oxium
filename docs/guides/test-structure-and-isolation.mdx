@@ -5,7 +5,7 @@ description: Organize large Oxium test suites with recommended directory layouts
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Deterministic mobile suites rely on **clean test boundaries**. Oxium isolates both UI state and MITM WireMock stubs per test and per parallel device worker.
+Deterministic mobile suites rely on **clean test boundaries**. Oxium isolates both UI state and NetMock stubs per test and per parallel device worker.
 
 ## Recommended Directory Layout
 
@@ -14,7 +14,7 @@ my-mobile-app/
 ├── oxium.toml                    # Project config, app IDs, network mode, reporting
 ├── tests/
 │   ├── mocks/
-│   │   ├── mappings/             # Shared static WireMock JSON stubs
+│   │   ├── mappings/             # Shared static NetMock JSON stubs (WireMock-compatible)
 │   │   │   ├── auth_login.json
 │   │   │   └── catalog.json
 │   │   └── __files/              # Large response body payloads (referenced by bodyFileName)
@@ -39,7 +39,7 @@ Oxium separates **baseline static stubs** (loaded from `[network].wiremock_dirs`
 
 Re-running the login UI flow before every checkout or profile test wastes 5–15 seconds per test. Instead:
 
-1. Pre-seed auth/session state via WireMock (`tests/mocks/mappings/auth_session.json`) or `clear_state` + deep link.
+1. Pre-seed auth/session state via NetMock (`tests/mocks/mappings/auth_session.json`) or `clear_state` + deep link.
 2. Jump directly to the target screen with `open_deep_link` / `openDeepLink`:
 
 <Tabs syncKey="sdk">
@@ -69,4 +69,4 @@ Re-running the login UI flow before every checkout or profile test wastes 5–15
 
 ## Multi-Device Parallel Isolation
 
-Each parallel worker creates its own `OxiumSession` and binds a dedicated loopback proxy port (`127.0.0.1:<ephemeral>`) and independent `WireMockStore` on the shared Tokio runtime. Stub mutations in Test A on Emulator 1 never affect Test B on Emulator 2.
+Each parallel worker creates its own `OxiumSession` and binds a dedicated loopback proxy port (`127.0.0.1:<ephemeral>`) and independent NetMock store on the shared Tokio runtime. Stub mutations in Test A on Emulator 1 never affect Test B on Emulator 2.
