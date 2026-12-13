@@ -1,0 +1,141 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { parseChangelog } from '../../lib/changelog';
+
+const releases = parseChangelog();
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Changelog',
+    description: 'Framework release notes by version with direct links to GitHub Releases.',
+  }}
+>
+  <p>
+    Select a version below to inspect its framework changes, or jump straight to the corresponding
+    <a href="https://github.com/mstieblov/oxium/releases" target="_blank" rel="noopener noreferrer">
+      GitHub Release
+    </a>.
+  </p>
+
+  <div class="ox-release-list">
+    {releases.map((rel) => (
+      <article class="ox-release-card">
+        <div class="ox-release-header">
+          <div class="ox-release-title-row">
+            <a class="ox-release-version" href={`${base}/changelog/${rel.slug}/`}>
+              {rel.tag}
+            </a>
+            {rel.isLatest && <span class="ox-badge-latest">Latest</span>}
+            <time class="ox-release-date" datetime={rel.date}>{rel.date}</time>
+          </div>
+          <a
+            class="ox-gh-link"
+            href={rel.githubUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub Release ↗
+          </a>
+        </div>
+        {rel.summary && <p class="ox-release-summary">{rel.summary}</p>}
+        <div class="ox-release-footer">
+          <a class="ox-read-more" href={`${base}/changelog/${rel.slug}/`}>
+            Read {rel.tag} notes →
+          </a>
+        </div>
+      </article>
+    ))}
+  </div>
+</StarlightPage>
+
+<style>
+  .ox-release-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+
+  .ox-release-card {
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 0.75rem;
+    padding: 1.15rem 1.25rem;
+    background: var(--sl-color-bg-nav);
+  }
+
+  .ox-release-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .ox-release-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .ox-release-version {
+    font-size: 1.2rem;
+    font-weight: 700;
+    text-decoration: none;
+    color: var(--sl-color-white);
+  }
+
+  .ox-release-version:hover {
+    color: var(--sl-color-text-accent);
+  }
+
+  .ox-badge-latest {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-text-accent);
+    border: 1px solid var(--sl-color-accent);
+  }
+
+  .ox-release-date {
+    font-size: 0.85rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  .ox-gh-link {
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--sl-color-text-accent);
+  }
+
+  .ox-gh-link:hover {
+    text-decoration: underline;
+  }
+
+  .ox-release-summary {
+    margin: 0.65rem 0 0.75rem;
+    font-size: 0.92rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  .ox-release-footer {
+    display: flex;
+    align-items: center;
+  }
+
+  .ox-read-more {
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .ox-read-more:hover {
+    text-decoration: underline;
+  }
+</style>
