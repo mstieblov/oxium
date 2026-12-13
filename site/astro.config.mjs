@@ -143,9 +143,9 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: 'Python Getting Started', slug: 'python/getting-started' },
-            { label: 'Python Specs & WireMock', slug: 'python/specs-and-wiremock' },
+            { label: 'Python Specs & NetMock', slug: 'python/specs-and-wiremock' },
             { label: 'Node.js Getting Started', slug: 'node/getting-started' },
-            { label: 'Node.js Specs & WireMock', slug: 'node/specs-and-wiremock' },
+            { label: 'Node.js Specs & NetMock', slug: 'node/specs-and-wiremock' },
           ],
         },
         {

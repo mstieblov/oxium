@@ -32,7 +32,7 @@ Configure `[network].mode` in `oxium.toml` or switch dynamically per test:
 
 ## Static NetMock Mappings (`mappings/*.json`)
 
-Oxium NetMock supports standard WireMock-compatible JSON mapping files in `tests/mocks/mappings/` (configured via `[network].wiremock_dirs` in `oxium.toml` or loaded with `load_wiremock_dir` / `loadWiremockDir`):
+Oxium NetMock loads JSON mapping files from `tests/mocks/mappings/` (configured via `[network].wiremock_dirs` in `oxium.toml` or loaded with `load_wiremock_dir` / `loadWiremockDir`):
 
 ```json
 {

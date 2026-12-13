@@ -28,7 +28,7 @@ simulator_device = "iPhone 16"
 simulator_os = "18.2"
 
 [network]
-# "passthrough" = observe only | "hybrid" = WireMock stubs + live fallback | "hermetic" = block unmocked (599)
+# "passthrough" = observe only | "hybrid" = NetMock stubs + live fallback | "hermetic" = block unmocked (599)
 mode = "hybrid"
 wiremock_dirs = ["tests/mocks"]
 passthrough_hosts = ["127.0.0.1", "localhost"] # Allows React Native Metro bundler
@@ -56,12 +56,12 @@ parallel_workers = "auto"
 
 | Command | Purpose |
 | :--- | :--- |
-| `oxium doctor` | Validates `oxium.toml`, tests ECDSA P-256 MITM CA generation, lists online ADB devices, and checks `simctl` simulators. |
+| `oxium doctor` | Validates `oxium.toml`, tests ECDSA P-256 NetMock CA generation, lists online ADB devices, and checks `simctl` simulators. |
 | `oxium run [--runner auto\|pytest\|vitest] [ARGS...]` | Runs Python (`pytest`) or TypeScript (`Vitest`) specs with Oxium configuration and flushes configured reports. |
-| `oxium mock-verify --dir tests/mocks` | Parses and validates all WireMock `mappings/*.json` files and URL regexes prior to CI execution. |
+| `oxium mock-verify --dir tests/mocks` | Parses and validates all NetMock `mappings/*.json` files and URL regexes prior to CI execution. |
 | `oxium ca-export --out oxium-ca.pem` | Exports the deterministic ECDSA P-256 Root CA certificate for physical device trust profiles. |
-| `oxium android-netsec --out network_security_config.xml` | Generates an Android `network_security_config.xml` trusting user/debug CAs for MITM inspection. |
-| `oxium record [--lang py\|ts] [--out ...]` | Starts an interactive causal UI + MITM recorder that emits replayable `pytest` or `Vitest` specs and WireMock stubs. |
+| `oxium android-netsec --out network_security_config.xml` | Generates an Android `network_security_config.xml` trusting user/debug CAs for NetMock TLS inspection. |
+| `oxium record [--lang py\|ts] [--out ...]` | Starts an interactive causal UI + NetMock recorder that emits replayable `pytest` or `Vitest` specs and JSON stubs. |
 | `oxium report --input reports/summary.json` | Re-renders the offline HTML Trace & Frame-Scrubber Viewer (`reports/index.html`). |
 | `oxium mcp` | Starts the JSON-RPC 2.0 `stdio` MCP server for AI coding agents. |
 

@@ -29,6 +29,6 @@ strategy:
 
 For `virtual` target suites or multi-emulator runners, distribute test files across workers:
 
-- **Python (`pytest-xdist`):** `pytest -n auto` (each worker process connects its own `OxiumSession` and isolated MITM proxy).
+- **Python (`pytest-xdist`):** `pytest -n auto` (each worker process connects its own `OxiumSession` and isolated NetMock proxy).
 - **TypeScript (`Vitest`):** Vitest runs test files in isolated worker threads/processes by default; each file's `connect()` binds an independent proxy listener.
 - **Separate report directories per shard:** Pass `--oxium-report-dir reports/shard-1` (or `OXIUM_REPORT_DIR`) when running multiple shards on the same machine so `summary.json` and `junit.xml` do not overwrite each other.
