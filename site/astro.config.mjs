@@ -1,8 +1,10 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
-const siteUrl = process.env.ASTRO_SITE ?? 'https://mstieblov.github.io';
-const basePath = process.env.ASTRO_BASE ?? '/oxium';
+const siteUrl =
+  process.env.ASTRO_SITE ??
+  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://mstieblov.github.io');
+const basePath = process.env.ASTRO_BASE ?? (process.env.VERCEL ? '/' : '/oxium');
 
 export default defineConfig({
   site: siteUrl,
