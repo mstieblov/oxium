@@ -1,11 +1,11 @@
 ---
-title: Specs, expect() & WireMock (Node.js / TS)
-description: Reference guide for Oxium's TypeScript (Vitest / napi-rs) SDK, async locators, Rust-backed expect() assertions, stateful WireMock sequences, and WebSocket mocks.
+title: Specs, expect() & NetMock (Node.js / TS)
+description: Reference guide for Oxium's TypeScript (Vitest / napi-rs) SDK, async locators, Rust-backed expect() assertions, stateful NetMock sequences, and WebSocket mocks.
 ---
 
-# Writing TypeScript Specs, `expect()` & WireMock
+# Writing TypeScript Specs, `expect()` & NetMock
 
-Oxium's Node.js SDK (`oxium`) is a strongly typed `napi-rs` binding over Rust's `OxiumSession`. All UI actions and `expect(...)` assertions return Promises backed by Rust's 3-frame `XXH3` UI quiescence loop and embedded MITM proxy.
+Oxium's Node.js SDK (`oxium`) is a strongly typed `napi-rs` binding over Rust's `OxiumSession`. All UI actions and `expect(...)` assertions return Promises backed by Rust's 3-frame `XXH3` UI quiescence loop and embedded NetMock proxy.
 
 ---
 
@@ -77,11 +77,11 @@ const pngBytes = await app.screenshot("artifacts/manual_check.png");
 
 ---
 
-## WireMock & MITM Network Control (`net`)
+## NetMock Network Control (`net`)
 
-### 1. Shared Static WireMock Files (`mappings/*.json` & `__files/*`)
+### 1. Shared Static NetMock Files (`mappings/*.json` & `__files/*`)
 
-Point `wiremock_dirs = ["tests/mocks"]` in `oxium.toml` (or call `net.loadWiremockDir("tests/mocks")`) to load baseline WireMock JSON mappings automatically:
+Point `wiremock_dirs = ["tests/mocks"]` in `oxium.toml` (or call `net.loadWiremockDir("tests/mocks")`) to load baseline NetMock JSON mappings automatically:
 
 ```json
 {

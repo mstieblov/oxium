@@ -1,11 +1,11 @@
 ---
-title: Specs, expect() & WireMock (Python)
-description: Reference guide for Oxium's Python (pytest) SDK, synchronous locators, Rust-backed expect() assertions, stateful WireMock sequences, and WebSocket mocks.
+title: Specs, expect() & NetMock (Python)
+description: Reference guide for Oxium's Python (pytest) SDK, synchronous locators, Rust-backed expect() assertions, stateful NetMock sequences, and WebSocket mocks.
 ---
 
-# Writing Python Specs, `expect()` & WireMock
+# Writing Python Specs, `expect()` & NetMock
 
-Oxium's Python SDK (`oxium`) is a thin, synchronous `PyO3` layer over Rust's `OxiumSession`. Every action releases the GIL and runs inside Rust's 3-frame `XXH3` UI quiescence loop and embedded MITM proxy.
+Oxium's Python SDK (`oxium`) is a thin, synchronous `PyO3` layer over Rust's `OxiumSession`. Every action releases the GIL and runs inside Rust's 3-frame `XXH3` UI quiescence loop and embedded NetMock proxy.
 
 ---
 
@@ -79,11 +79,11 @@ def test_navigation(app):
 
 ---
 
-## WireMock & MITM Network Control (`net`)
+## NetMock Network Control (`net`)
 
-### 1. Shared Static WireMock Files (`mappings/*.json` & `__files/*`)
+### 1. Shared Static NetMock Files (`mappings/*.json` & `__files/*`)
 
-Point `wiremock_dirs = ["tests/mocks"]` in `oxium.toml` to load baseline WireMock JSON mappings automatically at session startup:
+Point `wiremock_dirs = ["tests/mocks"]` in `oxium.toml` to load baseline NetMock JSON mappings automatically at session startup:
 
 ```json
 {

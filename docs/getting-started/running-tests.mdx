@@ -69,7 +69,7 @@ You can run Oxium suites through the unified `oxium run` CLI (which auto-detects
 
 ## Runtime Targets
 
-- **`virtual`:** In-process `VirtualLoopback` mobile screen + real Rust MITM WireMock proxy. Ideal for fast PR gates, SDK tests, and CI environments without Android/iOS runtimes.
+- **`virtual`:** In-process `VirtualLoopback` mobile screen + real Rust NetMock proxy. Ideal for fast PR gates, SDK tests, and CI environments without Android/iOS runtimes.
 - **`android`:** Pure-Rust ADB transport communicating with Oxium's `app_process` (`UID 2000`) micro-daemon over a 16-byte binary wire protocol. Supports API 28+ emulators and physical USB devices.
 - **`ios`:** XCTest micro-daemon over `xcrun simctl` (Simulators) or `xcrun devicectl` + `iproxy` (physical devices). Requires macOS and iOS 16+.
 
@@ -81,7 +81,7 @@ After a run, inspect the generated summary and open the offline HTML Trace & Fra
 oxium report --dir reports
 ```
 
-- `reports/index.html` — Single-file offline HTML viewer with step timeline, MITM network log, and frame-by-frame failure scrubber.
+- `reports/index.html` — Single-file offline HTML viewer with step timeline, NetMock network log, and frame-by-frame failure scrubber.
 - `reports/junit.xml` — JUnit XML with attachment markers for GitLab CI, Jenkins, and Azure DevOps.
 - `reports/summary.json` — Machine-readable suite summary.
 - `reports/artifacts/<test_slug>/` — Per-failure `failure.png`, `recording.mp4`, `trace.perfetto.json`, `network.har`, and `hierarchy.txt`.
