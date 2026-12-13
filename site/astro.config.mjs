@@ -1,5 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const changelogRaw = readFileSync(resolve(__dirname, '../CHANGELOG.md'), 'utf-8');
+const changelogVersions = [...changelogRaw.matchAll(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/gm)].map(
+  (m, idx) => {
+    const version = m[1].trim();
+    const tag = version.startsWith('v') ? version : `v${version}`;
+    return {
+      label: tag,
+      link: `/changelog/${tag}/`,
+      ...(idx === 0 ? { badge: { text: 'Latest', variant: 'tip' } } : {}),
+    };
+  },
+);
 
 const vercelHost =
   process.env.VERCEL_ENV === 'production'
@@ -87,7 +104,13 @@ export default defineConfig({
           label: 'Release',
           items: [
             { label: 'Publishing & Registries', slug: 'publishing-and-registries' },
-            { label: 'Changelog', link: '/changelog/' },
+            {
+              label: 'Changelog',
+              items: [
+                { label: 'All Releases', link: '/changelog/' },
+                ...changelogVersions,
+              ],
+            },
           ],
         },
       ],

@@ -1,0 +1,158 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import {
+  parseChangelog,
+  renderInlineMarkdown,
+  type ChangelogRelease,
+} from '../../lib/changelog';
+
+export function getStaticPaths() {
+  const releases = parseChangelog();
+  return releases.map((release, idx) => ({
+    params: { version: release.slug },
+    props: {
+      release,
+      newer: idx > 0 ? releases[idx - 1] : null,
+      older: idx + 1 < releases.length ? releases[idx + 1] : null,
+    },
+  }));
+}
+
+interface Props {
+  release: ChangelogRelease;
+  newer: ChangelogRelease | null;
+  older: ChangelogRelease | null;
+}
+
+const { release, newer, older } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<StarlightPage
+  frontmatter={{
+    title: `Oxium ${release.tag}`,
+    description: `Framework changelog for Oxium ${release.tag} (${release.date}).`,
+  }}
+>
+  <div class="ox-version-meta">
+    <div class="ox-version-meta-left">
+      <time datetime={release.date}>Released {release.date}</time>
+      {release.isLatest && <span class="ox-badge-latest">Latest</span>}
+    </div>
+    <a
+      class="ox-gh-btn"
+      href={release.githubUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      View {release.tag} on GitHub Releases ↗
+    </a>
+  </div>
+
+  {release.sections.map((section) => (
+    <section class="ox-changelog-section">
+      <h2>{section.heading}</h2>
+      <ul>
+        {section.items.map((item) => (
+          <li>
+            <span set:html={renderInlineMarkdown(item.text)} />
+            {item.children.length > 0 && (
+              <ul>
+                {item.children.map((child) => (
+                  <li set:html={renderInlineMarkdown(child)} />
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))}
+
+  <nav class="ox-version-nav" aria-label="Release version navigation">
+    <div>
+      {newer ? (
+        <a href={`${base}/changelog/${newer.slug}/`}>← Newer: {newer.tag}</a>
+      ) : (
+        <a href={`${base}/changelog/`}>← All Releases</a>
+      )}
+    </div>
+    <div>
+      {older && (
+        <a href={`${base}/changelog/${older.slug}/`}>Older: {older.tag} →</a>
+      )}
+    </div>
+  </nav>
+</StarlightPage>
+
+<style>
+  .ox-version-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    margin-bottom: 1.5rem;
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 0.65rem;
+    background: var(--sl-color-bg-nav);
+  }
+
+  .ox-version-meta-left {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.9rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  .ox-badge-latest {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-text-accent);
+    border: 1px solid var(--sl-color-accent);
+  }
+
+  .ox-gh-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.85rem;
+    border-radius: 0.5rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-decoration: none;
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-text-accent);
+    border: 1px solid var(--sl-color-accent);
+  }
+
+  .ox-gh-btn:hover {
+    filter: brightness(1.1);
+  }
+
+  .ox-version-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 2.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--sl-color-hairline-light);
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+
+  .ox-version-nav a {
+    text-decoration: none;
+  }
+
+  .ox-version-nav a:hover {
+    text-decoration: underline;
+  }
+</style>
