@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Caught `EOFException` and `IOException` in `Main.kt` `handleClient` so clean client disconnects keep the on-device daemon resident across sessions instead of triggering `SIGKILL` via `RuntimeInit`.
   - Fixed `OxiumSession::drop` to synchronously clean up Android `http_proxy` (`:0`) and `adb reverse` tunnels (with a 500ms timeout) when dropped outside an active Tokio runtime (e.g. from synchronous Python/Node tests).
   - Filtered `com.android.systemui` status-bar noise out of Android selector-failure diagnostics so failures report visible app `test_ids` and accessibility labels.
+  - Added a `uiAuto.rootInActiveWindow` fallback in `Main.kt` `captureLiveSnapshot` when OEM ROMs (e.g. OxygenOS/OneUI) temporarily return no application window in `uiAuto.windows` after dialog dismissal.
 
 ## [0.2.0] - 2026-12-13
 
