@@ -362,4 +362,82 @@ def test_app_lifecycle_expo_deep_links_lazy_scroll_and_passthrough_hosts() -> No
     expect(app.id("login_submit_btn")).to_be_visible()
 
 
+def test_network_modes_passthrough_hybrid_and_hermetic_with_live_upstream() -> None:
+    """Verifies all three network modes (non-netmocked passthrough, hybrid, and strict hermetic)
+    against a local live HTTP upstream server.
+    """
+    import http.server
+    import threading
+
+    class LiveUpstreamHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            payload = json.dumps({"live": True, "path": self.path}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), LiveUpstreamHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        session = NativeSession.connect(target="virtual")
+        net = NetworkController(session)
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": net.proxy_url})
+        )
+
+        # 1. Passthrough (non-netmocked): forwards live traffic untouched
+        net.set_mode("passthrough")
+        with opener.open(f"http://127.0.0.1:{port}/v1/live-passthrough", timeout=3) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8")) == {
+                "live": True,
+                "path": "/v1/live-passthrough",
+            }
+
+        # 2. Hybrid: mocked route returns WireMock stub, unmocked falls through to live upstream
+        net.set_mode("hybrid")
+        profile_stub = net.stub(
+            "GET",
+            "/v1/profile",
+            status=200,
+            json_body={"mocked": True, "user": "HybridPy"},
+        )
+        with opener.open(f"http://127.0.0.1:{port}/v1/profile", timeout=3) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8")) == {
+                "mocked": True,
+                "user": "HybridPy",
+            }
+        with opener.open(f"http://127.0.0.1:{port}/v1/live-fallback", timeout=3) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["live"] is True
+        expect(profile_stub).to_have_been_called(times=1)
+
+        # 3. Hermetic (strict netmocked): mocked route succeeds, unmocked blocked with HTTP 599
+        net.set_mode("hermetic")
+        with opener.open(f"http://127.0.0.1:{port}/v1/profile", timeout=3) as resp:
+            assert resp.status == 200
+        expect(profile_stub).to_have_been_called(times=2)
+
+        try:
+            opener.open(f"http://127.0.0.1:{port}/v1/unmocked-leak", timeout=3)
+            raise AssertionError("Expected HTTP 599 in hermetic mode")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 599
+            payload = json.loads(exc.read().decode("utf-8"))
+            assert payload["error"] == "oxium_hermetic_unmocked_request"
+            assert payload["suggested_wiremock_stub"]["request"]["url"] == "/v1/unmocked-leak"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 

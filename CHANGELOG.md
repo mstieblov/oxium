@@ -5,6 +5,23 @@ All notable changes to **Oxium** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-13
+
+### Fixed
+
+- **npm Native Addon Packaging (`packages/oxium`, `.github/workflows/publish-registries.yml`):**
+  - Updated `loadNativeAddon()` in `packages/oxium/src/index.ts` to resolve prebuilt platform-specific addons (`native/oxium.<platform>-<arch>.node`) and `OXIUM_NODE_ADDON_PATH` before falling back to local dev build paths.
+  - Added `"native"` to `packages/oxium/package.json` `files` and added `packages/oxium/.npmignore` so prebuilt `native/*.node` binaries are included in published npm tarballs despite root `.gitignore`.
+  - Added `build-npm-native` (`ubuntu-latest` + `macos-latest`) to `publish-registries.yml` so release publishes automatically build, strip, and stage native Node.js addons into `oxium` on npm.
+- **Zero-Config Android `app_process` Daemon Bootstrap (`oxium-core`, `oxium-adb`, `agents/android-daemon`):**
+  - Updated `agents/android-daemon/build.sh` to compile with `kotlinc -include-runtime` before `d8` so `oxium-agent.dex` is self-contained and no longer crashes with `NoClassDefFoundError: kotlin.jvm.internal.Intrinsics` under `app_process`.
+  - Embedded `crates/oxium-core/assets/oxium-agent.dex` into `oxium-core` as the built-in fallback so isolated `pip install oxium`, `npm install oxium`, and `crates.io` installs auto-push the Android daemon with zero configuration.
+  - Fixed `AdbClient::ensure_agent_daemon_running` to detach the daemon using `setsid env` (with `nohup env` fallback) + `sleep 0.3`, resolving both `nohup: exec CLASSPATH=...: No such file or directory` and legacy ADB `shell:` PTY `SIGHUP` termination.
+  - Caught `EOFException` and `IOException` in `Main.kt` `handleClient` so clean client disconnects keep the on-device daemon resident across sessions instead of triggering `SIGKILL` via `RuntimeInit`.
+  - Fixed `OxiumSession::drop` to synchronously clean up Android `http_proxy` (`:0`) and `adb reverse` tunnels (with a 500ms timeout) when dropped outside an active Tokio runtime (e.g. from synchronous Python/Node tests).
+  - Filtered `com.android.systemui` status-bar noise out of Android selector-failure diagnostics so failures report visible app `test_ids` and accessibility labels.
+  - Added a `uiAuto.rootInActiveWindow` fallback in `Main.kt` `captureLiveSnapshot` when OEM ROMs (e.g. OxygenOS/OneUI) temporarily return no application window in `uiAuto.windows` after dialog dismissal.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added

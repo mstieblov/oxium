@@ -1,0 +1,6 @@
+# Explicitly allow prebuilt native/*.node binaries despite root .gitignore ignoring *.node
+!native/*.node
+tests/
+tsconfig*.json
+vitest.config.*
+*.tgz

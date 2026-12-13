@@ -1,6 +1,6 @@
 {
   "name": "oxium",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "High-reliability Rust mobile automation & MITM WireMock SDK for TypeScript / Node.js (Native & React Native)",
   "license": "Apache-2.0 OR MIT",
   "homepage": "https://github.com/mstieblov/oxium",
@@ -36,6 +36,7 @@
   },
   "files": [
     "dist",
+    "native",
     "src"
   ],
   "scripts": {

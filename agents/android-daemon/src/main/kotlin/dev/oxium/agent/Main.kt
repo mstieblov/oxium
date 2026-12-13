@@ -288,6 +288,10 @@ object Main {
                         writeFrame(output, opcode, reqId, FLAG_RESPONSE or FLAG_ERROR, err)
                     }
                 }
+            } catch (_: java.io.EOFException) {
+                // Clean client disconnect — keep daemon alive for subsequent sessions.
+            } catch (_: java.io.IOException) {
+                // Socket reset / peer closed — keep daemon alive for subsequent sessions.
             } finally {
                 activeOutputs.remove(output)
             }
@@ -578,18 +582,36 @@ object Main {
             return myIdx
         }
 
+        var capturedAppWindow = false
         for (win in windows) {
             val root = win.root ?: continue
-            if (activePkgId == NONE_IDX && root.packageName != null) {
-                activePkgName = root.packageName.toString()
-                activePkgId = intern(activePkgName)
-            }
             val layer = when (win.type) {
                 AccessibilityWindowInfo.TYPE_INPUT_METHOD -> 3
                 AccessibilityWindowInfo.TYPE_SYSTEM -> 2
                 else -> 0
             }
+            if (layer == 0) {
+                capturedAppWindow = true
+                if (activePkgId == NONE_IDX && root.packageName != null) {
+                    activePkgName = root.packageName.toString()
+                    activePkgId = intern(activePkgName)
+                }
+            }
             traverse(root, NONE_IDX, layer, 0)
+        }
+        if (!capturedAppWindow) {
+            val fallbackRoot = try {
+                uiAuto.rootInActiveWindow
+            } catch (_: Throwable) {
+                null
+            }
+            if (fallbackRoot != null) {
+                if (activePkgId == NONE_IDX && fallbackRoot.packageName != null) {
+                    activePkgName = fallbackRoot.packageName.toString()
+                    activePkgId = intern(activePkgName)
+                }
+                traverse(fallbackRoot, NONE_IDX, 0, 0)
+            }
         }
 
         val totalSize = 32 + (nodeBuffers.size * 48) + (endOffsets.size * 4) + strBytes.size()
@@ -716,7 +738,16 @@ object Main {
 
             val elapsed = SystemClock.uptimeMillis() - startedMs
             if (elapsed >= timeoutMs) {
-                val visibleIds = snap.nodes.mapNotNull { it.testId }.distinct().take(20)
+                val visibleIds = snap.nodes
+                    .asSequence()
+                    .filter { it.isVisible && it.layer == 0 }
+                    .mapNotNull { node ->
+                        node.testId?.takeUnless { it.startsWith("com.android.systemui:") }
+                            ?: node.label
+                    }
+                    .distinct()
+                    .take(20)
+                    .toList()
                 val reason = lastMismatchReason ?: "selector matched ${matches.size} nodes"
                 return buildActionResponseJson(
                     ok = false,
@@ -724,7 +755,7 @@ object Main {
                     elapsedMs = elapsed,
                     bounds = null,
                     matchedText = null,
-                    diagnostic = "$reason after ${elapsed}ms (visible test_ids: $visibleIds)"
+                    diagnostic = "$reason after ${elapsed}ms (visible app ids/labels: $visibleIds)"
                 )
             }
             Thread.sleep(16L)

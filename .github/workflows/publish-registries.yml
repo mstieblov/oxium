@@ -105,8 +105,50 @@ jobs:
             done
           fi
 
+  build-npm-native:
+    name: Build Node.js Native Addon (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            lib_name: liboxium_node.so
+            addon_name: oxium.linux-x64-gnu.node
+            strip_cmd: strip --strip-unneeded
+          - os: macos-latest
+            lib_name: liboxium_node.dylib
+            addon_name: oxium.darwin-arm64.node
+            strip_cmd: strip -x
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust & Cargo cache
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: publish-npm-${{ matrix.os }}
+
+      - name: Build stripped release oxium-node addon
+        run: |
+          cargo build --release -p oxium-node
+          mkdir -p packages/oxium/native
+          cp "target/release/${{ matrix.lib_name }}" "packages/oxium/native/${{ matrix.addon_name }}"
+          ${{ matrix.strip_cmd }} "packages/oxium/native/${{ matrix.addon_name }}"
+          ls -lh "packages/oxium/native/${{ matrix.addon_name }}"
+
+      - name: Upload Node.js native addon artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-native-${{ matrix.os }}
+          path: packages/oxium/native/${{ matrix.addon_name }}
+
   publish-npm:
     name: Publish TypeScript SDK (`oxium`) to npm
+    needs: build-npm-native
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: ${{ inputs.dry_run != true && 'release' || '' }}
@@ -117,6 +159,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Download prebuilt Node.js native addons
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: npm-native-*
+          path: packages/oxium/native
+          merge-multiple: true
+
+      - name: Verify prebuilt native addons are staged
+        run: |
+          ls -lh packages/oxium/native/
+          test -f packages/oxium/native/oxium.linux-x64-gnu.node
+          test -f packages/oxium/native/oxium.darwin-arm64.node
 
       - name: Setup Node.js Active LTS for npmjs.org
         uses: ./.github/actions/setup-node
