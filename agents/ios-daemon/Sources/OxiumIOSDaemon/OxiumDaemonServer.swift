@@ -290,32 +290,31 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         }
     }
 
-    private func resolveMainScreenBounds() -> CGRect {
+    private func resolveMainScreenSize() -> (width: Int, height: Int) {
         #if canImport(XCTest) && os(iOS)
         if let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })
             ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
-            return scene.screen.bounds
+            let bounds = scene.screen.bounds
+            return (Int(bounds.width), Int(bounds.height))
         }
-        return UIScreen.main.bounds
+        let bounds = UIScreen.main.bounds
+        return (Int(bounds.width), Int(bounds.height))
         #else
-        return CGRect(x: 0, y: 0, width: 393, height: 852)
+        return (393, 852)
         #endif
     }
 
     private func buildDeviceInfoJson() throws -> Data {
         #if canImport(XCTest) && os(iOS)
-        let bounds = DispatchQueue.main.sync { self.resolveMainScreenBounds() }
+        let (w, h) = DispatchQueue.main.sync { self.resolveMainScreenSize() }
         let deviceName = DispatchQueue.main.sync { UIDevice.current.name }
         let systemVer = DispatchQueue.main.sync { UIDevice.current.systemVersion }
-        let w = Int(bounds.width)
-        let h = Int(bounds.height)
         #else
         let deviceName = "iPhone 16 Simulator"
         let systemVer = "18.2"
-        let w = 393
-        let h = 852
+        let (w, h) = resolveMainScreenSize()
         #endif
         let dict: [String: Any] = [
             "platform": "ios",
