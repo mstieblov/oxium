@@ -25,6 +25,9 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: '/favicon.svg',
+      components: {
+        SiteTitle: './src/components/SiteTitle.astro',
+      },
       social: [
         {
           icon: 'github',
@@ -38,25 +41,34 @@ export default defineConfig({
       customCss: ['./src/styles/custom.css'],
       sidebar: [
         {
-          label: 'Start Here',
+          label: 'Python SDK',
           items: [
-            { label: 'Getting Started & CLI', slug: 'getting-started' },
-            { label: 'System Overview', slug: 'overview' },
+            { label: 'Getting Started', slug: 'python/getting-started' },
+            { label: 'Specs, expect() & WireMock', slug: 'python/specs-and-wiremock' },
           ],
         },
         {
-          label: 'Guides',
+          label: 'Node.js (TS) SDK',
           items: [
-            { label: 'Specs, expect() & WireMock', slug: 'specs-and-wiremock' },
+            { label: 'Getting Started', slug: 'node/getting-started' },
+            { label: 'Specs, expect() & WireMock', slug: 'node/specs-and-wiremock' },
+          ],
+        },
+        {
+          label: 'Core & Architecture',
+          items: [
+            { label: 'System Overview', slug: 'overview' },
+            { label: 'Configuration & CLI', slug: 'configuration-and-cli' },
             { label: 'Agentic Spec Authoring (MCP)', slug: 'agentic-mcp' },
             { label: 'Flight Recorder & Traces', slug: 'reporting-and-traces' },
+            { label: 'Crates & Wire Protocol', slug: 'modules-and-protocol' },
           ],
         },
         {
-          label: 'Internals & Release',
+          label: 'Release',
           items: [
-            { label: 'Crates & Wire Protocol', slug: 'modules-and-protocol' },
             { label: 'Publishing & Registries', slug: 'publishing-and-registries' },
+            { label: 'Changelog', link: '/changelog/' },
           ],
         },
       ],
