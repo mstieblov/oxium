@@ -33,6 +33,11 @@ jobs:
       - name: Verify SemVer release version sync
         run: ./scripts/check-version.sh
 
+      - name: Scan repository for leaked secrets & forbidden credential files
+        run: |
+          python3 ./scripts/scan-secrets.py --selftest
+          python3 ./scripts/scan-secrets.py --repo
+
       - name: Run Rust module unit & integration tests
         run: |
           cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \

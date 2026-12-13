@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Oxium Git pre-push hook: scans unpushed commits for leaked secrets before pushing to remote.
+set -euo pipefail
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+
+python3 "$ROOT_DIR/scripts/scan-secrets.py" --pre-push
