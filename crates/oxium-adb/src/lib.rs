@@ -9,6 +9,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 pub const DEFAULT_ADBD_ADDR: &str = "127.0.0.1:5037";
+/// Minimum supported Android API level (Android 9 / Pie).
+pub const ANDROID_MIN_SUPPORTED_API: u32 = 28;
+/// Highest CI-verified Android API level (Android 16).
+pub const ANDROID_MAX_TESTED_API: u32 = 36;
 const ADB_SYNC_DATA_MAX: usize = 64 * 1024;
 
 #[derive(Error, Debug)]
@@ -22,6 +26,8 @@ pub enum AdbError {
     Protocol(String),
     #[error("adb server rejected command: {0}")]
     Fail(String),
+    #[error("android API {api_level} is below Oxium's minimum supported API {min_supported} (Android 9+)")]
+    UnsupportedApiLevel { api_level: u32, min_supported: u32 },
     #[error("android agent socket '{socket}' did not become ready within {timeout_ms}ms")]
     AgentBootstrapTimeout { socket: String, timeout_ms: u64 },
     #[error("io error: {0}")]
@@ -531,6 +537,123 @@ impl AdbClient {
         Self::send_packet(&mut stream, &format!("localabstract:{abstract_name}")).await?;
         Ok(stream)
     }
+
+    /// Reads `ro.build.version.sdk` from the target Android device.
+    pub async fn device_sdk_int(&self, serial: &str) -> Result<u32, AdbError> {
+        let raw = self.shell(serial, "getprop ro.build.version.sdk").await?;
+        let trimmed = raw.trim();
+        trimmed.parse::<u32>().map_err(|_| {
+            AdbError::Protocol(format!(
+                "invalid ro.build.version.sdk response '{trimmed}'"
+            ))
+        })
+    }
+
+    /// Installs Oxium's MITM Root CA into the Android system trust store on rooted / `userdebug`
+    /// emulators & devices (supports both API 28–33 `/system/etc/security/cacerts` and API 34+
+    /// Conscrypt APEX `/apex/com.android.conscrypt/cacerts` via tmpfs bind-mount overlay).
+    ///
+    /// `cert_subject_hash` must be the OpenSSL old-style 8-hex-char subject hash (e.g. `"9a5ba575"`),
+    /// producing `<hash>.0` inside the system CA directory.
+    pub async fn install_system_mitm_ca(
+        &self,
+        serial: &str,
+        ca_pem_bytes: &[u8],
+        cert_subject_hash: &str,
+    ) -> Result<u32, AdbError> {
+        let api_level = self.device_sdk_int(serial).await?;
+        if api_level < ANDROID_MIN_SUPPORTED_API {
+            return Err(AdbError::UnsupportedApiLevel {
+                api_level,
+                min_supported: ANDROID_MIN_SUPPORTED_API,
+            });
+        }
+
+        let clean_hash = sanitize_shell_token(cert_subject_hash);
+        if clean_hash.is_empty() {
+            return Err(AdbError::Protocol(
+                "cert_subject_hash must not be empty".to_owned(),
+            ));
+        }
+        let cert_filename = if clean_hash.ends_with(".0") {
+            clean_hash
+        } else {
+            format!("{clean_hash}.0")
+        };
+
+        let remote_pem = "/data/local/tmp/oxium_mitm_ca.pem";
+        self.sync_push_bytes(serial, remote_pem, ca_pem_bytes, 0o644)
+            .await?;
+
+        let script = build_system_ca_install_script(api_level, remote_pem, &cert_filename);
+        let uid_out = self.shell(serial, "id -u").await?;
+        let run_cmd = if uid_out.trim() == "0" {
+            format!("sh -c '{script}'")
+        } else {
+            format!("su 0 sh -c '{script}'")
+        };
+        let out = self.shell(serial, &run_cmd).await?;
+        if out.to_ascii_lowercase().contains("permission denied")
+            || out.to_ascii_lowercase().contains("not found")
+        {
+            return Err(AdbError::Fail(format!(
+                "system CA install requires rooted/userdebug device (API {api_level}): {}",
+                out.trim()
+            )));
+        }
+        Ok(api_level)
+    }
+}
+
+/// Builds an idempotent root shell script that mounts a tmpfs overlay containing existing system CAs
+/// plus Oxium's MITM Root CA.
+///
+/// - API 28–33: overlays `/system/etc/security/cacerts` without disabling dm-verity.
+/// - API 34+ (Android 14–16+): overlays `/apex/com.android.conscrypt/cacerts` and propagates the
+///   mount into active Zygote/system_server namespaces via `nsenter`.
+pub fn build_system_ca_install_script(
+    api_level: u32,
+    remote_pem_path: &str,
+    cert_hash_filename: &str,
+) -> String {
+    let clean_file = sanitize_shell_token(cert_hash_filename);
+    let cert_file = if clean_file.ends_with(".0") {
+        clean_file
+    } else {
+        format!("{clean_file}.0")
+    };
+    let clean_src = remote_pem_path.replace('\'', "");
+
+    if api_level >= 34 {
+        format!(
+            "set -e; \
+             TMPDIR=/data/local/tmp/oxium-cacerts; \
+             mkdir -p \"$TMPDIR\"; \
+             mount -t tmpfs tmpfs \"$TMPDIR\" 2>/dev/null || true; \
+             cp -a /apex/com.android.conscrypt/cacerts/* \"$TMPDIR/\" 2>/dev/null || cp -a /system/etc/security/cacerts/* \"$TMPDIR/\"; \
+             cp \"{clean_src}\" \"$TMPDIR/{cert_file}\"; \
+             chown -R 0:0 \"$TMPDIR\"; \
+             chmod 0644 \"$TMPDIR/{cert_file}\"; \
+             chcon -R u:object_r:system_file:s0 \"$TMPDIR\" 2>/dev/null || true; \
+             mount --bind \"$TMPDIR\" /apex/com.android.conscrypt/cacerts; \
+             for pid in $(pidof zygote zygote64 system_server 2>/dev/null); do \
+               nsenter --mount=/proc/$pid/ns/mnt -- /bin/mount --bind \"$TMPDIR\" /apex/com.android.conscrypt/cacerts 2>/dev/null || true; \
+             done"
+        )
+    } else {
+        format!(
+            "set -e; \
+             TMPDIR=/data/local/tmp/oxium-cacerts; \
+             mkdir -p \"$TMPDIR\"; \
+             mount -t tmpfs tmpfs \"$TMPDIR\" 2>/dev/null || true; \
+             cp -a /system/etc/security/cacerts/* \"$TMPDIR/\"; \
+             cp \"{clean_src}\" \"$TMPDIR/{cert_file}\"; \
+             chown -R 0:0 \"$TMPDIR\"; \
+             chmod 0644 \"$TMPDIR/{cert_file}\"; \
+             chcon -R u:object_r:system_file:s0 \"$TMPDIR\" 2>/dev/null || true; \
+             mount --bind \"$TMPDIR\" /system/etc/security/cacerts"
+        )
+    }
 }
 
 fn sanitize_shell_token(s: &str) -> String {
@@ -821,6 +944,98 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&pulled, b"MP4DATA");
+
+        server.abort();
+    }
+
+    #[test]
+    fn system_ca_script_branches_by_api_34_apex() {
+        let api34 = build_system_ca_install_script(34, "/data/local/tmp/ca.pem", "9a5ba575");
+        assert!(api34.contains("/apex/com.android.conscrypt/cacerts"));
+        assert!(api34.contains("nsenter --mount=/proc/$pid/ns/mnt"));
+        assert!(api34.contains("9a5ba575.0"));
+
+        let api33 = build_system_ca_install_script(33, "/data/local/tmp/ca.pem", "9a5ba575.0");
+        assert!(api33.contains("/system/etc/security/cacerts"));
+        assert!(!api33.contains("/apex/com.android.conscrypt/cacerts"));
+        assert!(api33.contains("9a5ba575.0"));
+    }
+
+    #[tokio::test]
+    async fn device_sdk_int_and_api_floor_validation() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut s, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let cmd = read_adb_cmd(&mut s).await;
+                    if !cmd.starts_with("host:transport:") {
+                        return;
+                    }
+                    s.write_all(b"OKAY").await.unwrap();
+                    let sub = read_adb_cmd(&mut s).await;
+                    if sub.starts_with("shell:getprop ro.build.version.sdk") {
+                        s.write_all(b"OKAY").await.unwrap();
+                        if cmd.ends_with("old-device") {
+                            s.write_all(b"27\n").await.unwrap();
+                        } else {
+                            s.write_all(b"35\n").await.unwrap();
+                        }
+                    } else if sub == "sync:" {
+                        s.write_all(b"OKAY").await.unwrap();
+                        let mut id = [0u8; 4];
+                        s.read_exact(&mut id).await.unwrap();
+                        let mut len_buf = [0u8; 4];
+                        s.read_exact(&mut len_buf).await.unwrap();
+                        let n = u32::from_le_bytes(len_buf) as usize;
+                        let mut path = vec![0u8; n];
+                        s.read_exact(&mut path).await.unwrap();
+                        loop {
+                            let mut tag = [0u8; 4];
+                            s.read_exact(&mut tag).await.unwrap();
+                            let mut c = [0u8; 4];
+                            s.read_exact(&mut c).await.unwrap();
+                            if &tag == b"DONE" {
+                                break;
+                            }
+                            let mut data = vec![0u8; u32::from_le_bytes(c) as usize];
+                            s.read_exact(&mut data).await.unwrap();
+                        }
+                        s.write_all(b"OKAY\0\0\0\0").await.unwrap();
+                    } else if sub == "shell:id -u" {
+                        s.write_all(b"OKAY").await.unwrap();
+                        s.write_all(b"0\n").await.unwrap();
+                    } else if sub.starts_with("shell:sh -c ") {
+                        s.write_all(b"OKAY").await.unwrap();
+                        s.write_all(b"").await.unwrap();
+                    }
+                });
+            }
+        });
+
+        let client = AdbClient::new(addr);
+        assert_eq!(client.device_sdk_int("pixel-9").await.unwrap(), 35);
+        assert_eq!(
+            client
+                .install_system_mitm_ca("pixel-9", b"-----BEGIN CERTIFICATE-----", "9a5ba575")
+                .await
+                .unwrap(),
+            35
+        );
+
+        let err = client
+            .install_system_mitm_ca("old-device", b"-----BEGIN CERTIFICATE-----", "9a5ba575")
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            AdbError::UnsupportedApiLevel {
+                api_level: 27,
+                min_supported: 28
+            }
+        ));
 
         server.abort();
     }

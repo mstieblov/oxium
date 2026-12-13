@@ -1,0 +1,35 @@
+name: Setup Node.js
+description: Installs Node.js Active LTS with optional npm caching and registry configuration.
+
+inputs:
+  node-version:
+    description: Node.js version spec
+    required: false
+    default: "lts/*"
+  cache-dependency-path:
+    description: Optional path to package-lock.json for npm caching
+    required: false
+    default: ""
+  registry-url:
+    description: Optional npm registry URL (e.g. https://registry.npmjs.org)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js (with npm cache)
+      if: ${{ inputs.cache-dependency-path != '' }}
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+        registry-url: ${{ inputs.registry-url }}
+
+    - name: Setup Node.js
+      if: ${{ inputs.cache-dependency-path == '' }}
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        registry-url: ${{ inputs.registry-url }}

@@ -5,6 +5,27 @@ All notable changes to **Oxium** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- **Android API 28–36+ Hardening & API 34+ MITM System CA Trust (`oxium-adb`, `agents/android-daemon`):**
+  - Enforced `--min-api 28` in `agents/android-daemon/build.sh` and added `ANDROID_MIN_SUPPORTED_API` (`28`), `ANDROID_MAX_TESTED_API` (`36`), `AdbError::UnsupportedApiLevel`, and `AdbClient::device_sdk_int`.
+  - Added `AdbClient::install_system_mitm_ca` and `build_system_ca_install_script` supporting tmpfs system CA overlays on rooted / `userdebug` emulators for both API 28–33 (`/system/etc/security/cacerts`) and API 34+ Conscrypt APEX (`/apex/com.android.conscrypt/cacerts` with `nsenter` mount propagation).
+  - Hardened `Main.kt` `UiAutomationConnection` reflection with accessibility and constructor/`connect` signature fallbacks, and added `DisplayManagerGlobal.getDisplayInfo` (`logicalWidth`/`logicalHeight`) lookup on API 31+ ahead of deprecated `Display.getRealSize`.
+- **iOS 16+ Physical Device Support (`oxium-ios`):**
+  - Added Xcode 15+ CoreDevice (`xcrun devicectl`) support: `list_physical_devices`, `resolve_physical_device`, `install_app_on_device`, `launch_app_on_device`, `terminate_app_on_device`, `start_usb_port_forward` (`iproxy` USB tunnel), and `ensure_xctest_daemon_running_on_device` (`-destination platform=iOS,id=<udid>`).
+  - Added `IOS_MIN_SUPPORTED_MAJOR` (`16`) and `validate_ios_version` / `parse_ios_major_version` floor validation.
+- **iOS XCTest Daemon Parity & Newer SDK Hygiene (`agents/ios-daemon`):**
+  - Implemented `clear_text`, `clear_first` in `type_text`, and `press_back` (navigation bar back button with interactive left-edge pop gesture fallback) in `OxiumDaemonServer.swift`.
+  - Implemented live `OP_SET_RECORD_MODE` hierarchy-diff polling emitting `OP_EVENT_TOUCH_CAPTURED` (`0x0100`) stream frames over active `NWConnection` clients.
+  - Added `UIWindowScene.screen.bounds` lookup before falling back to `UIScreen.main` for newer iOS SDK compatibility.
+- **Documentation & Site:**
+  - Published the official **Supported Platform Matrix** (Android API 28 floor, CI-tested API 30/33/34/35/36; iOS 16 floor, CI-tested latest 3 major iOS versions) in `README.md`, `docs/overview.md`, and the Astro Starlight landing page (`site/src/pages/index.astro`).
+- **Modularized CI & Release Workflows (`.github/actions/*`, `.github/workflows/*`):**
+  - Extracted shared composite actions (`setup-rust`, `setup-python`, `setup-node`) with Cargo caching and pinned action SHAs across `ci.yml`, `docs.yml`, `release.yml`, and `publish-registries.yml`.
+  - Split monolithic `ci.yml` into parallel jobs (`hygiene`, `rust-core`, `python-sdk`, `node-sdk`, and macOS `ios-daemon` Swift package build) with PR concurrency cancellation, per-job `timeout-minutes`, least-privilege `permissions: {}`, and `persist-credentials: false`.
+
 ## [0.1.1] - 2026-12-13
 
 ### Changed

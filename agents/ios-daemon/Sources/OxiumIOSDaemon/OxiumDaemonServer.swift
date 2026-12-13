@@ -39,6 +39,10 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
     #if canImport(Network)
     private var listener: NWListener?
+    private var activeConnections: [ObjectIdentifier: NWConnection] = [:]
+    private var recordTimer: DispatchSourceTimer?
+    private var lastRecordedHash: UInt64?
+    private var lastRecordedTexts: [String: String] = [:]
     private let queue = DispatchQueue(label: "dev.oxium.ios.daemon", qos: .userInteractive)
     #endif
 
@@ -74,11 +78,25 @@ public final class OxiumDaemonServer: @unchecked Sendable {
     }
 
     public func stop() {
+        stopRecordPoller()
+        for (_, conn) in activeConnections {
+            conn.cancel()
+        }
+        activeConnections.removeAll()
         listener?.cancel()
         listener = nil
     }
 
     private func handleConnection(_ conn: NWConnection) {
+        let connId = ObjectIdentifier(conn)
+        activeConnections[connId] = conn
+        conn.stateUpdateHandler = { [weak self] state in
+            if case .cancelled = state {
+                self?.activeConnections.removeValue(forKey: connId)
+            } else if case .failed(_) = state {
+                self?.activeConnections.removeValue(forKey: connId)
+            }
+        }
         conn.start(queue: queue)
         readNextFrame(on: conn)
     }
@@ -259,15 +277,36 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             return try executeAtomicActionJson(payload)
         case Self.opSetRecordMode:
             recordMode = !(payload.first == 0 || payload.isEmpty)
+            #if canImport(Network)
+            if recordMode {
+                startRecordPoller()
+            } else {
+                stopRecordPoller()
+            }
+            #endif
             return Data([recordMode ? 1 : 0])
         default:
             throw NSError(domain: "OxiumIOSDaemon", code: 404, userInfo: [NSLocalizedDescriptionKey: "Unsupported opcode \(opcode)"])
         }
     }
 
+    private func resolveMainScreenBounds() -> CGRect {
+        #if canImport(XCTest) && os(iOS)
+        if let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })
+            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            return scene.screen.bounds
+        }
+        return UIScreen.main.bounds
+        #else
+        return CGRect(x: 0, y: 0, width: 393, height: 852)
+        #endif
+    }
+
     private func buildDeviceInfoJson() throws -> Data {
         #if canImport(XCTest) && os(iOS)
-        let bounds = DispatchQueue.main.sync { UIScreen.main.bounds }
+        let bounds = DispatchQueue.main.sync { self.resolveMainScreenBounds() }
         let deviceName = DispatchQueue.main.sync { UIDevice.current.name }
         let systemVer = DispatchQueue.main.sync { UIDevice.current.systemVersion }
         let w = Int(bounds.width)
@@ -284,7 +323,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             "os_version": "iOS \(systemVer)",
             "screen_width": w,
             "screen_height": h,
-            "agent_version": "0.1.0"
+            "agent_version": "0.2.0"
         ]
         return try JSONSerialization.data(withJSONObject: dict)
     }
@@ -497,6 +536,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                 if prevHash == snap.structuralHash { stableStreak += 1 }
                 else { stableStreak = 1; prevHash = snap.structuralHash }
                 if stableStreak >= requiredStable {
+                    if op == "press_back" {
+                        performIosBack(screenWidth: Double(snap.screenWidth), screenHeight: Double(snap.screenHeight))
+                    }
                     let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
                     return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: nil)
                 }
@@ -661,14 +703,129 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                 pt.press(forDuration: 0.02, thenDragTo: dst)
             case "type_text":
                 let text = (actionObj["text"] as? String) ?? ""
+                let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
                 pt.tap()
+                if clearFirst, let existing = target.text, !existing.isEmpty {
+                    let deletes = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count)
+                    app.typeText(deletes)
+                }
                 app.typeText(text)
+            case "clear_text":
+                pt.tap()
+                if let existing = target.text, !existing.isEmpty {
+                    let deletes = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count)
+                    app.typeText(deletes)
+                }
             default:
                 break
             }
         }
         #endif
     }
+
+    private func performIosBack(screenWidth: Double, screenHeight: Double) {
+        #if canImport(XCTest) && os(iOS)
+        DispatchQueue.main.sync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let navBack = app.navigationBars.buttons.element(boundBy: 0)
+            if navBack.exists && navBack.isHittable {
+                navBack.tap()
+                return
+            }
+            // Fallback to iOS interactive left-edge pop gesture
+            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            let start = origin.withOffset(CGVector(dx: 8.0, dy: screenHeight * 0.5))
+            let end = origin.withOffset(CGVector(dx: max(120.0, screenWidth * 0.75), dy: screenHeight * 0.5))
+            start.press(forDuration: 0.02, thenDragTo: end)
+        }
+        #endif
+    }
+
+    #if canImport(Network)
+    private func startRecordPoller() {
+        stopRecordPoller()
+        lastRecordedHash = nil
+        lastRecordedTexts.removeAll()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(120), repeating: .milliseconds(180))
+        timer.setEventHandler { [weak self] in
+            self?.pollAndEmitRecordedEvent()
+        }
+        timer.resume()
+        recordTimer = timer
+    }
+
+    private func stopRecordPoller() {
+        recordTimer?.cancel()
+        recordTimer = nil
+    }
+
+    private func pollAndEmitRecordedEvent() {
+        guard recordMode, !activeConnections.isEmpty else { return }
+        guard let snap = try? captureArenaOnMainThread() else { return }
+        defer { lastRecordedHash = snap.structuralHash }
+        guard let prev = lastRecordedHash, prev != snap.structuralHash else {
+            for n in snap.nodes where n.isVisible {
+                if let key = n.testId ?? n.label, let txt = n.text {
+                    lastRecordedTexts[key] = txt
+                }
+            }
+            return
+        }
+
+        // Detect text edits or newly focused interactive elements and stream OP_EVENT_TOUCH_CAPTURED
+        var emittedNode: CapturedIosNode?
+        var actionObj: [String: Any] = ["op": "tap"]
+
+        for n in snap.nodes where n.isVisible {
+            let key = n.testId ?? n.label ?? "node_\(n.idx)"
+            if let txt = n.text, let oldTxt = lastRecordedTexts[key], oldTxt != txt, n.role == 5 {
+                emittedNode = n
+                actionObj = ["op": "type_text", "text": txt, "clear_first": true]
+                lastRecordedTexts[key] = txt
+                break
+            }
+            if let txt = n.text {
+                lastRecordedTexts[key] = txt
+            }
+            if emittedNode == nil && n.isFocused {
+                emittedNode = n
+            }
+        }
+
+        guard let node = emittedNode else { return }
+        let selectorObj: [String: Any]
+        if let tid = node.testId, !tid.isEmpty {
+            selectorObj = ["kind": "test_id", "value": tid]
+        } else if let lbl = node.label, !lbl.isEmpty {
+            selectorObj = ["kind": "label", "value": lbl]
+        } else if let txt = node.text, !txt.isEmpty {
+            selectorObj = ["kind": "text", "value": txt]
+        } else {
+            selectorObj = ["kind": "role", "value": Self.roleSnakeName(node.role)]
+        }
+
+        let monoMs = UInt64(max(0, (ProcessInfo.processInfo.systemUptime - epochUptime) * 1000.0))
+        let evDict: [String: Any] = [
+            "mono_ms": monoMs,
+            "x": Int(node.x) + Int(node.w) / 2,
+            "y": Int(node.y) + Int(node.h) / 2,
+            "action": actionObj,
+            "selector": selectorObj,
+            "post_landmark": NSNull()
+        ]
+        guard let payload = try? JSONSerialization.data(withJSONObject: evDict) else { return }
+        let frame = Self.encodeFrame(
+            opcode: Self.opEventTouchCaptured,
+            requestId: 0,
+            flags: Self.flagStreamEvent,
+            payload: payload
+        )
+        for (_, conn) in activeConnections {
+            conn.send(content: frame, completion: .idempotent)
+        }
+    }
+    #endif
 
     private func performIosSwipe(x0: Double, y0: Double, x1: Double, y1: Double, durationMs: Int) {
         #if canImport(XCTest) && os(iOS)
