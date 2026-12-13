@@ -1,6 +1,6 @@
 ---
 title: Network & Oxium NetMock
-description: Intercept HTTPS traffic with Oxium NetMock, load static JSON mappings, build stateful retry sequences, mock WebSockets, and bypass cert-pinned hosts.
+description: Intercept HTTPS traffic with Oxium NetMock, load static JSON mappings, build stateful retry sequences, inspect exchanges, mock WebSockets, and bypass cert-pinned hosts.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -58,43 +58,106 @@ Validate all mappings before CI runs with:
 oxium mock-verify --dir tests/mocks
 ```
 
-## Dynamic Stubs & Stateful Retry Sequences
+See the [NetMock Mapping Reference](../wiremock-matching-reference/) for `queryParameters`, `headers`, `bodyPatterns`, `bodyFileName`, and multi-mapping files.
 
-Register test-scoped stubs (automatically cleared when the test finishes) or multi-step sequences to verify retry and error-recovery UX:
+## Dynamic Stubs, Overrides & Stateful Sequences
+
+Baseline static mappings default to `priority: 5`, while dynamic stubs registered via `net.stub(...)` or `net.sequence(...)` default to `priority: 1`. This lets individual tests override a shared static stub cleanly without mutating files on disk—and all dynamic stubs are automatically cleared at the end of each test.
 
 <Tabs syncKey="sdk">
   <TabItem label="Python (pytest)">
     ```python
-    # Single dynamic stub
-    net.stub("GET", "/v1/profile", status=200, json_body={"tier": "enterprise"})
+    # 1. Single dynamic stub (overrides static mappings for GET /v1/profile)
+    profile_stub = net.stub(
+        "GET",
+        "/v1/profile",
+        status=200,
+        json_body={"tier": "enterprise"},
+        delay_ms=150,  # Simulate 150ms network latency
+    )
 
-    # Stateful retry sequence: first call returns 503, second returns 200
+    # 2. Multi-domain stubbing using `host`
+    net.stub(
+        "GET",
+        "/v1/flags",
+        host="flags.internal.corp",
+        status=200,
+        json_body={"checkout_v2": True},
+    )
+
+    # 3. Stateful retry sequence: first call returns 503, second returns 200
     payment_stub = (
         net.sequence("POST", "/v2/payments")
         .then_respond(503, json_body={"error": "temporary_gateway_timeout"}, delay_ms=50)
         .then_respond(200, json_body={"message": "Payment confirmed"})
         .register()
     )
+
+    app.role("button", text="Pay Now").tap()
+    expect(app.text("Payment confirmed")).to_be_visible()
+    expect(payment_stub).to_have_been_called(times=2)
     ```
   </TabItem>
   <TabItem label="TypeScript (Vitest)">
     ```ts
-    // Single dynamic stub
-    net.stub("GET", "/v1/profile", { status: 200, jsonBody: { tier: "enterprise" } });
+    // 1. Single dynamic stub (overrides static mappings for GET /v1/profile)
+    const profileStub = net.stub("GET", "/v1/profile", {
+      status: 200,
+      jsonBody: { tier: "enterprise" },
+      delayMs: 150, // Simulate 150ms network latency
+    });
 
-    // Stateful retry sequence: first call returns 503, second returns 200
+    // 2. Multi-domain stubbing using `host`
+    net.stub("GET", "/v1/flags", {
+      host: "flags.internal.corp",
+      status: 200,
+      jsonBody: { checkout_v2: true },
+    });
+
+    // 3. Stateful retry sequence: first call returns 503, second returns 200
     const paymentStub = net
       .sequence("POST", "/v2/payments")
       .thenRespond(503, { jsonBody: { error: "temporary_gateway_timeout" }, delayMs: 50 })
       .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
       .register();
+
+    await app.role("button", { text: "Pay Now" }).tap();
+    await expect(app.text("Payment confirmed")).toBeVisible();
+    await expect(paymentStub).toHaveBeenCalled({ times: 2 });
+    ```
+  </TabItem>
+</Tabs>
+
+## Inspecting Captured HTTP Exchanges
+
+Inspect every HTTP/HTTPS request and response captured during the current test scope (headers, bodies, latency, status, and `matched_stub_id`):
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    exchanges = net.exchanges()
+    post_calls = [ex for ex in exchanges if ex["method"] == "POST" and ex["path_and_query"] == "/v2/payments"]
+    assert len(post_calls) == 2
+    assert post_calls[0]["response_status"] == 503
+    assert post_calls[1]["response_status"] == 200
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    const exchanges = net.exchanges();
+    const postCalls = exchanges.filter(
+      (ex) => ex.method === "POST" && ex.path_and_query === "/v2/payments",
+    );
+    vitestExpect(postCalls).toHaveLength(2);
+    vitestExpect(postCalls[0].response_status).toBe(503);
+    vitestExpect(postCalls[1].response_status).toBe(200);
     ```
   </TabItem>
 </Tabs>
 
 ## Interactive WebSocket Mocking (`ws://` / `wss://`)
 
-Mock real-time streams, push server frames on demand, and register auto-replies:
+Mock real-time streams, push server frames on demand, register substring auto-replies, and inspect all captured frames:
 
 <Tabs syncKey="sdk">
   <TabItem label="Python (pytest)">
@@ -110,6 +173,8 @@ Mock real-time streams, push server frames on demand, and register auto-replies:
     expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
 
     ws.close()
+    expect(ws).to_be_closed()
+    assert len(net.ws_frames()) >= 2
     ```
   </TabItem>
   <TabItem label="TypeScript (Vitest)">
@@ -125,9 +190,17 @@ Mock real-time streams, push server frames on demand, and register auto-replies:
     await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
 
     ws.close();
+    await expect(ws).toBeClosed();
+    vitestExpect(net.wsFrames().length).toBeGreaterThanOrEqual(2);
     ```
   </TabItem>
 </Tabs>
+
+## Hermetic Mode & Unmocked Request Diagnostics
+
+When `[network].mode = "hermetic"` (or `net.set_mode("hermetic")` / `net.setMode("hermetic")`), any outbound request that does not match a NetMock stub is blocked immediately with HTTP `599` and a JSON body containing a `suggested_wiremock_stub` snippet you can drop directly into `tests/mocks/mappings/`.
+
+In addition, `expect(net).to_have_no_unmocked_requests()` (`await expect(net).toHaveNoUnmockedRequests()`) fails the test if any request bypassed your stubs during `"hybrid"` or `"hermetic"` execution.
 
 ## Certificate-Pinned Hosts & Device CA Trust
 
