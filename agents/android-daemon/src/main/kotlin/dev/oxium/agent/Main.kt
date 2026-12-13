@@ -288,6 +288,10 @@ object Main {
                         writeFrame(output, opcode, reqId, FLAG_RESPONSE or FLAG_ERROR, err)
                     }
                 }
+            } catch (_: java.io.EOFException) {
+                // Clean client disconnect — keep daemon alive for subsequent sessions.
+            } catch (_: java.io.IOException) {
+                // Socket reset / peer closed — keep daemon alive for subsequent sessions.
             } finally {
                 activeOutputs.remove(output)
             }

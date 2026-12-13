@@ -335,7 +335,9 @@ impl AdbClient {
             self.sync_push_if_missing(serial, &remote_dex, dex, 0o100644)
                 .await?;
             let launch = build_app_process_launch_cmd(&remote_dex, abstract_name);
-            let bg_cmd = format!("nohup {launch} >/dev/null 2>&1 </dev/null &");
+            let bg_cmd = format!(
+                "if command -v setsid >/dev/null 2>&1; then setsid env {launch} </dev/null >/dev/null 2>&1 & else nohup env {launch} </dev/null >/dev/null 2>&1 & fi; sleep 0.3"
+            );
             let _ = self.shell(serial, &bg_cmd).await?;
         }
 

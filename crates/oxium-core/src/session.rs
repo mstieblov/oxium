@@ -978,6 +978,8 @@ impl Drop for OxiumSession {
     }
 }
 
+const BUNDLED_ANDROID_AGENT_DEX: &[u8] = include_bytes!("../assets/oxium-agent.dex");
+
 fn resolve_android_agent_dex(configured_path: &str) -> Option<Vec<u8>> {
     if !configured_path.is_empty() && Path::new(configured_path).exists() {
         return fs::read(configured_path).ok();
@@ -985,6 +987,9 @@ fn resolve_android_agent_dex(configured_path: &str) -> Option<Vec<u8>> {
     let default_built = Path::new("agents/android-daemon/build/oxium-agent.dex");
     if default_built.exists() {
         return fs::read(default_built).ok();
+    }
+    if !BUNDLED_ANDROID_AGENT_DEX.is_empty() {
+        return Some(BUNDLED_ANDROID_AGENT_DEX.to_vec());
     }
     None
 }

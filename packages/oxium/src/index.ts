@@ -56,8 +56,26 @@ interface NativeAddonModule {
   };
 }
 
+function platformAddonFilename(): string {
+  const { platform, arch } = process;
+  if (platform === "linux") {
+    return `oxium.linux-${arch}-gnu.node`;
+  }
+  if (platform === "darwin") {
+    return `oxium.darwin-${arch}.node`;
+  }
+  if (platform === "win32") {
+    return `oxium.win32-${arch}-msvc.node`;
+  }
+  return `oxium.${platform}-${arch}.node`;
+}
+
 function loadNativeAddon(): NativeAddonModule {
+  const envOverride = process.env.OXIUM_NODE_ADDON_PATH;
+  const platformFile = platformAddonFilename();
   const candidates = [
+    ...(envOverride ? [resolve(envOverride)] : []),
+    resolve(PKG_DIR, "native", platformFile),
     resolve(PKG_DIR, "oxium.node"),
     resolve(PKG_DIR, "../../target/release/oxium.node"),
     resolve(PKG_DIR, "../../target/debug/oxium.node"),
@@ -68,7 +86,9 @@ function loadNativeAddon(): NativeAddonModule {
     }
   }
   throw new Error(
-    `Oxium native addon (oxium.node) not found. Build crates/oxium-node first (checked: ${candidates.join(", ")})`,
+    `Oxium native addon (${platformFile}) not found for ${process.platform}/${process.arch}. ` +
+      `If installing from source, build crates/oxium-node first or set OXIUM_NODE_ADDON_PATH ` +
+      `(checked: ${candidates.join(", ")})`,
   );
 }
 
