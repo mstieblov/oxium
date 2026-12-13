@@ -226,7 +226,24 @@ site-search button[data-open-modal] > kbd {
   font-size: 0.7rem;
 }
 
-@media (max-width: 64rem) {
+@media (max-width: 68rem) {
+  .oxium-header-left {
+    gap: 0.65rem;
+  }
+  .oxium-header-nav {
+    padding-left: 0.6rem;
+    gap: 0.1rem;
+  }
+  .oxium-nav-link {
+    padding: 0.25rem 0.45rem;
+    font-size: var(--sl-text-xs);
+  }
+  site-search button[data-open-modal] {
+    min-width: 9rem;
+  }
+}
+
+@media (max-width: 54rem) {
   .oxium-header-nav {
     display: none;
   }
