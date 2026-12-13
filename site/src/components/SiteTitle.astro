@@ -1,0 +1,77 @@
+---
+import Default from '@astrojs/starlight/components/SiteTitle.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<div class="oxium-title-row">
+  <Default />
+  <div class="oxium-nav-controls">
+    <select id="oxium-sdk-select" class="oxium-sdk-select" aria-label="SDK Language">
+      <option value="python">Python</option>
+      <option value="node">Node.js (TS)</option>
+    </select>
+    <a class="oxium-nav-link" href={`${base}/changelog/`}>Changelog</a>
+  </div>
+</div>
+
+<script is:inline define:vars={{ base }}>
+  (() => {
+    const STORAGE_KEY = 'oxium-sdk';
+    const path = window.location.pathname;
+    const isNodePath = path.includes('/node/');
+    const isPythonPath = path.includes('/python/');
+
+    const stored = localStorage.getItem(STORAGE_KEY);
+    const activeSdk = isNodePath
+      ? 'node'
+      : isPythonPath
+        ? 'python'
+        : stored === 'node'
+          ? 'node'
+          : 'python';
+
+    localStorage.setItem(STORAGE_KEY, activeSdk);
+    document.documentElement.dataset.oxiumSdk = activeSdk;
+
+    const syncUi = (sdk) => {
+      const select = document.getElementById('oxium-sdk-select');
+      if (select && select.value !== sdk) {
+        select.value = sdk;
+      }
+      const cta = document.querySelector(`.hero a[href$="/getting-started/"]`);
+      if (cta) {
+        cta.setAttribute('href', `${base}/${sdk}/getting-started/`);
+      }
+    };
+
+    const init = () => {
+      syncUi(activeSdk);
+      const select = document.getElementById('oxium-sdk-select');
+      if (!select) return;
+
+      select.addEventListener('change', (e) => {
+        const nextSdk = e.target.value === 'node' ? 'node' : 'python';
+        localStorage.setItem(STORAGE_KEY, nextSdk);
+        document.documentElement.dataset.oxiumSdk = nextSdk;
+
+        const current = window.location.pathname;
+        if (current.includes('/python/')) {
+          window.location.pathname = current.replace('/python/', `/${nextSdk}/`);
+          return;
+        }
+        if (current.includes('/node/')) {
+          window.location.pathname = current.replace('/node/', `/${nextSdk}/`);
+          return;
+        }
+        syncUi(nextSdk);
+      });
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  })();
+</script>

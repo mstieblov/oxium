@@ -1,0 +1,65 @@
+:root {
+  --sl-accent-low: #1e1b4b;
+  --sl-accent: #6366f1;
+  --sl-accent-high: #c7d2fe;
+}
+
+:root[data-theme='light'] {
+  --sl-accent-low: #e0e7ff;
+  --sl-accent: #4f46e5;
+  --sl-accent-high: #312e81;
+}
+
+/* Hide leading # H1 in docs/*.md since Starlight renders frontmatter title as <h1>. */
+.sl-markdown-content > .sl-heading-wrapper.level-h1:first-child,
+.sl-markdown-content > h1:first-child {
+  display: none;
+}
+
+.oxium-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.oxium-nav-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.oxium-sdk-select {
+  appearance: auto;
+  background-color: var(--sl-color-bg-nav);
+  color: var(--sl-color-text);
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  font-size: var(--sl-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.oxium-sdk-select:hover {
+  border-color: var(--sl-color-accent);
+}
+
+.oxium-nav-link {
+  color: var(--sl-color-gray-2);
+  text-decoration: none;
+  font-size: var(--sl-text-sm);
+  font-weight: 500;
+}
+
+.oxium-nav-link:hover {
+  color: var(--sl-color-text);
+}
+
+/* Playwright-style sidebar filtering by active SDK */
+html[data-oxium-sdk='python'] .sidebar-content ul.top-level > li:has(a[href*='/node/']) {
+  display: none;
+}
+
+html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/python/']) {
+  display: none;
+}

@@ -1,0 +1,63 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import heroLogo from '../../../assets/logos/oxium-symbol-gradient.svg';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Oxium — Native speed. Precise control.',
+    description:
+      'Deterministic Rust mobile UI & MITM WireMock automation engine for Native (Android/iOS) and React Native apps.',
+    template: 'splash',
+    hero: {
+      tagline:
+        'A single static Rust engine with a 48-byte binary UI arena, embedded TLS MITM + WireMock, zero-I/O flight-recorder traces, and a built-in MCP server.',
+      image: {
+        file: heroLogo,
+        alt: 'Oxium logo',
+      },
+      actions: [
+        {
+          text: 'Get Started',
+          link: `${base}/python/getting-started/`,
+          icon: 'right-arrow',
+          variant: 'primary',
+        },
+        {
+          text: 'System Overview',
+          link: `${base}/overview/`,
+          variant: 'secondary',
+        },
+        {
+          text: 'GitHub',
+          link: 'https://github.com/mstieblov/oxium',
+          icon: 'external',
+          variant: 'minimal',
+        },
+      ],
+    },
+  }}
+>
+  <CardGrid stagger>
+    <Card title="Sub-10ms Binary Wire Protocol" icon="rocket">
+      Replaces chatty WebDriver HTTP/XML dumps with a 16-byte multiplexed stream and 48-byte{' '}
+      <code>FlatUiNode</code> memory arena.
+    </Card>
+    <Card title="Zero-Flake Quiescence" icon="approve-check">
+      3-frame <code>XXH3</code> UI stability detection combined with embedded MITM network-idle
+      gates—no arbitrary <code>sleep()</code> calls.
+    </Card>
+    <Card title="Embedded HTTPS MITM & WireMock" icon="setting">
+      Isolate per-device proxy listeners, stateful retry sequences, and <code>ws://</code> /{' '}
+      <code>wss://</code> mocks in Rust.
+    </Card>
+    <Card title="Python, TypeScript & MCP" icon="puzzle">
+      Synchronous <code>pytest</code> (PyO3), <code>Vitest</code> (napi-rs), Rust{' '}
+      <code>expect()</code>, and a built-in <code>oxium mcp</code> server for AI-assisted test
+      authoring.
+    </Card>
+  </CardGrid>
+</StarlightPage>
