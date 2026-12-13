@@ -1,4 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect as vitestExpect, it } from "vitest";
@@ -157,5 +159,101 @@ describe("Oxium TypeScript SDK (napi-rs) & Rust expect() Engine", () => {
     await expect(app.id("dashboard_greeting")).toHaveText("Hello, CustomScheme");
     await app.clearState();
     await expect(app.id("login_submit_btn")).toBeVisible();
+  });
+
+  it("packages prebuilt native addon metadata and enforces passthrough, hybrid, and hermetic network modes", async () => {
+    // Packaging invariant regression guard (prevents publishing npm tarball without native/*.node)
+    const pkgDir = resolve(import.meta.dirname, "..");
+    const pkgJson = JSON.parse(
+      readFileSync(join(pkgDir, "package.json"), "utf-8"),
+    ) as { files?: string[] };
+    vitestExpect(pkgJson.files).toContain("native");
+    const npmignore = readFileSync(join(pkgDir, ".npmignore"), "utf-8");
+    vitestExpect(npmignore).toContain("!native/*.node");
+
+    // Local live HTTP upstream for deterministic passthrough / hybrid / hermetic verification
+    const upstream = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ live: true, path: req.url }));
+    });
+    await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", () => r()));
+    const upstreamPort = (upstream.address() as AddressInfo).port;
+
+    try {
+      const { net } = await connect({
+        target: "virtual",
+        configPath: CONFIG_PATH,
+      });
+      const proxyUrl = new URL(net.proxyUrl);
+
+      const proxyGet = (path: string) =>
+        new Promise<{ status: number; body: string }>((res, rej) => {
+          const req = httpRequest(
+            {
+              host: proxyUrl.hostname,
+              port: Number(proxyUrl.port),
+              method: "GET",
+              path: `http://127.0.0.1:${upstreamPort}${path}`,
+              headers: { host: `127.0.0.1:${upstreamPort}` },
+            },
+            (resp) => {
+              let data = "";
+              resp.on("data", (chunk) => {
+                data += chunk;
+              });
+              resp.on("end", () =>
+                res({ status: resp.statusCode ?? 0, body: data }),
+              );
+            },
+          );
+          req.on("error", rej);
+          req.end();
+        });
+
+      // 1. Passthrough (non-netmocked): forwards straight to live upstream
+      net.setMode("passthrough");
+      const passRes = await proxyGet("/v1/live-passthrough");
+      vitestExpect(passRes.status).toBe(200);
+      vitestExpect(JSON.parse(passRes.body)).toEqual({
+        live: true,
+        path: "/v1/live-passthrough",
+      });
+
+      // 2. Hybrid: mocked route returns stub, unmocked route hits live upstream
+      net.setMode("hybrid");
+      const profileStub = net.stub("GET", "/v1/profile", {
+        status: 200,
+        jsonBody: { mocked: true, user: "HybridTS" },
+      });
+      const hybridMock = await proxyGet("/v1/profile");
+      vitestExpect(hybridMock.status).toBe(200);
+      vitestExpect(JSON.parse(hybridMock.body)).toEqual({
+        mocked: true,
+        user: "HybridTS",
+      });
+      const hybridLive = await proxyGet("/v1/live-fallback");
+      vitestExpect(hybridLive.status).toBe(200);
+      vitestExpect(JSON.parse(hybridLive.body).live).toBe(true);
+      await expect(profileStub).toHaveBeenCalled({ times: 1 });
+
+      // 3. Hermetic (strict netmocked): mocked succeeds, unmocked fails with HTTP 599
+      net.setMode("hermetic");
+      const hermeticMock = await proxyGet("/v1/profile");
+      vitestExpect(hermeticMock.status).toBe(200);
+      await expect(profileStub).toHaveBeenCalled({ times: 2 });
+
+      const leakRes = await proxyGet("/v1/unmocked-leak");
+      vitestExpect(leakRes.status).toBe(599);
+      const leakJson = JSON.parse(leakRes.body) as {
+        error: string;
+        suggested_wiremock_stub: { request: { url: string } };
+      };
+      vitestExpect(leakJson.error).toBe("oxium_hermetic_unmocked_request");
+      vitestExpect(leakJson.suggested_wiremock_stub.request.url).toBe(
+        "/v1/unmocked-leak",
+      );
+    } finally {
+      await new Promise<void>((r) => upstream.close(() => r()));
+    }
   });
 });

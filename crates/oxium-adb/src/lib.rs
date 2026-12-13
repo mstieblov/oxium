@@ -905,6 +905,22 @@ mod tests {
                     } else if sub.starts_with("shell:") {
                         s.write_all(b"OKAY").await.unwrap();
                         if sub.contains("app_process") {
+                            assert!(
+                                sub.contains("setsid env CLASSPATH="),
+                                "daemon launch must use setsid env CLASSPATH=..., got: {sub}"
+                            );
+                            assert!(
+                                sub.contains("nohup env CLASSPATH="),
+                                "daemon launch must include nohup env fallback, got: {sub}"
+                            );
+                            assert!(
+                                !sub.contains("nohup CLASSPATH="),
+                                "daemon launch must never use broken `nohup CLASSPATH=...`, got: {sub}"
+                            );
+                            assert!(
+                                sub.contains("sleep 0.3"),
+                                "daemon launch must sleep briefly so legacy ADB shell PTY does not SIGHUP before detach, got: {sub}"
+                            );
                             flag.store(true, Ordering::Release);
                         }
                         s.write_all(b"Success\n").await.unwrap();

@@ -537,4 +537,155 @@ mod tests {
 
         proxy.shutdown().await;
     }
+
+    #[tokio::test]
+    async fn netmock_passthrough_hybrid_and_hermetic_modes_matrix() {
+        use http_body_util::Full;
+        use hyper::server::conn::http1;
+        use hyper::service::service_fn;
+        use hyper::{Request, Response, StatusCode};
+        use hyper_util::rt::TokioIo;
+        use tokio::net::TcpListener;
+
+        // Live local upstream server representing a real backend API
+        let upstream_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream_listener.local_addr().unwrap();
+        let upstream = tokio::spawn(async move {
+            loop {
+                let (stream, _) = upstream_listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let svc = service_fn(|req: Request<hyper::body::Incoming>| async move {
+                        let body = format!(r#"{{"live":true,"path":"{}"}}"#, req.uri().path());
+                        Ok::<_, std::convert::Infallible>(
+                            Response::builder()
+                                .status(StatusCode::OK)
+                                .header("content-type", "application/json")
+                                .body(Full::new(Bytes::from(body)))
+                                .unwrap(),
+                        )
+                    });
+                    let _ = http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), svc)
+                        .await;
+                });
+            }
+        });
+
+        let ca = Arc::new(MitmCa::generate().unwrap());
+        let store = WireMockStore::new(NetworkMode::Passthrough);
+        let proxy = MitmProxyServer::start(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::clone(&ca),
+            store.clone(),
+            Instant::now(),
+        )
+        .await
+        .unwrap();
+
+        async fn proxy_http(
+            proxy_addr: std::net::SocketAddr,
+            method: &str,
+            uri: &str,
+            host: &str,
+        ) -> (u16, String) {
+            let tcp = TcpStream::connect(proxy_addr).await.unwrap();
+            let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+                .await
+                .unwrap();
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
+            let req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("host", host)
+                .body(Full::new(Bytes::new()))
+                .unwrap();
+            let resp = sender.send_request(req).await.unwrap();
+            let status = resp.status().as_u16();
+            let body = resp.into_body().collect().await.unwrap().to_bytes();
+            (status, String::from_utf8_lossy(&body).into_owned())
+        }
+
+        let host = upstream_addr.to_string();
+
+        // 1. Passthrough mode (non-netmocked): forwards live traffic untouched
+        let (st, body) = proxy_http(
+            proxy.listen_addr(),
+            "GET",
+            &format!("http://{host}/v1/live-only"),
+            &host,
+        )
+        .await;
+        assert_eq!(st, 200);
+        assert!(body.contains(r#""live":true"#));
+
+        // 2. Hybrid mode: mocked route returns stub, unmocked route hits live upstream
+        store.set_mode(NetworkMode::Hybrid);
+        let stub_id = store
+            .register_dynamic_stub(WireMockMapping {
+                id: None,
+                name: Some("profile-stub".into()),
+                priority: 1,
+                request: WireMockRequestPattern {
+                    method: Some("GET".into()),
+                    url: Some("/v1/profile".into()),
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 200,
+                    json_body: Some(serde_json::json!({"mocked": true})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        let (st_mock, body_mock) = proxy_http(
+            proxy.listen_addr(),
+            "GET",
+            &format!("http://{host}/v1/profile"),
+            &host,
+        )
+        .await;
+        assert_eq!(st_mock, 200);
+        assert!(body_mock.contains(r#""mocked":true"#));
+        assert_eq!(store.stub_call_count(&stub_id), 1);
+
+        let (st_live, body_live) = proxy_http(
+            proxy.listen_addr(),
+            "GET",
+            &format!("http://{host}/v1/unmocked-live"),
+            &host,
+        )
+        .await;
+        assert_eq!(st_live, 200);
+        assert!(body_live.contains(r#""live":true"#));
+
+        // 3. Hermetic mode (strict netmocked): mocked route succeeds, unmocked route blocked with 599
+        store.set_mode(NetworkMode::Hermetic);
+        let (st_hermetic_mock, _) = proxy_http(
+            proxy.listen_addr(),
+            "GET",
+            &format!("http://{host}/v1/profile"),
+            &host,
+        )
+        .await;
+        assert_eq!(st_hermetic_mock, 200);
+        assert_eq!(store.stub_call_count(&stub_id), 2);
+
+        let (st_leak, body_leak) = proxy_http(
+            proxy.listen_addr(),
+            "GET",
+            &format!("http://{host}/v1/unmocked-leak"),
+            &host,
+        )
+        .await;
+        assert_eq!(st_leak, 599);
+        assert!(body_leak.contains("oxium_hermetic_unmocked_request"));
+        assert!(body_leak.contains("/v1/unmocked-leak"));
+
+        proxy.shutdown().await;
+        upstream.abort();
+    }
 }

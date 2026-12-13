@@ -1015,3 +1015,104 @@ fn json_subset_matches(actual: &serde_json::Value, expected: &serde_json::Value)
         _ => actual == expected,
     }
 }
+
+#[cfg(test)]
+mod android_regression_tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn bundled_android_agent_dex_is_self_contained_with_kotlin_stdlib() {
+        let dex = resolve_android_agent_dex("").expect("embedded oxium-agent.dex must exist");
+        assert!(
+            dex.starts_with(b"dex\n"),
+            "embedded oxium-agent.dex must start with DEX magic header"
+        );
+        let needle = b"Lkotlin/jvm/internal/Intrinsics;";
+        assert!(
+            dex.windows(needle.len()).any(|w| w == needle),
+            "embedded oxium-agent.dex must bundle kotlin-stdlib so app_process does not throw NoClassDefFoundError"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn android_session_drop_cleans_up_proxy_and_reverse_from_sync_thread() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let proxy_cleared = Arc::new(AtomicBool::new(false));
+        let reverse_removed = Arc::new(AtomicBool::new(false));
+        let pc = Arc::clone(&proxy_cleared);
+        let rr = Arc::clone(&reverse_removed);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut s, _) = listener.accept().await.unwrap();
+                let pc = Arc::clone(&pc);
+                let rr = Arc::clone(&rr);
+                tokio::spawn(async move {
+                    async fn read_cmd(s: &mut tokio::net::TcpStream) -> String {
+                        let mut len_hex = [0u8; 4];
+                        if s.read_exact(&mut len_hex).await.is_err() {
+                            return String::new();
+                        }
+                        let n = usize::from_str_radix(
+                            std::str::from_utf8(&len_hex).unwrap(),
+                            16,
+                        )
+                        .unwrap();
+                        let mut buf = vec![0u8; n];
+                        s.read_exact(&mut buf).await.unwrap();
+                        String::from_utf8_lossy(&buf).into_owned()
+                    }
+
+                    let cmd = read_cmd(&mut s).await;
+                    if !cmd.starts_with("host:transport:") {
+                        return;
+                    }
+                    s.write_all(b"OKAY").await.unwrap();
+                    let sub = read_cmd(&mut s).await;
+                    if sub == "shell:settings put global http_proxy :0" {
+                        pc.store(true, Ordering::Release);
+                        s.write_all(b"OKAY").await.unwrap();
+                    } else if sub == "reverse:killforward:tcp:41234" {
+                        rr.store(true, Ordering::Release);
+                        s.write_all(b"OKAY").await.unwrap();
+                    }
+                });
+            }
+        });
+
+        let mut session = OxiumSession::connect(
+            OxiumConfig::default(),
+            TargetDevice::VirtualLoopback,
+        )
+        .await
+        .unwrap();
+        session.backend = RuntimeBackend::Android {
+            adb: AdbClient::new(addr),
+            serial: "emulator-5554".to_owned(),
+            proxy_port: 41234,
+            _lease: None,
+        };
+
+        // Drop on a plain OS thread with NO active Tokio runtime (mirrors synchronous PyO3 / napi-rs drop).
+        std::thread::spawn(move || {
+            drop(session);
+        })
+        .join()
+        .unwrap();
+
+        assert!(
+            proxy_cleared.load(Ordering::Acquire),
+            "OxiumSession::drop must reset global http_proxy to :0 from sync threads"
+        );
+        assert!(
+            reverse_removed.load(Ordering::Acquire),
+            "OxiumSession::drop must remove adb reverse tunnel from sync threads"
+        );
+        server.abort();
+    }
+}
