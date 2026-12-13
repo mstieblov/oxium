@@ -63,3 +63,51 @@ html[data-oxium-sdk='python'] .sidebar-content ul.top-level > li:has(a[href*='/n
 html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/python/']) {
   display: none;
 }
+
+.oxium-footer {
+  margin-top: 3rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--sl-color-hairline);
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+
+.oxium-footer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1.5rem 2rem;
+}
+
+.oxium-footer-col h4 {
+  margin: 0 0 0.65rem;
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  color: var(--sl-color-text);
+}
+
+.oxium-footer-col ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.oxium-footer-col a {
+  color: var(--sl-color-gray-2);
+  text-decoration: none;
+}
+
+.oxium-footer-col a:hover {
+  color: var(--sl-color-accent-high);
+  text-decoration: underline;
+}
+
+.oxium-footer-bottom {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--sl-color-hairline-light);
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
