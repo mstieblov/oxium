@@ -118,35 +118,33 @@
   align-items: center;
 }
 
-.right-group .social-icons {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.right-group .social-icons::after {
-  display: none;
-}
-
-.right-group .social-icons a {
+.oxium-github-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2rem;
+  gap: 0.4rem;
   height: 2rem;
-  padding: 0;
-  margin: 0;
+  min-width: 2rem;
+  padding-inline: 0.55rem;
   border-radius: 0.5rem;
   border: 1px solid var(--sl-color-gray-5);
   background-color: var(--sl-color-black);
   color: var(--sl-color-gray-2);
+  text-decoration: none;
+  font-size: var(--sl-text-xs);
+  font-weight: 600;
   transition: color 150ms ease, border-color 150ms ease;
+  white-space: nowrap;
 }
 
-.right-group .social-icons a:hover {
+.oxium-github-btn:hover {
   color: var(--sl-color-text);
   border-color: var(--sl-color-accent);
-  opacity: 1;
+}
+
+.oxium-gh-stars {
+  color: var(--sl-color-text);
+  font-variant-numeric: tabular-nums;
 }
 
 starlight-theme-select label {
@@ -268,6 +266,35 @@ html[data-oxium-sdk='python'] .sidebar-content ul.top-level > li:has(a[href*='/n
 
 html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/python/']) {
   display: none;
+}
+
+.oxium-registry-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+
+.oxium-registry-strip a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--sl-color-gray-5);
+  background-color: var(--sl-color-black);
+  color: var(--sl-color-gray-2);
+  text-decoration: none;
+  font-size: var(--sl-text-xs);
+  font-weight: 600;
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.oxium-registry-strip a:hover {
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-text);
 }
 
 .oxium-footer {

@@ -14,7 +14,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     template: 'splash',
     hero: {
       tagline:
-        'Fast, reliable mobile UI and network testing for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
+        'Open-source, fast, reliable mobile UI and network testing for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
       image: {
         file: heroLogo,
         alt: 'Oxium logo',
@@ -41,6 +41,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     },
   }}
 >
+  <div class="oxium-registry-strip" aria-label="Package Registries">
+    <span>Available on:</span>
+    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
+    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
+    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
+    <a href="https://opencollective.com/oxium" target="_blank" rel="noopener noreferrer">Open Collective</a>
+  </div>
+
   <CardGrid>
     <Card title="Rust Engine & Sub-10ms Protocol" icon="rocket">
       Runs on a single Tokio runtime with a 16-byte multiplexed stream and 48-byte{' '}
@@ -63,7 +71,15 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
   <section style="margin-top: 2.5rem;">
     <h2>Explore the Documentation</h2>
-    <CardGrid>
+    <div class="oxium-registry-strip" aria-label="Package Registries">
+    <span>Available on:</span>
+    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
+    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
+    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
+    <a href="https://opencollective.com/oxium" target="_blank" rel="noopener noreferrer">Open Collective</a>
+  </div>
+
+  <CardGrid>
       <LinkCard
         title="Page Object Model (POM)"
         description="Structure large suites with typed Page Objects and reusable screen components."
