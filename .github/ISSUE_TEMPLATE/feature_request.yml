@@ -1,0 +1,18 @@
+name: Feature Request
+description: Propose an enhancement to Oxium's mobile UI selectors, MITM WireMock engine, flight-recorder reports, or MCP tools.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement / Use Case
+      description: What mobile automation or network-testing problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: How should this work across the Rust engine (`oxium-core` / `oxium-netmock` / `oxium-protocol`) and the Python (`pytest`) / TypeScript (`Vitest`) bindings?
+    validations:
+      required: true
