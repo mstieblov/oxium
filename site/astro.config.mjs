@@ -1,9 +1,12 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+const vercelHost =
+  process.env.VERCEL_ENV === 'production'
+    ? (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL)
+    : process.env.VERCEL_URL;
 const siteUrl =
-  process.env.ASTRO_SITE ??
-  (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://mstieblov.github.io');
+  process.env.ASTRO_SITE ?? (vercelHost ? `https://${vercelHost}` : 'https://mstieblov.github.io');
 const basePath = process.env.ASTRO_BASE ?? (process.env.VERCEL ? '/' : '/oxium');
 const normalizedBase = basePath === '/' ? '' : basePath.replace(/\/$/, '');
 const ogImageUrl = `${siteUrl.replace(/\/$/, '')}${normalizedBase}/og-banner.png`;

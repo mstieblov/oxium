@@ -21,7 +21,7 @@ pip install oxium pytest
 
 ## 2. Verify Your Environment
 
-Create a minimal `oxium.toml` at your project root (see [Configuration & CLI](/oxium/configuration-and-cli/) for all options), then run:
+Create a minimal `oxium.toml` at your project root (see [Configuration & CLI](../../configuration-and-cli/) for all options), then run:
 
 ```bash
 oxium doctor
@@ -68,6 +68,6 @@ When all tests pass under `on-failure` reporting, Oxium keeps **0 disk writes** 
 
 ## Next Steps
 
-- [Writing Specs, `expect()` & WireMock](/oxium/python/specs-and-wiremock/) — Locators, deep links, stateful WireMock, and WebSocket mocks.
-- [Configuration & CLI Reference](/oxium/configuration-and-cli/) — Full `oxium.toml` schema, CLI commands, and building from source.
-- [Agentic Spec Authoring (MCP)](/oxium/agentic-mcp/) — Connect `oxium mcp` to your AI coding agent.
+- [Writing Specs, `expect()` & WireMock](../specs-and-wiremock/) — Locators, deep links, stateful WireMock, and WebSocket mocks.
+- [Configuration & CLI Reference](../../configuration-and-cli/) — Full `oxium.toml` schema, CLI commands, and building from source.
+- [Agentic Spec Authoring (MCP)](../../agentic-mcp/) — Connect `oxium mcp` to your AI coding agent.
