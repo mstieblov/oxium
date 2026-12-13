@@ -1,0 +1,17 @@
+:root {
+  --sl-accent-low: #1e1b4b;
+  --sl-accent: #6366f1;
+  --sl-accent-high: #c7d2fe;
+}
+
+:root[data-theme='light'] {
+  --sl-accent-low: #e0e7ff;
+  --sl-accent: #4f46e5;
+  --sl-accent-high: #312e81;
+}
+
+/* Hide leading # H1 in docs/*.md since Starlight renders frontmatter title as <h1>. */
+.sl-markdown-content > .sl-heading-wrapper.level-h1:first-child,
+.sl-markdown-content > h1:first-child {
+  display: none;
+}

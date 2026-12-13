@@ -13,6 +13,8 @@ packages/oxium/dist/
 /.pytest_cache/
 /dist/
 /build/
+site/dist/
+site/.astro/
 /reports/
 /.oxium-cache/
 agents/android-daemon/build/
