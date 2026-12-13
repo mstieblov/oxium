@@ -43,6 +43,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
           CRATES=(
             oxium-protocol
             oxium-adb
@@ -69,12 +70,12 @@ jobs:
             done
           else
             for crate in "${CRATES[@]}"; do
-              if curl -fsSL -A "oxium-release-bot/0.1" "https://crates.io/api/v1/crates/${crate}" >/dev/null 2>&1; then
-                echo "[OK] ${crate} is already published on crates.io — skipping"
+              if curl -fsSL -A "oxium-release-bot/${VERSION}" "https://crates.io/api/v1/crates/${crate}/${VERSION}" >/dev/null 2>&1; then
+                echo "[OK] ${crate}@${VERSION} is already published on crates.io — skipping"
                 continue
               fi
               while true; do
-                echo "=== Publishing ${crate} to crates.io ==="
+                echo "=== Publishing ${crate}@${VERSION} to crates.io ==="
                 OUT_LOG="$(mktemp)"
                 if cargo publish -p "$crate" 2>&1 | tee "$OUT_LOG"; then
                   rm -f "$OUT_LOG"
@@ -82,7 +83,7 @@ jobs:
                   break
                 fi
                 if grep -q "429 Too Many Requests" "$OUT_LOG"; then
-                  echo "[RATE-LIMIT] crates.io new-crate bucket full (1 new crate / 10 min); waiting 615s and retrying ${crate}..."
+                  echo "[RATE-LIMIT] crates.io rate-limit bucket full; waiting 615s and retrying ${crate}@${VERSION}..."
                   rm -f "$OUT_LOG"
                   sleep 615
                 elif grep -q "already uploaded" "$OUT_LOG"; then
@@ -109,7 +110,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version: "lts/*"
           registry-url: "https://registry.npmjs.org"
 
       - name: Build & publish `oxium` to npmjs.org
@@ -118,11 +119,14 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          VERSION="$(tr -d '[:space:]' < ../../VERSION)"
           npm install
           npm run build
           if [[ "${DRY_RUN}" == "true" || -z "${NODE_AUTH_TOKEN}" ]]; then
             echo "[INFO] NPM_TOKEN not set or dry_run=true; validating npm tarball via npm pack --dry-run"
             npm pack --dry-run
+          elif npm view "oxium@${VERSION}" version >/dev/null 2>&1; then
+            echo "[OK] oxium@${VERSION} is already published on npmjs.org — skipping"
           else
             npm publish --provenance --access public
           fi
@@ -151,3 +155,4 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true

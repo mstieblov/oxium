@@ -3,11 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg" alt="License: Apache-2.0 OR MIT" /></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/core-Rust%202024-orange.svg" alt="Rust 2024" /></a>
+  <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk.svg?label=crates.io" alt="crates.io: oxium-sdk" /></a>
+  <a href="https://docs.rs/oxium-sdk"><img src="https://img.shields.io/docsrs/oxium-sdk" alt="docs.rs: oxium-sdk" /></a>
+  <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/v/oxium.svg" alt="npm: oxium" /></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/core-Rust%201.100%2B-orange.svg" alt="Rust 1.100+" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg" alt="Python 3.10+ (pytest)" /></a>
   <a href="packages/oxium/package.json"><img src="https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg" alt="TypeScript (Vitest / napi-rs)" /></a>
-  <a href="https://github.com/mstieblov/oxium"><img src="https://img.shields.io/badge/open%20source-%E2%9C%93-40DCCB.svg" alt="Open Source" /></a>
+  <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg" alt="License: Apache-2.0 OR MIT" /></a>
 </p>
 
 <h3 align="center">An open-source, Rust-powered mobile automation engine.</h3>
@@ -56,7 +58,20 @@ flowchart LR
 
 ## Quickstart
 
-### 1. Build & Run Diagnostics
+### 0. Install from Package Registries (`crates.io` & `npm`)
+
+```bash
+# Install the `oxium` CLI binary from crates.io
+cargo install oxium-cli
+
+# Or embed the official Rust umbrella SDK in your own Cargo project
+cargo add oxium-sdk
+
+# Install the TypeScript / Node.js SDK (`Vitest` + `napi-rs`)
+npm install -D oxium vitest
+```
+
+### 1. Build & Run Diagnostics from Source
 
 ```bash
 # Run all Rust module unit & integration tests
@@ -167,28 +182,29 @@ Full documentation lives under [`docs/`](docs/) (pre-configured for [Context7](c
 * [**Writing Python Specs & WireMock MITM Stubbing**](docs/specs-and-wiremock.md)
 * [**Flight Recorder, Traces (Perfetto / HAR) & CI Reporters**](docs/reporting-and-traces.md)
 * [**Agentic Spec Authoring with `oxium mcp`**](docs/agentic-mcp.md)
+* [**Package Registries & Trusted Publishing (`crates.io`, `npm`, `PyPI`)**](docs/publishing-and-registries.md)
 
 ---
 
 ## Workspace Crates & Agents
 
-| Path | Description |
-| :--- | :--- |
-| [`crates/oxium-protocol`](crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
-| [`crates/oxium-netmock`](crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` MITM proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, WireMock engine, and live WebSocket server-push channels |
-| [`crates/oxium-adb`](crates/oxium-adb) | Pure-Rust async ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` (`STAT`/`SEND`/`RECV`) client, auto-pushing SHA-256 `app_process` DEX, app lifecycle, deep links, and `screenrecord` pull |
-| [`crates/oxium-ios`](crates/oxium-ios) | iOS Simulator (`simctl`) & `xcodebuild` lifecycle, silent keychain Root CA injection, `SIMCTL_CHILD_HTTP_PROXY` app launch, `recordVideo`, and `XCTest` socket transport |
-| [`crates/oxium-core`](crates/oxium-core) | Session supervisor, cross-process `DevicePool` parallel sharding, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, and `VirtualLoopback` device |
-| [`crates/oxium-recorder`](crates/oxium-recorder) | Monotonic causal timeline correlator emitting both Python (`pytest`) and TypeScript (`Vitest`) specs + sanitized WireMock `mappings/*.json` |
-| [`crates/oxium-reporter`](crates/oxium-reporter) | In-RAM flight-recorder ring buffer, native `.mp4` + frame scrubber, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
-| [`crates/oxium-mcp`](crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (10 tools, 3 resources) for AI-driven mobile exploration, lifecycle control, and spec generation |
-| [`crates/oxium-cli`](crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `android-netsec`, `report`, `mcp`) |
-| [`crates/oxium-sdk`](crates/oxium-sdk) | Official Rust umbrella SDK crate (`crates.io/crates/oxium-sdk`) re-exporting all Oxium engine modules |
-| [`crates/oxium-py`](crates/oxium-py) & [`python/oxium`](python/oxium) | Zero-logic `PyO3` (`abi3-py310`) bindings, `expect()` Python DSL, and `pytest11` plugin |
-| [`crates/oxium-node`](crates/oxium-node) & [`packages/oxium`](packages/oxium) | Zero-logic `napi-rs` Node.js bindings and strongly typed TypeScript (`Vitest`) `expect()` SDK |
-| [`agents/android-daemon`](agents/android-daemon) | Kotlin `app_process` (`UID 2000`) micro-daemon writing native `AccessibilityNodeInfo` directly to `OXUI` byte buffers |
-| [`agents/ios-daemon`](agents/ios-daemon) | Swift `XCTest` micro-daemon speaking the `OX` / `OXUI` binary frame protocol |
-| [`assets`](assets) | Official Oxium brand kit (SVG logos, avatars, favicons, banners, and [brand guidelines](assets/README.md)) |
+| Path | Registry | Description |
+| :--- | :--- | :--- |
+| [`crates/oxium-protocol`](crates/oxium-protocol) | [`crates.io`](https://crates.io/crates/oxium-protocol) | `#[repr(C)]` 16-byte `FrameHeader`, LZ4 stream framing, 48-byte `FlatUiNode` arena, `XXH3` quiescence hash, selector IR, pure-Rust PNG wireframe encoder |
+| [`crates/oxium-netmock`](crates/oxium-netmock) | [`crates.io`](https://crates.io/crates/oxium-netmock) | Embedded `hyper` + `rustls` + `rcgen` HTTP/HTTPS `CONNECT` & `ws://`/`wss://` MITM proxy, `passthrough_hosts` raw TCP bypass for cert-pinned SDKs, WireMock engine, and live WebSocket server-push channels |
+| [`crates/oxium-adb`](crates/oxium-adb) | [`crates.io`](https://crates.io/crates/oxium-adb) | Pure-Rust async ADB smart-socket (`127.0.0.1:5037`) & binary `SYNC` (`STAT`/`SEND`/`RECV`) client, auto-pushing SHA-256 `app_process` DEX, app lifecycle, deep links, and `screenrecord` pull |
+| [`crates/oxium-ios`](crates/oxium-ios) | [`crates.io`](https://crates.io/crates/oxium-ios) | iOS Simulator (`simctl`) & `xcodebuild` lifecycle, silent keychain Root CA injection, `SIMCTL_CHILD_HTTP_PROXY` app launch, `recordVideo`, and `XCTest` socket transport |
+| [`crates/oxium-core`](crates/oxium-core) | [`crates.io`](https://crates.io/crates/oxium-core) | Session supervisor, cross-process `DevicePool` parallel sharding, multiplexed `AgentConnection`, `oxium.toml` config, 3-frame quiescence loop, and `VirtualLoopback` device |
+| [`crates/oxium-recorder`](crates/oxium-recorder) | [`crates.io`](https://crates.io/crates/oxium-recorder) | Monotonic causal timeline correlator emitting both Python (`pytest`) and TypeScript (`Vitest`) specs + sanitized WireMock `mappings/*.json` |
+| [`crates/oxium-reporter`](crates/oxium-reporter) | [`crates.io`](https://crates.io/crates/oxium-reporter) | In-RAM flight-recorder ring buffer, native `.mp4` + frame scrubber, offline HTML viewer, Perfetto `traceEvents`, HAR 1.2, JUnit XML, GitHub Actions reporter |
+| [`crates/oxium-mcp`](crates/oxium-mcp) | [`crates.io`](https://crates.io/crates/oxium-mcp) | JSON-RPC 2.0 `stdio` MCP server (10 tools, 3 resources) for AI-driven mobile exploration, lifecycle control, and spec generation |
+| [`crates/oxium-cli`](crates/oxium-cli) | [`crates.io`](https://crates.io/crates/oxium-cli) | `oxium` CLI binary (`doctor`, `run`, `record`, `mock-verify`, `ca-export`, `android-netsec`, `report`, `mcp`) |
+| [`crates/oxium-sdk`](crates/oxium-sdk) | [`crates.io`](https://crates.io/crates/oxium-sdk) | Official Rust umbrella SDK crate re-exporting all Oxium engine modules |
+| [`crates/oxium-py`](crates/oxium-py) & [`python/oxium`](python/oxium) | `PyO3` wheel | Zero-logic `PyO3` (`abi3-py310`) bindings, `expect()` Python DSL, and `pytest11` plugin |
+| [`crates/oxium-node`](crates/oxium-node) & [`packages/oxium`](packages/oxium) | [`npmjs.com`](https://www.npmjs.com/package/oxium) | Zero-logic `napi-rs` Node.js bindings and strongly typed TypeScript (`Vitest`) `expect()` SDK |
+| [`agents/android-daemon`](agents/android-daemon) | Bundled DEX | Kotlin `app_process` (`UID 2000`) micro-daemon writing native `AccessibilityNodeInfo` directly to `OXUI` byte buffers |
+| [`agents/ios-daemon`](agents/ios-daemon) | SwiftPM | Swift `XCTest` micro-daemon speaking the `OX` / `OXUI` binary frame protocol |
+| [`assets`](assets) | Repo | Official Oxium brand kit (SVG logos, avatars, favicons, banners, and [brand guidelines](assets/README.md)) |
 
 ---
 

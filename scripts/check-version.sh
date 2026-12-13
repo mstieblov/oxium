@@ -5,11 +5,18 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXPECTED="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
 
-CARGO_VER="$(python3 -c '
+CARGO_VER="$(python3 - <<'PY'
 import tomllib, pathlib
 data = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
-print(data["workspace"]["package"]["version"])
-')"
+ws_ver = data["workspace"]["package"]["version"]
+for name, spec in data["workspace"]["dependencies"].items():
+    if name.startswith("oxium-") and isinstance(spec, dict) and "version" in spec:
+        spec_ver = spec["version"]
+        if spec_ver != ws_ver:
+            raise SystemExit(f"internal workspace dep {name} version {spec_ver} != {ws_ver}")
+print(ws_ver)
+PY
+)"
 
 PY_VER="$(python3 -c '
 import tomllib, pathlib
