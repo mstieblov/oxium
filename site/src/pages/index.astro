@@ -10,7 +10,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   frontmatter={{
     title: 'Oxium — Automate beyond limits.',
     description:
-      'Deterministic Rust mobile UI & MITM WireMock automation engine for Native (Android/iOS) and React Native apps.',
+      'Deterministic Rust mobile UI & NetMock automation engine for Native (Android/iOS) and React Native apps.',
     template: 'splash',
     hero: {
       tagline:
@@ -47,10 +47,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <code>FlatUiNode</code> memory arena.
     </Card>
     <Card title="Zero-Flake Quiescence" icon="approve-check">
-      3-frame <code>XXH3</code> UI stability detection combined with embedded MITM network-idle
+      3-frame <code>XXH3</code> UI stability detection combined with embedded NetMock network-idle
       gates—no arbitrary <code>sleep()</code> calls.
     </Card>
-    <Card title="Embedded HTTPS MITM & WireMock" icon="setting">
+    <Card title="Embedded HTTPS NetMock Proxy" icon="setting">
       Isolate per-device proxy listeners, stateful retry sequences, and <code>ws://</code> /{' '}
       <code>wss://</code> mocks in Rust.
     </Card>
@@ -70,8 +70,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         href={`${base}/guides/page-object-model/`}
       />
       <LinkCard
-        title="Network, MITM & WireMock"
-        description="Static mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
+        title="Network & Oxium NetMock"
+        description="Static JSON mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
         href={`${base}/guides/network-and-wiremock/`}
       />
       <LinkCard

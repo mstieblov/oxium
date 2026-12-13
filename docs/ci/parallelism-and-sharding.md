@@ -1,11 +1,11 @@
 ---
 title: Parallelism & Sharding
-description: Scale Oxium across parallel device workers and CI matrix shards with isolated per-device MITM proxy listeners and WireMock state.
+description: Scale Oxium across parallel device workers and CI matrix shards with isolated per-device NetMock proxy listeners and stub state.
 ---
 
 # Parallelism & Sharding
 
-Oxium is built for **hermetic multi-device parallelism**. Each `OxiumSession` binds its own ephemeral loopback proxy (`127.0.0.1:<port>`) and isolated `WireMockStore` on the shared Tokio runtime.
+Oxium is built for **hermetic multi-device parallelism**. Each `OxiumSession` binds its own ephemeral loopback proxy (`127.0.0.1:<port>`) and isolated NetMock stub store on the shared Tokio runtime.
 
 ## Per-Device Isolation Guarantee
 

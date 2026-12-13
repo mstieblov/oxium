@@ -1,11 +1,11 @@
 ---
-title: WireMock Mapping Reference
-description: Static JSON mapping schema supported by Oxium's embedded Rust WireMock engine—request matchers, response bodies, delays, priorities, and __files/.
+title: NetMock Mapping Reference
+description: Static JSON mapping schema (WireMock-compatible) supported by Oxium's embedded Rust NetMock engine—request matchers, response bodies, delays, priorities, and __files/.
 ---
 
-# WireMock Mapping Reference
+# NetMock Mapping Reference
 
-Oxium's `oxium-netmock` crate loads standard WireMock JSON mappings from `[network].wiremock_dirs` (e.g., `tests/mocks/mappings/*.json`).
+Oxium's `oxium-netmock` crate loads WireMock-compatible JSON mappings from `[network].wiremock_dirs` (e.g., `tests/mocks/mappings/*.json`).
 
 ## Directory Structure
 

@@ -5,7 +5,7 @@ description: Write your first deterministic mobile UI and WireMock test with Oxi
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quiescence-gated actions**, and an **embedded per-device MITM WireMock engine** in one flow.
+Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quiescence-gated actions**, and an **embedded per-device NetMock proxy (`oxium-netmock`)** in one flow.
 
 ## Your First Test
 
@@ -80,7 +80,7 @@ Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quies
 ## What Happens Under the Hood
 
 1. **No `sleep()` or manual waits:** Every action (`.tap()`, `.type_text()` / `.typeText()`) waits on-device until the target element resolves uniquely and the visible hierarchy's `XXH3` hash and target bounds stay identical across `quiescence_frames` consecutive frames (default `3`).
-2. **Automatic network synchronization:** Because Oxium's Rust engine owns the HTTP/HTTPS MITM proxy, it observes in-flight requests outside the app process.
+2. **Automatic network synchronization:** Because Oxium's Rust engine owns the NetMock HTTPS proxy, it observes in-flight requests outside the app process.
 3. **Auto-retrying `expect()`:** Unlike one-shot assertions, `expect(locator)` and `expect(net)` poll inside Rust up to `default_timeout_ms` (or an explicit `timeout_ms` / `timeoutMs` override).
 4. **Zero-I/O passing runs:** Under `on-failure` reporting, passing tests drop the in-RAM Flight Recorder ring buffer with zero disk writes. Failed tests flush screenshots, Perfetto traces, redacted HAR 1.2, and UI hierarchy dumps automatically.
 
@@ -88,4 +88,4 @@ Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quies
 
 - [Locators](/guides/locators/) — Choosing resilient cross-platform selectors.
 - [Page Object Model (POM)](/guides/page-object-model/) — Scaling tests with typed Page Objects.
-- [Network & WireMock](/guides/network-and-wiremock/) — Static mappings, dynamic sequences, and WebSocket mocks.
+- [Network & Oxium NetMock](/guides/network-and-wiremock/) — Static JSON mappings, dynamic sequences, and WebSocket mocks.

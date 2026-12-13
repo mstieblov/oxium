@@ -1,11 +1,11 @@
 ---
-title: NetworkController, WireMock & WebSockets
+title: NetworkController & Oxium NetMock
 description: Complete API reference for NetworkController, StubBuilder, StubHandle, and WsChannelHandle in Python and TypeScript.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-`NetworkController` (`net`) controls Oxium's per-device embedded Rust HTTPS MITM proxy, WireMock engine, and WebSocket mock channels.
+`NetworkController` (`net`) controls Oxium's per-device embedded Rust HTTPS NetMock proxy, stubbing engine, and WebSocket mock channels.
 
 ## `NetworkController`
 
@@ -19,15 +19,15 @@ Switches the proxy mode at runtime: `"passthrough"`, `"hybrid"`, or `"hermetic"`
 
 ### `add_passthrough_host(host_pattern)` / `addPassthroughHost(hostPattern)`
 
-Bypasses TLS MITM termination via raw TCP splicing for cert-pinned domains (exact hostname or wildcard `*.domain.tld`).
+Bypasses TLS interception via raw TCP splicing for cert-pinned domains (exact hostname or wildcard `*.domain.tld`).
 
 ### `load_wiremock_dir(path)` / `loadWiremockDir(dirPath)`
 
-Loads WireMock JSON mappings from `path` (or `path/mappings/`) and returns the number of loaded stubs.
+Loads WireMock-compatible JSON mappings from `path` (or `path/mappings/`) and returns the number of loaded stubs.
 
 ### `stub(method, url_path, ...)` / `stub(method, urlPath, opts?)`
 
-Registers an immediate single-response WireMock stub and returns a `StubHandle`.
+Registers an immediate single-response NetMock stub and returns a `StubHandle`.
 
 <Tabs syncKey="sdk">
   <TabItem label="Python">

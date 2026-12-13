@@ -5,16 +5,16 @@ description: Compare Appium and Detox architectures with Oxium and migrate selec
 
 # Migrating from Appium & Detox
 
-Oxium replaces chatty WebDriver XML dumps (Appium) and in-app gray-box JS hooks (Detox) with an out-of-process Rust binary arena (`FlatUiNode`) and embedded MITM WireMock engine.
+Oxium replaces chatty WebDriver XML dumps (Appium) and in-app gray-box JS hooks (Detox) with an out-of-process Rust binary arena (`FlatUiNode`) and embedded NetMock HTTPS proxy (`oxium-netmock`).
 
 ## Architecture Comparison
 
 | Capability | Appium (W3C WebDriver) | Detox (Gray-Box) | Oxium (Rust Engine) |
 | :--- | :--- | :--- | :--- |
 | **UI Inspection** | Full XML hierarchy over HTTP (`400–1,800ms`) | In-app JS/native reflection | 48-byte `FlatUiNode` binary arena (`2–8ms`) |
-| **Action Stability** | Manual `WebDriverWait` / `sleep` | In-app thread/timer idling | 3-frame `XXH3` quiescence + external MITM idle |
+| **Action Stability** | Manual `WebDriverWait` / `sleep` | In-app thread/timer idling | 3-frame `XXH3` quiescence + external NetMock idle |
 | **Unmodified Release Builds** | Yes (slow) | Requires build-time instrumentation | **Yes** — works on unmodified Native & RN apps |
-| **API & WebSocket Mocking** | Requires external proxy setup | External mock server | **Built-in** per-device HTTPS MITM + WireMock + `ws://` |
+| **API & WebSocket Mocking** | Requires external proxy setup | External mock server | **Built-in** per-device HTTPS NetMock proxy + `ws://` |
 | **Failure Diagnostics** | Optional screenshot | Screenshot / video | Zero-I/O RAM ring buffer, Perfetto trace, HAR 1.2, HTML scrubber |
 
 ## Migrating Selectors

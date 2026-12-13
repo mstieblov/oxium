@@ -54,7 +54,7 @@ export default defineConfig({
     starlight({
       title: 'Oxium',
       description:
-        'Enterprise-grade, deterministic Rust mobile UI & MITM WireMock automation engine for Native and React Native apps.',
+        'Enterprise-grade, deterministic Rust mobile UI & NetMock automation engine for Native and React Native apps.',
       logo: {
         light: '../assets/logos/oxium-horizontal-light.svg',
         dark: '../assets/logos/oxium-horizontal-dark.svg',
@@ -101,12 +101,12 @@ export default defineConfig({
             { label: 'Locators', slug: 'guides/locators' },
             { label: 'Actions & UI Quiescence', slug: 'guides/actions-and-quiescence' },
             { label: 'Assertions (expect)', slug: 'guides/assertions' },
-            { label: 'Network, MITM & WireMock', slug: 'guides/network-and-wiremock' },
+            { label: 'Network & Oxium NetMock', slug: 'guides/network-and-wiremock' },
             { label: 'Page Object Model (POM)', slug: 'guides/page-object-model' },
             { label: 'Test Structure & Isolation', slug: 'guides/test-structure-and-isolation' },
             { label: 'Best Practices', slug: 'guides/best-practices' },
             { label: 'Causal Recorder & Codegen', slug: 'guides/causal-recorder-and-codegen' },
-            { label: 'WireMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
+            { label: 'NetMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
             { label: 'Migrating from Appium & Detox', slug: 'guides/migrating-from-appium-and-detox' },
           ],
         },
@@ -123,7 +123,7 @@ export default defineConfig({
           items: [
             { label: 'AppDriver', slug: 'api/app-driver' },
             { label: 'ElementLocator', slug: 'api/element-locator' },
-            { label: 'NetworkController & WireMock', slug: 'api/network-controller' },
+            { label: 'NetworkController & NetMock', slug: 'api/network-controller' },
             { label: 'Assertions (expect)', slug: 'api/assertions' },
             { label: 'Sessions, connect() & Fixtures', slug: 'api/session-and-fixtures' },
           ],

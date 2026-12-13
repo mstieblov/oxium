@@ -1,6 +1,6 @@
 ---
 title: Assertions (expect)
-description: Auto-retrying Rust-backed expect() assertions for mobile UI elements, WireMock stubs, HTTP traffic, and WebSocket channels.
+description: Auto-retrying Rust-backed expect() assertions for mobile UI elements, NetMock stubs, HTTP traffic, and WebSocket channels.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -58,7 +58,7 @@ Oxium provides a Playwright-style `expect(...)` API backed by Rust's polling eng
   </TabItem>
 </Tabs>
 
-## WireMock & HTTP Assertions (`StubHandle` & `NetworkController`)
+## NetMock & HTTP Assertions (`StubHandle` & `NetworkController`)
 
 Verify that the mobile app actually triggered expected backend calls, retried failures, and made zero unexpected outbound requests:
 
@@ -69,10 +69,10 @@ Verify that the mobile app actually triggered expected backend calls, retried fa
     expect(payment_stub).to_have_been_called(times=2)
     expect(payment_stub).to_have_been_called(min_times=1)
 
-    # Assert any endpoint on the MITM proxy was called
+    # Assert any endpoint on the NetMock proxy was called
     expect(net).to_have_called("POST", "/v1/auth/login", times=1, status=200)
 
-    # Assert zero unmocked requests leaked past WireMock stubs
+    # Assert zero unmocked requests leaked past NetMock stubs
     expect(net).to_have_no_unmocked_requests()
     ```
   </TabItem>
@@ -82,10 +82,10 @@ Verify that the mobile app actually triggered expected backend calls, retried fa
     await expect(paymentStub).toHaveBeenCalled({ times: 2 });
     await expect(paymentStub).toHaveBeenCalled({ minTimes: 1 });
 
-    // Assert any endpoint on the MITM proxy was called
+    // Assert any endpoint on the NetMock proxy was called
     await expect(net).toHaveCalled("POST", "/v1/auth/login", { times: 1, status: 200 });
 
-    // Assert zero unmocked requests leaked past WireMock stubs
+    // Assert zero unmocked requests leaked past NetMock stubs
     await expect(net).toHaveNoUnmockedRequests();
     ```
   </TabItem>
