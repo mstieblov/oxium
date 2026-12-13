@@ -133,27 +133,53 @@ jobs:
             npm publish --provenance --access public
           fi
 
-  publish-pypi:
-    name: Publish Python SDK (`oxium`) to PyPI
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.dry_run != true && 'release' || '' }}
-    permissions:
-      contents: read
-      id-token: write
+  build-pypi:
+    name: Build Python Wheels & Sdist (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Build abi3 Python wheel & sdist
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           uv venv .venv
-          uv pip install --python .venv/bin/python maturin
-          .venv/bin/maturin build --release --sdist --compatibility linux --out dist
+          uv pip install --python .venv/bin/python maturin patchelf
+          if [[ "${RUNNER_OS_NAME}" == "Linux" ]]; then
+            .venv/bin/maturin build --release --sdist --out dist
+          else
+            .venv/bin/maturin build --release --out dist
+          fi
+
+      - name: Upload Python dist artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pypi-dist-${{ matrix.os }}
+          path: dist/*
+
+  publish-pypi:
+    name: Publish Python SDK (`oxium`) to PyPI
+    needs: build-pypi
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.dry_run != true && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download Python dist artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pypi-dist-*
+          path: dist
+          merge-multiple: true
 
       - name: Publish to PyPI (Trusted Publishing OIDC or PYPI_API_TOKEN)
         if: ${{ inputs.dry_run != true }}
-        continue-on-error: true
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
