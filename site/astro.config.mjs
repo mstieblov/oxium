@@ -56,9 +56,7 @@ export default defineConfig({
       description:
         'Rust-powered mobile UI and NetMock automation engine for Native and React Native apps.',
       logo: {
-        light: '../assets/logos/oxium-horizontal-light.svg',
-        dark: '../assets/logos/oxium-horizontal-dark.svg',
-        replacesTitle: true,
+        src: '../assets/logos/oxium-symbol-gradient.svg',
       },
       favicon: '/favicon.svg',
       head: [
