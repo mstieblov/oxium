@@ -2,16 +2,38 @@
 import Default from '@astrojs/starlight/components/SiteTitle.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const currentPath = Astro.url.pathname;
+
+const navLinks = [
+  { label: 'Docs', href: `${base}/getting-started/installation/`, match: '/getting-started/' },
+  { label: 'Guides', href: `${base}/guides/locators/`, match: '/guides/' },
+  { label: 'API', href: `${base}/api/app-driver/`, match: '/api/' },
+  { label: 'CI', href: `${base}/ci/github-actions/`, match: '/ci/' },
+  { label: 'Changelog', href: `${base}/changelog/`, match: '/changelog/' },
+];
 ---
 
 <div class="oxium-title-row">
   <Default />
-  <div class="oxium-nav-controls">
-    <select id="oxium-sdk-select" class="oxium-sdk-select" aria-label="SDK Language">
-      <option value="python">Python</option>
-      <option value="node">Node.js (TS)</option>
-    </select>
-    <a class="oxium-nav-link" href={`${base}/changelog/`}>Changelog</a>
+  <nav class="oxium-header-nav" aria-label="Primary Navigation">
+    {
+      navLinks.map((item) => (
+        <a
+          class:list={['oxium-nav-link', { active: currentPath.includes(item.match) }]}
+          href={item.href}
+        >
+          {item.label}
+        </a>
+      ))
+    }
+  </nav>
+  <div class="oxium-sdk-switch" role="group" aria-label="SDK Language">
+    <button type="button" class="oxium-sdk-btn" data-sdk="python" aria-pressed="true">
+      Python
+    </button>
+    <button type="button" class="oxium-sdk-btn" data-sdk="node" aria-pressed="false">
+      TypeScript
+    </button>
   </div>
 </div>
 
@@ -50,33 +72,33 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     };
 
     const syncUi = (sdk) => {
-      const select = document.getElementById('oxium-sdk-select');
-      if (select && select.value !== sdk) {
-        select.value = sdk;
-      }
+      document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
+        const isSelected = btn.getAttribute('data-sdk') === sdk;
+        btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+        btn.classList.toggle('is-active', isSelected);
+      });
       syncStarlightTabs(sdk);
     };
 
     const init = () => {
       syncUi(activeSdk);
-      const select = document.getElementById('oxium-sdk-select');
-      if (!select) return;
+      document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextSdk = btn.getAttribute('data-sdk') === 'node' ? 'node' : 'python';
+          localStorage.setItem(STORAGE_KEY, nextSdk);
+          document.documentElement.dataset.oxiumSdk = nextSdk;
 
-      select.addEventListener('change', (e) => {
-        const nextSdk = e.target.value === 'node' ? 'node' : 'python';
-        localStorage.setItem(STORAGE_KEY, nextSdk);
-        document.documentElement.dataset.oxiumSdk = nextSdk;
-
-        const current = window.location.pathname;
-        if (current.includes('/python/')) {
-          window.location.pathname = current.replace('/python/', `/${nextSdk}/`);
-          return;
-        }
-        if (current.includes('/node/')) {
-          window.location.pathname = current.replace('/node/', `/${nextSdk}/`);
-          return;
-        }
-        syncUi(nextSdk);
+          const current = window.location.pathname;
+          if (current.includes('/python/')) {
+            window.location.pathname = current.replace('/python/', `/${nextSdk}/`);
+            return;
+          }
+          if (current.includes('/node/')) {
+            window.location.pathname = current.replace('/node/', `/${nextSdk}/`);
+            return;
+          }
+          syncUi(nextSdk);
+        });
       });
     };
 
