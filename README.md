@@ -3,18 +3,21 @@
 </p>
 
 <p align="center">
-  <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk.svg?label=crates.io" alt="crates.io: oxium-sdk" /></a>
-  <a href="https://docs.rs/oxium-sdk"><img src="https://img.shields.io/docsrs/oxium-sdk" alt="docs.rs: oxium-sdk" /></a>
-  <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/v/oxium.svg" alt="npm: oxium" /></a>
-  <a href="https://pypi.org/project/oxium/"><img src="https://img.shields.io/pypi/v/oxium.svg" alt="PyPI: oxium" /></a>
-  <a href="Cargo.toml"><img src="https://img.shields.io/badge/core-Rust%201.100%2B-orange.svg" alt="Rust 1.100+" /></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/specs-Python%203.10%2B%20(pytest)-3776AB.svg" alt="Python 3.10+ (pytest)" /></a>
-  <a href="packages/oxium/package.json"><img src="https://img.shields.io/badge/specs-TypeScript%20(Vitest%20%2F%20napi--rs)-3178C6.svg" alt="TypeScript (Vitest / napi-rs)" /></a>
-  <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg" alt="License: Apache-2.0 OR MIT" /></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/Rust-1.100%2B-CE422B.svg?logo=rust&logoColor=white" alt="Rust 1.100+" /></a>
+  <a href="#supported-platform-matrix"><img src="https://img.shields.io/badge/Android-API%2028%2B-34A853.svg?logo=android&logoColor=white" alt="Android API 28+" /></a>
+  <a href="#supported-platform-matrix"><img src="https://img.shields.io/badge/iOS-16%2B-007AFF.svg?logo=apple&logoColor=white" alt="iOS 16+" /></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg?logo=python&logoColor=white" alt="Python 3.10+" /></a>
+  <a href="packages/oxium/package.json"><img src="https://img.shields.io/badge/TypeScript-Node%20%2F%20Vitest-3178C6.svg?logo=typescript&logoColor=white" alt="TypeScript (Node / Vitest)" /></a>
+  <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/License-Apache--2.0%20%2F%20MIT-5C6BC0.svg" alt="License: Apache-2.0 OR MIT" /></a>
   <br />
-  <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/d/oxium-sdk.svg?label=crates.io%20downloads" alt="crates.io downloads: oxium-sdk" /></a>
-  <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/dt/oxium.svg?label=npm%20downloads" alt="npm downloads: oxium" /></a>
-  <a href="https://pepy.tech/projects/oxium"><img src="https://img.shields.io/pepy/dt/oxium.svg?label=PyPI%20downloads" alt="PyPI downloads: oxium" /></a>
+  <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk.svg?label=crates.io&logo=rust&logoColor=white" alt="crates.io: oxium-sdk" /></a>
+  <a href="https://docs.rs/oxium-sdk"><img src="https://img.shields.io/docsrs/oxium-sdk?logo=docsdotrs&logoColor=white" alt="docs.rs: oxium-sdk" /></a>
+  <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/v/oxium.svg?logo=npm&logoColor=white" alt="npm: oxium" /></a>
+  <a href="https://pypi.org/project/oxium/"><img src="https://img.shields.io/pypi/v/oxium.svg?logo=pypi&logoColor=white" alt="PyPI: oxium" /></a>
+  <br />
+  <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/d/oxium-sdk.svg?label=crates.io%20downloads&logo=rust&logoColor=white" alt="crates.io downloads: oxium-sdk" /></a>
+  <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/dt/oxium.svg?label=npm%20downloads&logo=npm&logoColor=white" alt="npm downloads: oxium" /></a>
+  <a href="https://pepy.tech/projects/oxium"><img src="https://img.shields.io/pepy/dt/oxium.svg?label=PyPI%20downloads&logo=pypi&logoColor=white" alt="PyPI downloads: oxium" /></a>
 </p>
 
 <h3 align="center">An open-source, Rust-powered mobile automation engine.</h3>
