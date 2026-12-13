@@ -113,17 +113,19 @@ jobs:
           node-version: "lts/*"
           registry-url: "https://registry.npmjs.org"
 
-      - name: Build & publish `oxium` to npmjs.org
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: npm install -g npm@latest
+
+      - name: Build & publish `oxium` to npmjs.org (OIDC Trusted Publishing)
         working-directory: packages/oxium
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           VERSION="$(tr -d '[:space:]' < ../../VERSION)"
           npm install
           npm run build
-          if [[ "${DRY_RUN}" == "true" || -z "${NODE_AUTH_TOKEN}" ]]; then
-            echo "[INFO] NPM_TOKEN not set or dry_run=true; validating npm tarball via npm pack --dry-run"
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            echo "[INFO] dry_run=true; validating npm tarball via npm pack --dry-run"
             npm pack --dry-run
           elif npm view "oxium@${VERSION}" version >/dev/null 2>&1; then
             echo "[OK] oxium@${VERSION} is already published on npmjs.org — skipping"
