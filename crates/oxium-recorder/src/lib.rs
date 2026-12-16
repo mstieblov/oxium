@@ -76,15 +76,21 @@ impl CausalRecorder {
 
         let mut steps = Vec::with_capacity(coalesced.len());
         for (i, (window_start, touch)) in coalesced.iter().enumerate() {
-            let window_end = coalesced
-                .get(i + 1)
-                .map_or(u64::MAX, |(next_start, _)| *next_start);
-
-            let triggered: Vec<CapturedExchange> = exchanges
-                .iter()
-                .filter(|ex| ex.started_mono_ms >= *window_start && ex.started_mono_ms < window_end)
-                .cloned()
-                .collect();
+            let triggered: Vec<CapturedExchange> = if is_readonly_assertion(&touch.action) {
+                Vec::new()
+            } else {
+                let window_end = coalesced[i + 1..]
+                    .iter()
+                    .find(|(_, next_touch)| !is_readonly_assertion(&next_touch.action))
+                    .map_or(u64::MAX, |(next_start, _)| *next_start);
+                exchanges
+                    .iter()
+                    .filter(|ex| {
+                        ex.started_mono_ms >= *window_start && ex.started_mono_ms < window_end
+                    })
+                    .cloned()
+                    .collect()
+            };
 
             steps.push(CorrelatedStep {
                 step_index: i + 1,
@@ -443,6 +449,15 @@ fn render_ts_expect_condition(expr: &str, cond: &ExpectCondition) -> String {
     }
 }
 
+fn is_readonly_assertion(action: &AtomicAction) -> bool {
+    matches!(
+        action,
+        AtomicAction::AssertVisible
+            | AtomicAction::AssertNotVisible
+            | AtomicAction::Expect { .. }
+    )
+}
+
 fn coalesce_typing_bursts(touches: Vec<RecordedTouchEvent>) -> Vec<(u64, RecordedTouchEvent)> {
     let mut out: Vec<(u64, RecordedTouchEvent)> = Vec::with_capacity(touches.len());
     for ev in touches {
@@ -721,6 +736,60 @@ mod tests {
         assert!(
             art.typescript_spec_code
                 .contains("await expect(net).toHaveCalled(\"POST\", \"/v2/payments\", { times: 2 });")
+        );
+    }
+
+    #[test]
+    fn readonly_expect_steps_do_not_split_preceding_gesture_async_retry_exchanges() {
+        let recorder = CausalRecorder::default();
+
+        // Reproduce GitHub Actions 2-core runner timing:
+        // 1. Tap Pay Now at 500ms -> triggers 503 at 505ms
+        // 2. Read-only `expect("Payment confirmed").to_be_visible()` begins polling at 515ms
+        // 3. Background retry 200 completes at 530ms (while `expect` is polling!)
+        // 4. Next mutating gesture `press_back` runs at 600ms
+        let touches = vec![
+            RecordedTouchEvent {
+                mono_ms: 500,
+                x: 500,
+                y: 900,
+                action: AtomicAction::Tap,
+                selector: Selector::test_id("pay_btn"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 515,
+                x: 0,
+                y: 0,
+                action: AtomicAction::Expect {
+                    condition: ExpectCondition::ToBeVisible,
+                },
+                selector: Selector::text("Payment confirmed"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 600,
+                x: 0,
+                y: 0,
+                action: AtomicAction::PressBack,
+                selector: Selector::test_id("__system_back__"),
+                post_landmark: None,
+            },
+        ];
+
+        let mut ex_503 = mk_exchange(505, "POST", "/v2/payments", 503);
+        ex_503.response_body = r#"{"error":"retry"}"#.into();
+        let mut ex_200 = mk_exchange(530, "POST", "/v2/payments", 200);
+        ex_200.response_body = r#"{"message":"Payment confirmed"}"#.into();
+
+        let art = recorder.correlate_and_generate("ci_retry_race", touches, vec![ex_503, ex_200]);
+        assert_eq!(art.steps.len(), 3);
+        // Both 503 and 200 belong to `Tap` (step 0), NOT the read-only `Expect` (step 1)!
+        assert_eq!(art.steps[0].triggered_exchanges.len(), 2);
+        assert!(art.steps[1].triggered_exchanges.is_empty());
+        assert!(
+            art.pytest_spec_code
+                .contains("expect(net).to_have_called(\"POST\", \"/v2/payments\", times=2)")
         );
     }
 }
