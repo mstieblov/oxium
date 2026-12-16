@@ -1,12 +1,17 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::process::{Child, Command};
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Minimum supported iOS major version (iOS 16+).
 pub const IOS_MIN_SUPPORTED_MAJOR: u32 = 16;
@@ -27,6 +32,8 @@ pub enum IosError {
     UnsupportedIosVersion { version: String, min_major: u32 },
     #[error("xctest daemon at {addr} did not become ready within {timeout_ms}ms")]
     DaemonBootstrapTimeout { addr: SocketAddr, timeout_ms: u64 },
+    #[error("xcodebuild xctest runner exited early ({status}): {stderr}")]
+    XcodebuildFailed { status: String, stderr: String },
     #[error("failed to parse xcrun json: {0}")]
     Json(#[from] serde_json::Error),
     #[error("io error: {0}")]
@@ -157,11 +164,17 @@ impl IosDeviceManager {
 
     /// Boots a Shutdown iOS Simulator and waits for CoreSimulator `bootstatus` readiness.
     pub async fn boot_simulator(&self, udid: &str) -> Result<(), IosError> {
-        let _ = Command::new("xcrun")
+        let output = Command::new("xcrun")
             .args(["simctl", "boot", udid])
             .output()
             .await
             .map_err(|_| IosError::XcrunUnavailable)?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            if !stderr.to_ascii_lowercase().contains("booted") {
+                return Err(IosError::SimctlFailed(stderr));
+            }
+        }
         let _ = self.run_simctl(&["bootstatus", udid, "-b"]).await?;
         Ok(())
     }
@@ -257,6 +270,11 @@ impl IosDeviceManager {
         output_mp4_path: impl Into<PathBuf>,
     ) -> Result<SimctlVideoRecorder, IosError> {
         let out_path = output_mp4_path.into();
+        if let Some(parent) = out_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
         let child = Command::new("xcrun")
             .args([
                 "simctl",
@@ -276,6 +294,71 @@ impl IosDeviceManager {
         })
     }
 
+    async fn spawn_and_poll_xctest_daemon(
+        &self,
+        destination: Option<String>,
+        xctestrun_path: Option<&Path>,
+        target_bundle_id: Option<&str>,
+        addr: SocketAddr,
+        ready_timeout_ms: u64,
+    ) -> Result<TcpStream, IosError> {
+        if let Ok(existing) = self.connect_xctest_daemon(addr).await {
+            return Ok(existing);
+        }
+
+        let mut spawned: Option<Child> = None;
+        if let (Some(dest), Some(xctestrun)) = (destination, xctestrun_path)
+            && xctestrun.exists()
+        {
+            let mut cmd = Command::new("xcodebuild");
+            cmd.args([
+                "test-without-building",
+                "-xctestrun",
+                &xctestrun.to_string_lossy(),
+                "-destination",
+                &dest,
+            ]);
+            cmd.env("TEST_RUNNER_OXIUM_DAEMON_PORT", addr.port().to_string());
+            if let Some(bid) = target_bundle_id {
+                cmd.env("TEST_RUNNER_OXIUM_TARGET_BUNDLE_ID", bid);
+            }
+            cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+            spawned = Some(cmd.spawn().map_err(|_| IosError::XcrunUnavailable)?);
+        }
+
+        let started = Instant::now();
+        let budget = Duration::from_millis(ready_timeout_ms.max(100));
+        loop {
+            match self.connect_xctest_daemon(addr).await {
+                Ok(stream) => return Ok(stream),
+                Err(_) if started.elapsed() < budget => {
+                    if let Some(child) = spawned.as_mut()
+                        && let Ok(Some(status)) = child.try_wait()
+                    {
+                        let mut stderr_buf = String::new();
+                        if let Some(mut err_pipe) = child.stderr.take() {
+                            let _ = err_pipe.read_to_string(&mut stderr_buf).await;
+                        }
+                        return Err(IosError::XcodebuildFailed {
+                            status: status.to_string(),
+                            stderr: stderr_buf.trim().to_owned(),
+                        });
+                    }
+                    tokio::time::sleep(Duration::from_millis(45)).await;
+                }
+                Err(_) => {
+                    if let Some(mut child) = spawned {
+                        let _ = child.start_kill();
+                    }
+                    return Err(IosError::DaemonBootstrapTimeout {
+                        addr,
+                        timeout_ms: ready_timeout_ms,
+                    });
+                }
+            }
+        }
+    }
+
     /// Connects to the persistent Swift `XCTest` micro-daemon binary frame socket, optionally spawning
     /// `xcodebuild test-without-building` if `xctestrun_path` is provided and the port isn't open yet.
     pub async fn ensure_xctest_daemon_running(
@@ -286,44 +369,15 @@ impl IosDeviceManager {
         addr: SocketAddr,
         ready_timeout_ms: u64,
     ) -> Result<TcpStream, IosError> {
-        if let Ok(existing) = self.connect_xctest_daemon(addr).await {
-            return Ok(existing);
-        }
-
-        if let (Some(sim_udid), Some(xctestrun)) = (udid, xctestrun_path)
-            && xctestrun.exists()
-        {
-            let mut cmd = Command::new("xcodebuild");
-            cmd.args([
-                "test-without-building",
-                "-xctestrun",
-                &xctestrun.to_string_lossy(),
-                "-destination",
-                &format!("platform=iOS Simulator,id={sim_udid}"),
-            ]);
-            cmd.env("TEST_RUNNER_OXIUM_DAEMON_PORT", addr.port().to_string());
-            if let Some(bid) = target_bundle_id {
-                cmd.env("TEST_RUNNER_OXIUM_TARGET_BUNDLE_ID", bid);
-            }
-            let _ = cmd.spawn().map_err(|_| IosError::XcrunUnavailable)?;
-        }
-
-        let started = Instant::now();
-        let budget = Duration::from_millis(ready_timeout_ms.max(100));
-        loop {
-            match self.connect_xctest_daemon(addr).await {
-                Ok(stream) => return Ok(stream),
-                Err(_) if started.elapsed() < budget => {
-                    tokio::time::sleep(Duration::from_millis(45)).await;
-                }
-                Err(_) => {
-                    return Err(IosError::DaemonBootstrapTimeout {
-                        addr,
-                        timeout_ms: ready_timeout_ms,
-                    });
-                }
-            }
-        }
+        let dest = udid.map(|id| format!("platform=iOS Simulator,id={id}"));
+        self.spawn_and_poll_xctest_daemon(
+            dest,
+            xctestrun_path,
+            target_bundle_id,
+            addr,
+            ready_timeout_ms,
+        )
+        .await
     }
 
     async fn run_devicectl(&self, args: &[&str]) -> Result<Vec<u8>, IosError> {
@@ -344,9 +398,11 @@ impl IosDeviceManager {
 
     /// Lists paired physical iOS devices via Xcode 15+ CoreDevice (`xcrun devicectl list devices`).
     pub async fn list_physical_devices(&self) -> Result<Vec<IosPhysicalDevice>, IosError> {
+        let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
         let tmp_json = std::env::temp_dir().join(format!(
-            "oxium-devicectl-{}.json",
-            std::process::id()
+            "oxium-devicectl-{}-{}.json",
+            std::process::id(),
+            seq
         ));
         let tmp_str = tmp_json.to_string_lossy().into_owned();
         let res = self
@@ -462,44 +518,14 @@ impl IosDeviceManager {
         addr: SocketAddr,
         ready_timeout_ms: u64,
     ) -> Result<TcpStream, IosError> {
-        if let Ok(existing) = self.connect_xctest_daemon(addr).await {
-            return Ok(existing);
-        }
-
-        if let Some(xctestrun) = xctestrun_path
-            && xctestrun.exists()
-        {
-            let mut cmd = Command::new("xcodebuild");
-            cmd.args([
-                "test-without-building",
-                "-xctestrun",
-                &xctestrun.to_string_lossy(),
-                "-destination",
-                &format!("platform=iOS,id={udid}"),
-            ]);
-            cmd.env("TEST_RUNNER_OXIUM_DAEMON_PORT", addr.port().to_string());
-            if let Some(bid) = target_bundle_id {
-                cmd.env("TEST_RUNNER_OXIUM_TARGET_BUNDLE_ID", bid);
-            }
-            let _ = cmd.spawn().map_err(|_| IosError::XcrunUnavailable)?;
-        }
-
-        let started = Instant::now();
-        let budget = Duration::from_millis(ready_timeout_ms.max(100));
-        loop {
-            match self.connect_xctest_daemon(addr).await {
-                Ok(stream) => return Ok(stream),
-                Err(_) if started.elapsed() < budget => {
-                    tokio::time::sleep(Duration::from_millis(45)).await;
-                }
-                Err(_) => {
-                    return Err(IosError::DaemonBootstrapTimeout {
-                        addr,
-                        timeout_ms: ready_timeout_ms,
-                    });
-                }
-            }
-        }
+        self.spawn_and_poll_xctest_daemon(
+            Some(format!("platform=iOS,id={udid}")),
+            xctestrun_path,
+            target_bundle_id,
+            addr,
+            ready_timeout_ms,
+        )
+        .await
     }
 
     /// Connects directly to the persistent Swift `XCTest` micro-daemon binary frame socket.
@@ -558,7 +584,16 @@ pub fn parse_simctl_devices_json(json_bytes: &[u8]) -> Result<Vec<IosSimulator>,
             });
         }
     }
-    sims.sort_by(|a, b| a.name.cmp(&b.name));
+    sims.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then_with(|| {
+                let va = parse_ios_major_version(&a.runtime).unwrap_or(0);
+                let vb = parse_ios_major_version(&b.runtime).unwrap_or(0);
+                vb.cmp(&va)
+            })
+            .then_with(|| a.udid.cmp(&b.udid))
+    });
     Ok(sims)
 }
 
@@ -571,12 +606,12 @@ pub fn parse_ios_major_version(version_or_runtime: &str) -> Option<u32> {
     {
         return after_ios.split(['-', '.']).next()?.parse::<u32>().ok();
     }
-    trimmed
-        .trim_start_matches("iOS ")
-        .split('.')
-        .next()?
-        .parse::<u32>()
-        .ok()
+    let without_prefix = if trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("ios ") {
+        &trimmed[4..]
+    } else {
+        trimmed
+    };
+    without_prefix.split('.').next()?.parse::<u32>().ok()
 }
 
 /// Validates that an iOS version or Simulator runtime meets Oxium's iOS 16+ floor.
@@ -614,11 +649,23 @@ pub fn select_matching_physical_device(
         return Err(IosError::PhysicalDeviceNotFound(query.to_owned()));
     }
 
+    if let Some(wired_connected) = paired.iter().find(|d| {
+        d.transport_type.eq_ignore_ascii_case("wired")
+            && d.tunnel_state.eq_ignore_ascii_case("connected")
+    }) {
+        return Ok((*wired_connected).clone());
+    }
     if let Some(wired) = paired
         .iter()
         .find(|d| d.transport_type.eq_ignore_ascii_case("wired"))
     {
         return Ok((*wired).clone());
+    }
+    if let Some(connected) = paired
+        .iter()
+        .find(|d| d.tunnel_state.eq_ignore_ascii_case("connected"))
+    {
+        return Ok((*connected).clone());
     }
     paired
         .first()
@@ -848,5 +895,251 @@ mod tests {
             validate_ios_version("com.apple.CoreSimulator.SimRuntime.iOS-15-5"),
             Err(IosError::UnsupportedIosVersion { min_major: 16, .. })
         ));
+    }
+
+    #[test]
+    fn parse_ios_major_version_handles_case_and_edge_cases() {
+        assert_eq!(parse_ios_major_version("iOS 18.2"), Some(18));
+        assert_eq!(parse_ios_major_version("ios 16.4"), Some(16));
+        assert_eq!(parse_ios_major_version("17"), Some(17));
+        assert_eq!(parse_ios_major_version(""), None);
+        assert_eq!(parse_ios_major_version("invalid"), None);
+        assert!(matches!(
+            validate_ios_version("invalid"),
+            Err(IosError::UnsupportedIosVersion { min_major: 16, .. })
+        ));
+    }
+
+    #[test]
+    fn simulator_selection_prefers_newest_runtime_and_filters_unavailable() {
+        let json = br#"{
+            "devices": {
+                "com.apple.CoreSimulator.SimRuntime.iOS-17-5": [
+                    { "udid": "UDID-17", "name": "iPhone 16", "state": "Shutdown", "isAvailable": true }
+                ],
+                "com.apple.CoreSimulator.SimRuntime.iOS-18-2": [
+                    { "udid": "UDID-18", "name": "iPhone 16", "state": "Shutdown", "isAvailable": true },
+                    { "udid": "UDID-UNAVAIL", "name": "iPhone 15", "state": "Shutdown", "isAvailable": false }
+                ]
+            }
+        }"#;
+        let sims = parse_simctl_devices_json(json).unwrap();
+        let picked = select_matching_simulator(&sims, Some("iPhone 16")).unwrap();
+        assert_eq!(picked.udid, "UDID-18");
+
+        // Case-insensitive UDID match
+        let by_udid = select_matching_simulator(&sims, Some("udid-17")).unwrap();
+        assert_eq!(by_udid.udid, "UDID-17");
+
+        // Unavailable simulator is ignored
+        assert!(matches!(
+            select_matching_simulator(&sims, Some("iPhone 15")),
+            Err(IosError::SimulatorNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn physical_device_selection_prioritizes_wired_connected_and_filters_unpaired() {
+        let json = br#"{
+            "result": {
+                "devices": [
+                    {
+                        "identifier": "DEV-UNPAIRED",
+                        "hardwareProperties": { "udid": "UNPAIRED-UDID", "platform": "iOS" },
+                        "deviceProperties": { "name": "Unpaired iPhone", "osVersionNumber": "18.0" },
+                        "connectionProperties": { "transportType": "wired", "tunnelState": "connected", "pairingState": "unpaired" }
+                    },
+                    {
+                        "identifier": "DEV-WIFI",
+                        "hardwareProperties": { "udid": "", "platform": "iOS" },
+                        "deviceProperties": { "name": "WiFi iPhone", "osVersionNumber": "18.1" },
+                        "connectionProperties": { "transportType": "localNetwork", "tunnelState": "connected", "pairingState": "paired" }
+                    },
+                    {
+                        "identifier": "DEV-WIRED-DISCONNECTED",
+                        "hardwareProperties": { "udid": "WIRED-DISC", "platform": "iOS" },
+                        "deviceProperties": { "name": "Wired Disconnected", "osVersionNumber": "18.2" },
+                        "connectionProperties": { "transportType": "wired", "tunnelState": "disconnected", "pairingState": "paired" }
+                    },
+                    {
+                        "identifier": "DEV-WIRED-CONNECTED",
+                        "hardwareProperties": { "udid": "WIRED-CONN", "platform": "iOS" },
+                        "deviceProperties": { "name": "Wired Connected", "osVersionNumber": "18.3" },
+                        "connectionProperties": { "transportType": "wired", "tunnelState": "connected", "pairingState": "paired" }
+                    }
+                ]
+            }
+        }"#;
+        let devs = parse_devicectl_devices_json(json).unwrap();
+        assert_eq!(devs.len(), 4);
+        // Unpaired device should not be selectable
+        assert!(matches!(
+            select_matching_physical_device(&devs, Some("Unpaired iPhone")),
+            Err(IosError::PhysicalDeviceNotFound(_))
+        ));
+        // Empty udid falls back to identifier
+        let wifi = select_matching_physical_device(&devs, Some("WiFi iPhone")).unwrap();
+        assert_eq!(wifi.udid, "DEV-WIFI");
+        // Default selection prefers wired + connected
+        let best = select_matching_physical_device(&devs, None).unwrap();
+        assert_eq!(best.udid, "WIRED-CONN");
+    }
+
+    #[tokio::test]
+    async fn ensure_xctest_daemon_times_out_when_unreachable() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+
+        let mgr = IosDeviceManager;
+        let res = mgr
+            .ensure_xctest_daemon_running(None, None, None, addr, 120)
+            .await;
+        assert!(matches!(res, Err(IosError::DaemonBootstrapTimeout { .. })));
+    }
+
+    #[tokio::test]
+    async fn ios_daemon_wire_protocol_handshake_and_arena_roundtrip() {
+        use oxium_protocol::{
+            ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, Opcode, PlatformKind,
+            Selector, UiArenaSnapshot, WireFrame, flags, read_frame, write_frame,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            // 1. DeviceInfo request -> DeviceHandshake JSON
+            let req1 = read_frame(&mut sock).await.unwrap();
+            assert_eq!(req1.header.opcode_enum().unwrap(), Opcode::DeviceInfo);
+            let handshake_json = serde_json::json!({
+                "platform": "ios",
+                "device_id": "iPhone 16 Pro",
+                "os_version": "iOS 18.2",
+                "screen_width": 393,
+                "screen_height": 852,
+                "agent_version": "0.2.0"
+            })
+            .to_string();
+            let resp1 = WireFrame::encode(
+                Opcode::DeviceInfo,
+                req1.header.request_id,
+                flags::RESPONSE,
+                handshake_json.as_bytes(),
+            )
+            .unwrap();
+            write_frame(&mut sock, &resp1).await.unwrap();
+
+            // 2. CaptureArena request -> OXUI binary arena matching OxiumDaemonServer.swift
+            let req2 = read_frame(&mut sock).await.unwrap();
+            assert_eq!(req2.header.opcode_enum().unwrap(), Opcode::CaptureArena);
+            let mut arena_bytes = Vec::new();
+            arena_bytes.extend_from_slice(b"OXUI");
+            arena_bytes.extend_from_slice(&42u64.to_le_bytes()); // mono_ms
+            arena_bytes.extend_from_slice(&393u16.to_le_bytes()); // width
+            arena_bytes.extend_from_slice(&852u16.to_le_bytes()); // height
+            arena_bytes.extend_from_slice(&0u32.to_le_bytes()); // active_package_str = 0
+            arena_bytes.extend_from_slice(&1u32.to_le_bytes()); // node_count = 1
+            arena_bytes.extend_from_slice(&2u32.to_le_bytes()); // str_count = 2
+            let s0 = b"com.example.ios";
+            let s1 = b"login_btn";
+            let pool_len = (s0.len() + s1.len()) as u32;
+            arena_bytes.extend_from_slice(&pool_len.to_le_bytes());
+            // 48-byte FlatUiNode
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes()); // parent
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes()); // first_child
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes()); // next_sibling
+            arena_bytes.extend_from_slice(&0b111u32.to_le_bytes()); // flags: visible|enabled|clickable
+            arena_bytes.extend_from_slice(&3u16.to_le_bytes()); // role: Button
+            arena_bytes.push(0); // layer: App
+            arena_bytes.push(255); // opacity_q8
+            arena_bytes.extend_from_slice(&20i16.to_le_bytes());
+            arena_bytes.extend_from_slice(&100i16.to_le_bytes());
+            arena_bytes.extend_from_slice(&200i16.to_le_bytes());
+            arena_bytes.extend_from_slice(&44i16.to_le_bytes());
+            arena_bytes.extend_from_slice(&1u32.to_le_bytes()); // test_id_str = 1 ("login_btn")
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+            arena_bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+            // end_offsets
+            arena_bytes.extend_from_slice(&(s0.len() as u32).to_le_bytes());
+            arena_bytes.extend_from_slice(&pool_len.to_le_bytes());
+            arena_bytes.extend_from_slice(s0);
+            arena_bytes.extend_from_slice(s1);
+            let resp2 = WireFrame::encode(
+                Opcode::CaptureArena,
+                req2.header.request_id,
+                flags::RESPONSE,
+                &arena_bytes,
+            )
+            .unwrap();
+            write_frame(&mut sock, &resp2).await.unwrap();
+
+            // 3. ExecuteAction request -> ActionResponse JSON
+            let req3 = read_frame(&mut sock).await.unwrap();
+            assert_eq!(req3.header.opcode_enum().unwrap(), Opcode::ExecuteAction);
+            let parsed_req: ActionRequest =
+                serde_json::from_slice(&req3.decode_payload().unwrap()).unwrap();
+            assert_eq!(parsed_req.selector, Selector::test_id("login_btn"));
+            let action_resp = serde_json::json!({
+                "ok": true,
+                "settled_frames": 3,
+                "elapsed_ms": 51,
+                "matched_bounds": { "x": 20, "y": 100, "w": 200, "h": 44 },
+                "matched_text": null,
+                "diagnostic": null
+            })
+            .to_string();
+            let resp3 = WireFrame::encode(
+                Opcode::ExecuteAction,
+                req3.header.request_id,
+                flags::RESPONSE,
+                action_resp.as_bytes(),
+            )
+            .unwrap();
+            write_frame(&mut sock, &resp3).await.unwrap();
+        });
+
+        let mgr = IosDeviceManager;
+        let mut stream = mgr
+            .ensure_xctest_daemon_running(None, None, None, addr, 500)
+            .await
+            .unwrap();
+
+        let f1 = WireFrame::encode(Opcode::DeviceInfo, 1, 0, &[]).unwrap();
+        write_frame(&mut stream, &f1).await.unwrap();
+        let r1 = read_frame(&mut stream).await.unwrap();
+        let hs: DeviceHandshake = serde_json::from_slice(&r1.decode_payload().unwrap()).unwrap();
+        assert_eq!(hs.platform, PlatformKind::Ios);
+        assert_eq!(hs.screen_width, 393);
+
+        let f2 = WireFrame::encode(Opcode::CaptureArena, 2, 0, &[]).unwrap();
+        write_frame(&mut stream, &f2).await.unwrap();
+        let r2 = read_frame(&mut stream).await.unwrap();
+        let arena = UiArenaSnapshot::from_wire_bytes(&r2.decode_payload().unwrap()).unwrap();
+        assert_eq!(arena.nodes.len(), 1);
+        assert_eq!(arena.node_test_id(0), Some("login_btn"));
+
+        let act_req = ActionRequest {
+            selector: Selector::test_id("login_btn"),
+            action: AtomicAction::Tap,
+            timeout_ms: 5000,
+            quiescence_frames: 3,
+        };
+        let f3 = WireFrame::encode(
+            Opcode::ExecuteAction,
+            3,
+            0,
+            &serde_json::to_vec(&act_req).unwrap(),
+        )
+        .unwrap();
+        write_frame(&mut stream, &f3).await.unwrap();
+        let r3 = read_frame(&mut stream).await.unwrap();
+        let act_resp: ActionResponse =
+            serde_json::from_slice(&r3.decode_payload().unwrap()).unwrap();
+        assert!(act_resp.ok);
+        assert_eq!(act_resp.settled_frames, 3);
     }
 }

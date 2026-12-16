@@ -5,6 +5,21 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-16
+
+### Fixed
+
+- **iOS XCTest Micro-Daemon (`agents/ios-daemon`):**
+  - Added strict bounds checking and length verification to `decompressLz4SizePrepended` so malformed/truncated LZ4 frames return typed errors instead of trapping.
+  - Added `onMainThreadSync` deadlock guard and consistent `resolveMainScreenSize()` usage across `deviceInfo` and arena capture.
+  - Separated `editableValue` from `accessibilityLabel`/`placeholderValue` and tapped near the trailing edge before clearing so `type_text` (`clear_first`) and `clear_text` reliably clear existing text without deleting placeholder/label strings.
+  - Added `"within"` support inside `"all"` selectors, node bounds checks in `isAncestor`, `SCROLLABLE`/`EDITABLE`/`CLICKABLE` node flags parity, `NWListener` `allowLocalEndpointReuse`, and bounded `lastRecordedTexts` cache.
+- **iOS Device & Simulator Lifecycle (`oxium-ios`, `oxium-core`):**
+  - Used atomic unique temp filenames in `list_physical_devices()` to eliminate concurrent `devicectl --json-output` races.
+  - Unified `xcodebuild test-without-building` spawn & polling into `spawn_and_poll_xctest_daemon` with `try_wait()` early-exit stderr reporting and child cleanup on timeout.
+  - Surfaced non-already-booted `simctl boot` failures, created video recording parent directories automatically, prioritized `wired` + `connected` physical devices, sorted Simulator runtimes deterministically (newest iOS first), and preferred iOS 16+ Simulators during session acquisition.
+  - Added framework unit and wire-protocol roundtrip tests for `oxium-ios`.
+
 ## [0.2.2] - 2026-12-13
 
 ### Changed
