@@ -66,10 +66,16 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             throw NSError(domain: "OxiumIOSDaemon", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid TCP port \(port)"])
         }
         let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
         if let tcpOpts = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             tcpOpts.noDelay = true
         }
         let nwListener = try NWListener(using: params, on: nwPort)
+        nwListener.stateUpdateHandler = { state in
+            if case .failed(let err) = state {
+                NSLog("[OxiumIOSDaemon] NWListener failed on port %u: %@", self.port, err.localizedDescription)
+            }
+        }
         nwListener.newConnectionHandler = { [weak self] conn in
             self?.handleConnection(conn)
         }
@@ -217,6 +223,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         guard expectedLen >= 0 && expectedLen <= maxFramePayloadBytes else {
             throw NSError(domain: "OxiumLZ4", code: 2, userInfo: [NSLocalizedDescriptionKey: "LZ4 size exceeds limit"])
         }
+        if expectedLen == 0 {
+            return Data()
+        }
         var dst = [UInt8](repeating: 0, count: expectedLen)
         var s = 4
         var d = 0
@@ -232,6 +241,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     if extra != 255 { break }
                 }
             }
+            guard literalLen >= 0, s + literalLen <= src.count, d + literalLen <= expectedLen else {
+                throw NSError(domain: "OxiumLZ4", code: 4, userInfo: [NSLocalizedDescriptionKey: "Truncated or overflowing LZ4 literals"])
+            }
             for _ in 0..<literalLen {
                 dst[d] = src[s]
                 s += 1
@@ -239,6 +251,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             }
             if s >= src.count || d >= expectedLen { break }
 
+            guard s + 2 <= src.count else {
+                throw NSError(domain: "OxiumLZ4", code: 5, userInfo: [NSLocalizedDescriptionKey: "Truncated LZ4 match offset"])
+            }
             let offset = Int(src[s]) | (Int(src[s + 1]) << 8)
             s += 2
             guard offset > 0 && offset <= d else {
@@ -253,12 +268,18 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     if extra != 255 { break }
                 }
             }
+            guard d + matchLen <= expectedLen else {
+                throw NSError(domain: "OxiumLZ4", code: 6, userInfo: [NSLocalizedDescriptionKey: "LZ4 match exceeds declared uncompressed length"])
+            }
             var matchPos = d - offset
             for _ in 0..<matchLen {
                 dst[d] = dst[matchPos]
                 d += 1
                 matchPos += 1
             }
+        }
+        guard d == expectedLen else {
+            throw NSError(domain: "OxiumLZ4", code: 7, userInfo: [NSLocalizedDescriptionKey: "Truncated LZ4 stream: decoded \(d) of \(expectedLen) bytes"])
         }
         return Data(dst)
     }
@@ -290,6 +311,13 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         }
     }
 
+    private func onMainThreadSync<T>(_ block: () -> T) -> T {
+        if Thread.isMainThread {
+            return block()
+        }
+        return DispatchQueue.main.sync(execute: block)
+    }
+
     private func resolveMainScreenSize() -> (width: Int, height: Int) {
         #if canImport(XCTest) && os(iOS)
         if let scene = UIApplication.shared.connectedScenes
@@ -308,9 +336,10 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
     private func buildDeviceInfoJson() throws -> Data {
         #if canImport(XCTest) && os(iOS)
-        let (w, h) = DispatchQueue.main.sync { self.resolveMainScreenSize() }
-        let deviceName = DispatchQueue.main.sync { UIDevice.current.name }
-        let systemVer = DispatchQueue.main.sync { UIDevice.current.systemVersion }
+        let (w, h, deviceName, systemVer) = onMainThreadSync {
+            let size = self.resolveMainScreenSize()
+            return (size.width, size.height, UIDevice.current.name, UIDevice.current.systemVersion)
+        }
         #else
         let deviceName = "iPhone 16 Simulator"
         let systemVer = "18.2"
@@ -340,6 +369,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let testId: String?
         let label: String?
         let text: String?
+        let editableValue: String?
         let placeholder: String?
         let className: String
 
@@ -379,11 +409,11 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         func mix(_ v: UInt64) { hash = (hash ^ v) &* 1099511628211 }
 
         #if canImport(XCTest) && os(iOS)
-        return DispatchQueue.main.sync {
+        return onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
-            let screenBounds = UIScreen.main.bounds
-            let sw = Int16(clamping: Int(screenBounds.width))
-            let sh = Int16(clamping: Int(screenBounds.height))
+            let screenSize = self.resolveMainScreenSize()
+            let sw = Int16(clamping: screenSize.width)
+            let sh = Int16(clamping: screenSize.height)
             let pkgId = intern(targetBundleId ?? "ios.foreground.app")
             let deadline = Date().addingTimeInterval(1.5) // Bounded traversal guard against continuous Lottie/SwiftUI animations
 
@@ -403,20 +433,24 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     if w > 0 && h > 0 { flags |= (1 << 0) }
                     if snap.isEnabled { flags |= (1 << 1) }
                     let role = Self.mapElementType(snap.elementType)
-                    if role == 3 || role == 5 || role == 8 || role == 9 { flags |= (1 << 2) }
+                    if role == 3 || role == 5 || role == 8 || role == 9 || role == 11 { flags |= (1 << 2) }
+                    if role == 7 || role == 10 { flags |= (1 << 3) }
                     if snap.hasFocus { flags |= (1 << 4) }
                     if snap.isSelected { flags |= (1 << 5) }
+                    if role == 5 { flags |= (1 << 6) }
 
                     let tid = snap.identifier.isEmpty ? nil : snap.identifier
                     let lbl = snap.label.isEmpty ? nil : snap.label
-                    let valStr = (snap.value as? String)?.isEmpty == false ? (snap.value as? String) : lbl
-                    let ph = snap.placeholderValue
+                    let ph = snap.placeholderValue.flatMap { $0.isEmpty ? nil : $0 }
+                    let rawVal = (snap.value as? String).flatMap { $0.isEmpty ? nil : $0 }
+                    let editableVal = (rawVal != nil && rawVal != ph) ? rawVal : nil
+                    let valStr = editableVal ?? lbl
                     let cls = "XCUIElementType(\(snap.elementType.rawValue))"
                     let layer: UInt8 = snap.elementType == .alert ? 2 : (snap.elementType == .keyboard ? 3 : 0)
 
                     captured.append(CapturedIosNode(
                         idx: myIdx, parentIdx: parent, flags: flags, role: role, layer: layer,
-                        x: x, y: y, w: w, h: h, testId: tid, label: lbl, text: valStr, placeholder: ph, className: cls
+                        x: x, y: y, w: w, h: h, testId: tid, label: lbl, text: valStr, editableValue: editableVal, placeholder: ph, className: cls
                     ))
 
                     if w > 0 && h > 0 {
@@ -478,7 +512,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
     private func capturePngScreenshotOnMainThread() throws -> Data {
         #if canImport(XCTest) && os(iOS)
-        return DispatchQueue.main.sync {
+        return onMainThreadSync {
             XCUIScreen.main.screenshot().pngRepresentation
         }
         #else
@@ -598,6 +632,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         var cur = nodeIdx
         var hops = 0
         while hops <= snap.nodes.count {
+            guard cur >= 0 && cur < snap.nodes.count else { return false }
             let p = snap.nodes[cur].parentIdx
             if p < 0 { return false }
             if p == ancestor { return true }
@@ -627,6 +662,13 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         case "all":
             guard let arr = sel["value"] as? [[String: Any]] else { return false }
             return arr.allSatisfy { matchesSingle(snap: snap, node: node, sel: $0) }
+        case "within":
+            guard let val = sel["value"] as? [String: Any],
+                  let ancSel = val["ancestor"] as? [String: Any],
+                  let tgtSel = val["target"] as? [String: Any] else { return false }
+            guard matchesSingle(snap: snap, node: node, sel: tgtSel) else { return false }
+            let ancestors = resolveSelector(snap: snap, sel: ancSel)
+            return ancestors.contains { anc in isAncestor(snap: snap, ancestor: anc, nodeIdx: node.idx) }
         default:
             return false
         }
@@ -683,7 +725,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let cx = Double(target.x) + Double(target.w) / 2.0
         let cy = Double(target.y) + Double(target.h) / 2.0
         let op = (actionObj["op"] as? String) ?? "tap"
-        DispatchQueue.main.sync {
+        onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
             let pt = origin.withOffset(CGVector(dx: cx, dy: cy))
@@ -703,17 +745,25 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             case "type_text":
                 let text = (actionObj["text"] as? String) ?? ""
                 let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
-                pt.tap()
-                if clearFirst, let existing = target.text, !existing.isEmpty {
+                if clearFirst, let existing = target.editableValue, !existing.isEmpty {
+                    let tailX = min(cx + Double(target.w) * 0.4, Double(target.x + target.w) - 4.0)
+                    let tailPt = origin.withOffset(CGVector(dx: max(Double(target.x) + 2.0, tailX), dy: cy))
+                    tailPt.tap()
                     let deletes = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count)
                     app.typeText(deletes)
+                } else {
+                    pt.tap()
                 }
                 app.typeText(text)
             case "clear_text":
-                pt.tap()
-                if let existing = target.text, !existing.isEmpty {
+                if let existing = target.editableValue, !existing.isEmpty {
+                    let tailX = min(cx + Double(target.w) * 0.4, Double(target.x + target.w) - 4.0)
+                    let tailPt = origin.withOffset(CGVector(dx: max(Double(target.x) + 2.0, tailX), dy: cy))
+                    tailPt.tap()
                     let deletes = String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count)
                     app.typeText(deletes)
+                } else {
+                    pt.tap()
                 }
             default:
                 break
@@ -724,7 +774,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
     private func performIosBack(screenWidth: Double, screenHeight: Double) {
         #if canImport(XCTest) && os(iOS)
-        DispatchQueue.main.sync {
+        onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let navBack = app.navigationBars.buttons.element(boundBy: 0)
             if navBack.exists && navBack.isHittable {
@@ -762,6 +812,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
     private func pollAndEmitRecordedEvent() {
         guard recordMode, !activeConnections.isEmpty else { return }
         guard let snap = try? captureArenaOnMainThread() else { return }
+        if lastRecordedTexts.count > 4096 {
+            lastRecordedTexts.removeAll(keepingCapacity: true)
+        }
         defer { lastRecordedHash = snap.structuralHash }
         guard let prev = lastRecordedHash, prev != snap.structuralHash else {
             for n in snap.nodes where n.isVisible {
@@ -829,7 +882,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
     private func performIosSwipe(x0: Double, y0: Double, x1: Double, y1: Double, durationMs: Int) {
         #if canImport(XCTest) && os(iOS)
         let _ = durationMs
-        DispatchQueue.main.sync {
+        onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
             let start = origin.withOffset(CGVector(dx: x0, dy: y0))

@@ -199,18 +199,26 @@ impl OxiumSession {
                 if IosDeviceManager::is_host_supported()
                     && let Ok(sims) = ios.list_simulators().await
                 {
-                    let booted: Vec<String> = sims
+                    let supported: Vec<_> = sims
                         .iter()
-                        .filter(|s| s.is_available && s.state == "Booted")
+                        .filter(|s| {
+                            s.is_available && oxium_ios::validate_ios_version(&s.runtime).is_ok()
+                        })
+                        .collect();
+                    let pool_source = if supported.is_empty() {
+                        sims.iter().filter(|s| s.is_available).collect::<Vec<_>>()
+                    } else {
+                        supported
+                    };
+                    let booted: Vec<String> = pool_source
+                        .iter()
+                        .filter(|s| s.state == "Booted")
                         .map(|s| s.udid.clone())
                         .collect();
                     let candidates = if !booted.is_empty() {
                         booted
                     } else {
-                        sims.into_iter()
-                            .filter(|s| s.is_available)
-                            .map(|s| s.udid)
-                            .collect()
+                        pool_source.into_iter().map(|s| s.udid.clone()).collect()
                     };
                     if !candidates.is_empty()
                         && let Ok(l) = DevicePool::default()
