@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use oxium_protocol::{
     ActionRequest, ActionResponse, DeviceHandshake, Opcode, ProtocolError, RecordedTouchEvent,
@@ -41,6 +41,15 @@ impl AgentConnection {
     where
         S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
     {
+        Self::new_with_host_epoch(stream, None)
+    }
+
+    /// Creates an `AgentConnection` that optionally rebases unsolicited device touch timestamps (`mono_ms`)
+    /// onto the host's `session_epoch` so live Android/iOS touches share the exact clock of `MitmProxyServer`.
+    pub fn new_with_host_epoch<S>(stream: S, host_epoch: Option<Instant>) -> Self
+    where
+        S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
+    {
         let (mut reader, writer) = tokio::io::split(stream);
         let pending: Arc<Mutex<HashMap<u32, oneshot::Sender<WireFrame>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -57,8 +66,11 @@ impl AgentConnection {
                 {
                     if matches!(frame.header.opcode_enum(), Ok(Opcode::EventTouchCaptured))
                         && let Ok(bytes) = frame.decode_payload()
-                        && let Ok(ev) = serde_json::from_slice::<RecordedTouchEvent>(&bytes)
+                        && let Ok(mut ev) = serde_json::from_slice::<RecordedTouchEvent>(&bytes)
                     {
+                        if let Some(epoch) = host_epoch {
+                            ev.mono_ms = epoch.elapsed().as_millis() as u64;
+                        }
                         touches_reader.lock().push(ev);
                     }
                     continue;
@@ -163,5 +175,47 @@ impl AgentConnection {
 impl Drop for AgentConnection {
     fn drop(&mut self) {
         self.reader_task.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+    use oxium_protocol::{AtomicAction, Selector};
+    use super::*;
+
+    #[tokio::test]
+    async fn external_device_touch_events_rebase_daemon_uptime_onto_host_session_epoch() {
+        let (host_io, mut device_io) = tokio::io::duplex(64 * 1024);
+        let session_epoch = Instant::now();
+        let conn = AgentConnection::new_with_host_epoch(host_io, Some(session_epoch));
+
+        // Simulate a warm Android app_process daemon running for 10 minutes (`mono_ms = 600_000`)
+        let warm_touch = RecordedTouchEvent {
+            mono_ms: 600_000,
+            x: 540,
+            y: 900,
+            action: AtomicAction::Tap,
+            selector: Selector::test_id("pay_btn"),
+            post_landmark: None,
+        };
+        let payload = serde_json::to_vec(&warm_touch).unwrap();
+        let frame = WireFrame::encode(
+            Opcode::EventTouchCaptured,
+            0,
+            flags::STREAM_EVENT,
+            &payload,
+        )
+        .unwrap();
+        write_frame(&mut device_io, &frame).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(15)).await;
+
+        let captured = conn.take_recorded_touches();
+        assert_eq!(captured.len(), 1);
+        assert!(
+            captured[0].mono_ms < 5_000,
+            "expected touch mono_ms to be rebased onto host session_epoch (<5000ms), got {}",
+            captured[0].mono_ms
+        );
     }
 }

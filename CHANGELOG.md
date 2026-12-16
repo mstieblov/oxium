@@ -5,6 +5,23 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-16
+
+### Fixed
+
+- **Android `oxium run` FFI Runtime & Daemon Hot-Swap (`oxium-core`, `oxium-adb`, `oxium-py`, `oxium-node`):**
+  - Fixed a Tokio reactor panic (`there is no reactor running`) in `OxiumSession::begin_test` when launching native Android `screenrecord` from synchronous Python (`pytest`) or Node.js threads by spawning onto the session's captured `tokio::runtime::Handle`.
+  - Upgraded Android `app_process` bootstrap (`is_agent_dex_current` + `spawn_agent_daemon` + handshake retry loop) to automatically hot-swap stale on-device daemons when `oxium-agent-<sha256>.dex` changes across Oxium upgrades and recover cleanly if `adbd` closes `localabstract:` streams during ART startup.
+  - Centralized `OxiumConfig::load_or_env` (including config-relative `wiremock_dirs` resolution) and `TargetDevice::resolve_or_env` in `oxium-core` so standalone recorded Python and TypeScript (`await connect()`) specs honor `OXIUM_CONFIG`, `OXIUM_TARGET`, `OXIUM_DEVICE`, and `OXIUM_REPORT_DIR`.
+- **Android React Native / Compose Input, Selector Uniqueness & Live Evdev Recorder (`agents/android-daemon`, `oxium-protocol`, `oxium-recorder`):**
+  - Updated Android `type_text` to acquire real `View` touch focus before typing, inject `KeyCharacterMap.VIRTUAL_KEYBOARD` events for printable ASCII (with `ACTION_SET_TEXT` fallback for non-ASCII Unicode), auto-dismiss soft keyboards (`TYPE_INPUT_METHOD`) opened by typing so bottom tabs/buttons are not occluded, and wait briefly for post-gesture frame reaction.
+  - Added kernel `/dev/input/event*` (`getevent`) touchscreen capture alongside `AccessibilityEvent` streaming (`TYPES_ALL_MASK`) in `Main.kt` so `oxium record` captures taps, long-presses, and swipes on React Native `<Pressable>`, Jetpack Compose `Modifier.clickable`, and WebView controls that do not emit `TYPE_VIEW_CLICKED`, while filtering soft-keyboard key taps, non-interactive `TYPE_SYSTEM` overlays, and `com.android.systemui` chrome.
+  - Upgraded `synthesize_resilient_selector` (and Android live recording) to prefer candidates that resolve uniquely in the current UI arena, automatically falling back from duplicate component-library `testID`s (e.g. `RNE__Input__text-input`) to unique `accessibilityLabel`s, and suppressed mutated `EditText` text during `TYPE_VIEW_TEXT_CHANGED`.
+  - Coalesced Android typing bursts (focus `Tap` + incremental per-keystroke `TypeText`) into a single `type_text` step, coalesced repeated endpoint calls (e.g. `503 -> 200` retries) into replayable WireMock `responseSequence` stubs with `times=N` expectations, and rebased external device touch timestamps onto the host `session_epoch`.
+- **MCP Server Hardening (`oxium-mcp`):**
+  - Added dual `stdio` framing support for both newline-delimited JSON-RPC 2.0 and `Content-Length:` headers, surfaced previous failed `oxium_session_connect` errors instead of silently falling back to `VirtualLoopback`, and fixed dynamic NetMock stub overrides (`later dynamic stub wins` + ignoring `json_body: null`).
+  - Supported `oxium_act(action="press_back")` without dummy selector parameters, recorded `oxium_app_lifecycle(op="press_back")` onto generated specs, added missing `UiRole` (`list_item`, `list`, `scroll_view`, `image`, etc.) and `ExpectCondition` (`expect_not_checked`, `expect_focused`, `expect_match_text`) mappings, exposed `dx`/`dy`/`duration_ms`/`max_swipes`/`pattern` in tool schemas, fixed `python_dsl` syntax, and emitted transition `post_landmark`s only for newly-appeared unique `test_id` or `label` landmarks.
+
 ## [0.2.3] - 2026-12-16
 
 ### Fixed

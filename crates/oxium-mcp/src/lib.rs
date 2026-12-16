@@ -8,12 +8,14 @@ use oxium_netmock::{
 };
 use oxium_protocol::{
     AtomicAction, ExpectCondition, NONE_IDX, RecordedTouchEvent, Selector, UiArenaSnapshot, UiRole,
-    synthesize_resilient_selector,
+    WindowLayer, synthesize_resilient_selector,
 };
 use oxium_recorder::{CausalRecorder, SpecLanguage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
@@ -49,6 +51,7 @@ struct JsonRpcErrorObj {
 pub struct OxiumMcpServer {
     default_config_path: PathBuf,
     session: Option<OxiumSession>,
+    last_failed_connect_error: Option<String>,
     verified_steps: Vec<RecordedTouchEvent>,
 }
 
@@ -57,6 +60,7 @@ impl OxiumMcpServer {
         Self {
             default_config_path: default_config_path.into(),
             session: None,
+            last_failed_connect_error: None,
             verified_steps: Vec::new(),
         }
     }
@@ -85,8 +89,41 @@ impl OxiumMcpServer {
                 continue;
             }
 
-            let parsed: Result<JsonRpcRequest, _> = serde_json::from_str(trimmed);
-            let resp = match parsed {
+            // Support both standard MCP newline-delimited JSON-RPC and LSP-style `Content-Length:` header framing
+            let (use_content_length, payload_result): (bool, Result<String, String>) =
+                if let Some((hdr_name, hdr_val)) = trimmed.split_once(':')
+                    && hdr_name.trim().eq_ignore_ascii_case("content-length")
+                {
+                    match hdr_val.trim().parse::<usize>() {
+                        Ok(content_len) if content_len <= 16 * 1024 * 1024 => {
+                            let mut hdr_line = String::new();
+                            loop {
+                                hdr_line.clear();
+                                let hn = reader.read_line(&mut hdr_line).await?;
+                                if hn == 0 || hdr_line.trim().is_empty() {
+                                    break;
+                                }
+                            }
+                            let mut body = vec![0u8; content_len];
+                            reader.read_exact(&mut body).await?;
+                            (
+                                true,
+                                String::from_utf8(body)
+                                    .map_err(|e| format!("Invalid UTF-8 payload: {e}")),
+                            )
+                        }
+                        _ => (
+                            true,
+                            Err(format!("Invalid Content-Length header: '{trimmed}'")),
+                        ),
+                    }
+                } else {
+                    (false, Ok(trimmed.to_owned()))
+                };
+
+            let resp = match payload_result
+                .and_then(|raw| serde_json::from_str::<JsonRpcRequest>(&raw).map_err(|e| e.to_string()))
+            {
                 Ok(req) => self.handle_rpc(req).await,
                 Err(e) => Some(JsonRpcResponse {
                     jsonrpc: "2.0",
@@ -100,9 +137,15 @@ impl OxiumMcpServer {
             };
 
             if let Some(reply) = resp {
-                let mut encoded = serde_json::to_vec(&reply)?;
-                encoded.push(b'\n');
-                writer.write_all(&encoded).await?;
+                let encoded = serde_json::to_vec(&reply)?;
+                if use_content_length {
+                    let header = format!("Content-Length: {}\r\n\r\n", encoded.len());
+                    writer.write_all(header.as_bytes()).await?;
+                    writer.write_all(&encoded).await?;
+                } else {
+                    writer.write_all(&encoded).await?;
+                    writer.write_all(b"\n").await?;
+                }
                 writer.flush().await?;
             }
         }
@@ -173,6 +216,11 @@ impl OxiumMcpServer {
 
     async fn ensure_session(&mut self) -> Result<&OxiumSession, String> {
         if self.session.is_none() {
+            if let Some(prev_err) = &self.last_failed_connect_error {
+                return Err(format!(
+                    "no active mobile session (previous oxium_session_connect failed: {prev_err})"
+                ));
+            }
             let cfg = if self.default_config_path.exists() {
                 OxiumConfig::from_file(&self.default_config_path).map_err(|e| e.to_string())?
             } else {
@@ -281,9 +329,18 @@ impl OxiumMcpServer {
                     other => return Err(format!("unsupported target '{other}'")),
                 };
 
-                let sess = OxiumSession::connect(cfg, target)
-                    .await
-                    .map_err(|e| e.to_string())?;
+                let sess = match OxiumSession::connect(cfg, target).await {
+                    Ok(s) => {
+                        self.last_failed_connect_error = None;
+                        s
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        self.session = None;
+                        self.last_failed_connect_error = Some(msg.clone());
+                        return Err(msg);
+                    }
+                };
                 let summary = json!({
                     "status": "connected",
                     "device_id": sess.handshake().device_id,
@@ -329,22 +386,36 @@ impl OxiumMcpServer {
             }
 
             "oxium_act" => {
-                let selector = parse_tool_selector(args)?;
                 let action = parse_tool_action(args)?;
+                let selector =
+                    if matches!(action, AtomicAction::PressBack) && args["value"].as_str().is_none()
+                    {
+                        Selector::test_id("__system_back__")
+                    } else {
+                        parse_tool_selector(args)?
+                    };
                 let timeout_ms = args["timeout_ms"].as_u64();
+                let detect_transition = is_navigation_gesture(&action);
 
                 let (resp, mono_ms, post_landmark) = {
                     let sess = self.ensure_session().await?;
+                    let pre_arena = if detect_transition {
+                        sess.capture_arena().await.ok()
+                    } else {
+                        None
+                    };
                     let mono_ms = sess.proxy().mono_ms();
                     let resp = sess
                         .act(selector.clone(), action.clone(), timeout_ms)
                         .await
                         .map_err(|e| e.to_string())?;
-                    let post_landmark = sess
-                        .capture_arena()
-                        .await
-                        .ok()
-                        .and_then(|a| pick_top_landmark(&a, &selector));
+                    let post_landmark = if detect_transition {
+                        sess.capture_arena().await.ok().and_then(|post| {
+                            pick_transition_landmark(pre_arena.as_ref(), &post, &selector)
+                        })
+                    } else {
+                        None
+                    };
                     (resp, mono_ms, post_landmark)
                 };
 
@@ -510,7 +581,7 @@ impl OxiumMcpServer {
                     for item in seq_arr {
                         sequence.push(WireMockResponseDef {
                             status: item["status"].as_u64().unwrap_or(200) as u16,
-                            json_body: item.get("json_body").cloned(),
+                            json_body: item.get("json_body").filter(|v| !v.is_null()).cloned(),
                             body: item["body"].as_str().map(str::to_owned),
                             fixed_delay_milliseconds: item["delay_ms"].as_u64().unwrap_or(0),
                             ..Default::default()
@@ -523,7 +594,7 @@ impl OxiumMcpServer {
                 } else {
                     WireMockResponseDef {
                         status: args["status"].as_u64().unwrap_or(200) as u16,
-                        json_body: args.get("json_body").cloned(),
+                        json_body: args.get("json_body").filter(|v| !v.is_null()).cloned(),
                         body: args["body"].as_str().map(str::to_owned),
                         fixed_delay_milliseconds: args["delay_ms"].as_u64().unwrap_or(0),
                         ..Default::default()
@@ -666,9 +737,23 @@ impl OxiumMcpServer {
                         sess.open_deep_link(url).await.map_err(|e| e.to_string())?;
                     }
                     "press_back" => {
+                        let pre_arena = sess.capture_arena().await.ok();
+                        let mono_ms = sess.proxy().mono_ms();
+                        let back_sel = Selector::test_id("__system_back__");
                         sess.press_back(args["timeout_ms"].as_u64())
                             .await
                             .map_err(|e| e.to_string())?;
+                        let post_landmark = sess.capture_arena().await.ok().and_then(|post| {
+                            pick_transition_landmark(pre_arena.as_ref(), &post, &back_sel)
+                        });
+                        self.verified_steps.push(RecordedTouchEvent {
+                            mono_ms,
+                            x: 0,
+                            y: 0,
+                            action: AtomicAction::PressBack,
+                            selector: back_sel,
+                            post_landmark,
+                        });
                     }
                     other => return Err(format!("unsupported oxium_app_lifecycle op '{other}'")),
                 }
@@ -688,7 +773,16 @@ impl OxiumMcpServer {
 pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
     let mut elements = Vec::new();
     for (idx, node) in arena.nodes.iter().enumerate() {
-        if !node.is_visible() || node.role_enum() == UiRole::Window {
+        if !node.is_visible()
+            || node.role_enum() == UiRole::Window
+            || node.layer_enum() == WindowLayer::Keyboard
+        {
+            continue;
+        }
+        if arena
+            .node_test_id(idx)
+            .is_some_and(|tid| tid.starts_with("com.android.systemui:"))
+        {
             continue;
         }
         let has_semantics = node.test_id_str != NONE_IDX
@@ -741,11 +835,23 @@ fn parse_tool_selector(args: &Value) -> Result<Selector, String> {
                 "button" => UiRole::Button,
                 "text" => UiRole::Text,
                 "text_input" | "input" => UiRole::TextInput,
+                "image" => UiRole::Image,
+                "scroll_view" | "scrollview" => UiRole::ScrollView,
                 "switch" => UiRole::Switch,
                 "checkbox" => UiRole::Checkbox,
-                "alert" => UiRole::Alert,
+                "list" => UiRole::List,
+                "list_item" | "listitem" => UiRole::ListItem,
                 "dialog" => UiRole::Dialog,
-                _ => UiRole::View,
+                "alert" => UiRole::Alert,
+                "window" => UiRole::Window,
+                "keyboard" => UiRole::Keyboard,
+                "view" => UiRole::View,
+                "unknown" => UiRole::Unknown,
+                other => {
+                    return Err(format!(
+                        "unsupported role '{other}' (expected button, text, text_input, image, scroll_view, switch, checkbox, list, list_item, dialog, alert, view, window, or keyboard)"
+                    ));
+                }
             };
             if let Some(txt) = args["role_text"].as_str() {
                 Ok(Selector::role(role).and(Selector::text(txt)))
@@ -804,6 +910,12 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
         "expect_checked" => Ok(AtomicAction::Expect {
             condition: ExpectCondition::ToBeChecked,
         }),
+        "expect_not_checked" | "expect_unchecked" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::NotToBeChecked,
+        }),
+        "expect_focused" => Ok(AtomicAction::Expect {
+            condition: ExpectCondition::ToBeFocused,
+        }),
         "expect_have_text" => {
             let expected = args["text"]
                 .as_str()
@@ -820,6 +932,16 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
                 .to_owned();
             Ok(AtomicAction::Expect {
                 condition: ExpectCondition::ToContainText { substring },
+            })
+        }
+        "expect_match_text" => {
+            let pattern = args["pattern"]
+                .as_str()
+                .or_else(|| args["text"].as_str())
+                .ok_or_else(|| "expect_match_text requires 'pattern' (or 'text')".to_owned())?
+                .to_owned();
+            Ok(AtomicAction::Expect {
+                condition: ExpectCondition::ToMatchText { pattern },
             })
         }
         "expect_have_count" => {
@@ -848,12 +970,33 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
             duration_ms,
         } => format!("{base}.scroll_until_visible(max_swipes={max_swipes}, dx={dx}, dy={dy}, duration_ms={duration_ms})"),
         AtomicAction::TypeText { text, clear_first } => {
-            format!("{base}.type_text({text:?}, clear_first={clear_first})")
+            let py_bool = if *clear_first { "True" } else { "False" };
+            format!("{base}.type_text({text:?}, clear_first={py_bool})")
         }
         AtomicAction::ClearText => format!("{base}.clear_text()"),
         AtomicAction::AssertVisible => format!("expect({base}).to_be_visible()"),
         AtomicAction::AssertNotVisible => format!("expect({base}).not_to_be_visible()"),
-        AtomicAction::Expect { condition } => format!("expect({base}) -> {condition:?}"),
+        AtomicAction::Expect { condition } => match condition {
+            ExpectCondition::ToBeVisible => format!("expect({base}).to_be_visible()"),
+            ExpectCondition::NotToBeVisible => format!("expect({base}).not_to_be_visible()"),
+            ExpectCondition::ToBeEnabled => format!("expect({base}).to_be_enabled()"),
+            ExpectCondition::ToBeDisabled => format!("expect({base}).to_be_disabled()"),
+            ExpectCondition::ToBeChecked => format!("expect({base}).to_be_checked()"),
+            ExpectCondition::NotToBeChecked => format!("expect({base}).not_to_be_checked()"),
+            ExpectCondition::ToBeFocused => format!("expect({base}).to_be_focused()"),
+            ExpectCondition::ToHaveText { expected } => {
+                format!("expect({base}).to_have_text({expected:?})")
+            }
+            ExpectCondition::ToContainText { substring } => {
+                format!("expect({base}).to_contain_text({substring:?})")
+            }
+            ExpectCondition::ToMatchText { pattern } => {
+                format!("expect({base}).to_match_text({pattern:?})")
+            }
+            ExpectCondition::ToHaveCount { count } => {
+                format!("expect({base}).to_have_count({count})")
+            }
+        },
         AtomicAction::LongPress { duration_ms } => {
             format!("{base}.long_press(duration_ms={duration_ms})")
         }
@@ -865,15 +1008,67 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
     }
 }
 
-fn pick_top_landmark(arena: &UiArenaSnapshot, acted_on: &Selector) -> Option<Selector> {
-    for idx in 0..arena.nodes.len() {
-        if !arena.nodes[idx].is_visible() || arena.nodes[idx].role_enum() == UiRole::Window {
+fn is_navigation_gesture(action: &AtomicAction) -> bool {
+    matches!(
+        action,
+        AtomicAction::Tap
+            | AtomicAction::DoubleTap
+            | AtomicAction::LongPress { .. }
+            | AtomicAction::Swipe { .. }
+            | AtomicAction::PressBack
+    )
+}
+
+fn pick_transition_landmark(
+    pre_arena: Option<&UiArenaSnapshot>,
+    post_arena: &UiArenaSnapshot,
+    acted_on: &Selector,
+) -> Option<Selector> {
+    // First pass: check newly-appeared unique `test_id` landmarks (excluding generic Android root wrappers)
+    for idx in 0..post_arena.nodes.len() {
+        let node = &post_arena.nodes[idx];
+        if !node.is_visible()
+            || node.role_enum() == UiRole::Window
+            || node.layer_enum() == WindowLayer::Keyboard
+        {
             continue;
         }
-        if let Some(tid) = arena.node_test_id(idx) {
+        if let Some(tid) = post_arena.node_test_id(idx) {
+            if tid.starts_with("com.android.systemui:")
+                || tid == "android:id/content"
+                || tid.ends_with(":id/action_bar_root")
+            {
+                continue;
+            }
             let short = tid.rsplit_once(":id/").map_or(tid, |(_, s)| s);
             let candidate = Selector::test_id(short);
-            if &candidate != acted_on {
+            if &candidate == acted_on {
+                continue;
+            }
+            if candidate.resolve(post_arena).len() == 1
+                && pre_arena.is_none_or(|pre| candidate.resolve(pre).is_empty())
+            {
+                return Some(candidate);
+            }
+        }
+    }
+    // Second pass: check newly-appeared unique `label` landmarks (common in React Native `accessibilityLabel`)
+    for idx in 0..post_arena.nodes.len() {
+        let node = &post_arena.nodes[idx];
+        if !node.is_visible()
+            || node.role_enum() == UiRole::Window
+            || node.layer_enum() == WindowLayer::Keyboard
+        {
+            continue;
+        }
+        if let Some(lbl) = post_arena.node_label(idx) {
+            let candidate = Selector::label(lbl);
+            if &candidate == acted_on {
+                continue;
+            }
+            if candidate.resolve(post_arena).len() == 1
+                && pre_arena.is_none_or(|pre| candidate.resolve(pre).is_empty())
+            {
                 return Some(candidate);
             }
         }
@@ -911,10 +1106,10 @@ fn mcp_tool_schemas() -> Vec<Value> {
             "description": "Execute a deterministic, 3-frame quiescence-gated mobile UI action and append it to the verified spec draft.",
             "inputSchema": {
                 "type": "object",
-                "required": ["by", "value", "action"],
+                "required": ["action"],
                 "properties": {
-                    "by": { "type": "string", "enum": ["test_id", "text", "text_contains", "label", "placeholder", "role"] },
-                    "value": { "type": "string", "description": "Selector value (e.g. testID 'login_submit_btn', text 'Sign In', or role 'button')" },
+                    "by": { "type": "string", "enum": ["id", "test_id", "text", "text_contains", "label", "placeholder", "role"] },
+                    "value": { "type": "string", "description": "Selector value (e.g. testID 'login_submit_btn', text 'Sign In', or role 'button'; optional for 'press_back')" },
                     "role_text": { "type": "string", "description": "Optional text filter when `by == 'role'`" },
                     "action": {
                         "type": "string",
@@ -923,13 +1118,19 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "scroll_until_visible", "press_back",
                             "assert_visible", "assert_not_visible",
                             "expect_visible", "expect_not_visible", "expect_enabled",
-                            "expect_disabled", "expect_checked", "expect_have_text",
-                            "expect_contain_text", "expect_have_count"
+                            "expect_disabled", "expect_checked", "expect_not_checked",
+                            "expect_focused", "expect_have_text", "expect_contain_text",
+                            "expect_match_text", "expect_have_count"
                         ]
                     },
                     "text": { "type": "string", "description": "Text to enter or assert" },
+                    "pattern": { "type": "string", "description": "Regex pattern for expect_match_text" },
                     "count": { "type": "integer", "description": "Expected element count for expect_have_count" },
                     "clear_first": { "type": "boolean", "default": true },
+                    "dx": { "type": "integer", "description": "Horizontal swipe delta in px for swipe / scroll_until_visible" },
+                    "dy": { "type": "integer", "description": "Vertical swipe delta in px for swipe / scroll_until_visible" },
+                    "duration_ms": { "type": "integer", "description": "Gesture duration in ms for long_press / swipe / scroll_until_visible" },
+                    "max_swipes": { "type": "integer", "description": "Maximum swipe iterations for scroll_until_visible" },
                     "timeout_ms": { "type": "integer" }
                 }
             }
@@ -1243,6 +1444,229 @@ mod tests {
         client_w.shutdown().await.unwrap();
         drop(client_w);
         drop(client_lines);
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_stub_override_roles_press_back_lifecycle_and_content_length_framing() {
+        // 1. Verify `build_compact_llm_ui_digest` strips Android SystemUI & soft keyboard noise while keeping SystemAlert dialogs
+        let mut arena = oxium_protocol::UiArenaSnapshot::new(100, 1080, 2400, "com.shop.app");
+        let root = arena.push_node(oxium_protocol::NodeBuilder {
+            role: UiRole::Window,
+            bounds: oxium_protocol::RectI16::new(0, 0, 1080, 2400),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Text,
+            window_layer: oxium_protocol::WindowLayer::SystemAlert,
+            flags: oxium_protocol::node_flags::VISIBLE,
+            bounds: oxium_protocol::RectI16::new(0, 0, 1080, 80),
+            test_id: Some("com.android.systemui:id/status_bar_clock"),
+            text: Some("12:00"),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Button,
+            window_layer: oxium_protocol::WindowLayer::Keyboard,
+            flags: oxium_protocol::node_flags::VISIBLE | oxium_protocol::node_flags::CLICKABLE,
+            bounds: oxium_protocol::RectI16::new(0, 1800, 108, 150),
+            text: Some("q"),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Button,
+            window_layer: oxium_protocol::WindowLayer::SystemAlert,
+            flags: oxium_protocol::node_flags::VISIBLE | oxium_protocol::node_flags::CLICKABLE,
+            bounds: oxium_protocol::RectI16::new(100, 1000, 880, 140),
+            test_id: Some("com.android.permissioncontroller:id/permission_allow_button"),
+            text: Some("Allow"),
+            ..Default::default()
+        });
+        let digest = build_compact_llm_ui_digest(&arena);
+        let elems = digest["semantic_elements"].as_array().unwrap();
+        assert_eq!(elems.len(), 1);
+        assert_eq!(
+            elems[0]["recommended_selector"],
+            "app.id(\"permission_allow_button\")"
+        );
+
+        // 2. Verify Content-Length LSP/MCP framing + stub override + all roles + press_back without selector
+        let (client_io, server_io) = tokio::io::duplex(256 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+        let mut client_buf = BufReader::new(client_r);
+
+        let server_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(server_r), server_w)
+                .await
+                .unwrap();
+        });
+
+        // Send initialize using Content-Length header framing!
+        let init_body = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+        let framed = format!("Content-Length: {}\r\n\r\n", init_body.len());
+        client_w.write_all(framed.as_bytes()).await.unwrap();
+        client_w.write_all(init_body).await.unwrap();
+        client_w.flush().await.unwrap();
+
+        let mut hdr_line = String::new();
+        client_buf.read_line(&mut hdr_line).await.unwrap();
+        assert!(
+            hdr_line.to_ascii_lowercase().starts_with("content-length:"),
+            "expected Content-Length reply header, got: {hdr_line}"
+        );
+        let len: usize = hdr_line
+            .split_once(':')
+            .unwrap()
+            .1
+            .trim()
+            .parse()
+            .unwrap();
+        let mut sep = String::new();
+        client_buf.read_line(&mut sep).await.unwrap();
+        let mut body_bytes = vec![0u8; len];
+        tokio::io::AsyncReadExt::read_exact(&mut client_buf, &mut body_bytes)
+            .await
+            .unwrap();
+        let init_val: Value = serde_json::from_slice(&body_bytes).unwrap();
+        assert_eq!(init_val["result"]["serverInfo"]["name"], "oxium-mcp");
+
+        async fn rpc_line(
+            w: &mut (impl AsyncWrite + Unpin),
+            r: &mut (impl AsyncBufRead + Unpin),
+            req: Value,
+        ) -> Value {
+            let mut line = serde_json::to_vec(&req).unwrap();
+            line.push(b'\n');
+            w.write_all(&line).await.unwrap();
+            w.flush().await.unwrap();
+            let mut out = String::new();
+            r.read_line(&mut out).await.unwrap();
+            serde_json::from_str(&out).unwrap()
+        }
+
+        // Stub 401 first, then override with 200 (passing `"json_body": null` on a text test or valid json_body)
+        rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":2,"method":"tools/call",
+                "params":{"name":"oxium_network_stub","arguments":{"method":"POST","url_path":"/v1/auth/login","status":401,"json_body":{"error":"denied"}}}
+            }),
+        )
+        .await;
+        rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":3,"method":"tools/call",
+                "params":{"name":"oxium_network_stub","arguments":{"method":"POST","url_path":"/v1/auth/login","status":200,"json_body":{"user":"Override","balance":"$500.00"}}}
+            }),
+        )
+        .await;
+
+        let type_res = rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":4,"method":"tools/call",
+                "params":{"name":"oxium_act","arguments":{"by":"test_id","value":"email_input","action":"type_text","text":"a@b.io","clear_first":true}}
+            }),
+        )
+        .await;
+        let type_json: Value =
+            serde_json::from_str(type_res["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert!(
+            type_json["python_dsl"]
+                .as_str()
+                .unwrap()
+                .contains("clear_first=True")
+        );
+
+        rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":5,"method":"tools/call",
+                "params":{"name":"oxium_act","arguments":{"by":"test_id","value":"login_submit_btn","action":"tap"}}
+            }),
+        )
+        .await;
+
+        // `by="role", value="list_item", action="expect_have_count", count=3` must succeed and emit Python DSL!
+        let role_res = rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":6,"method":"tools/call",
+                "params":{"name":"oxium_act","arguments":{"by":"role","value":"list_item","action":"expect_have_count","count":3}}
+            }),
+        )
+        .await;
+        assert_eq!(role_res["result"]["isError"], false);
+        let role_json: Value =
+            serde_json::from_str(role_res["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(
+            role_json["python_dsl"],
+            "expect(app.role(\"list_item\")).to_have_count(3)"
+        );
+
+        // `oxium_act(action="press_back")` WITHOUT `by`/`value` must succeed!
+        let back_res = rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":7,"method":"tools/call",
+                "params":{"name":"oxium_act","arguments":{"action":"press_back"}}
+            }),
+        )
+        .await;
+        assert_eq!(back_res["result"]["isError"], false);
+
+        // Navigate via deep link, then call `oxium_app_lifecycle(op="press_back")` and ensure `app.press_back()` is recorded!
+        rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":8,"method":"tools/call",
+                "params":{"name":"oxium_app_lifecycle","arguments":{"op":"open_deep_link","url":"oxium://dashboard?user=Deep"}}
+            }),
+        )
+        .await;
+        rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":9,"method":"tools/call",
+                "params":{"name":"oxium_app_lifecycle","arguments":{"op":"press_back"}}
+            }),
+        )
+        .await;
+
+        let gen_res = rpc_line(
+            &mut client_w,
+            &mut client_buf,
+            json!({
+                "jsonrpc":"2.0","id":10,"method":"tools/call",
+                "params":{"name":"oxium_generate_spec","arguments":{"test_name":"override_and_back"}}
+            }),
+        )
+        .await;
+        let gen_val: Value =
+            serde_json::from_str(gen_res["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        let py_spec = gen_val["pytest_spec_code"].as_str().unwrap();
+        assert_eq!(py_spec.matches("app.press_back()").count(), 2);
+
+        client_w.shutdown().await.unwrap();
+        drop(client_w);
+        drop(client_buf);
         server_task.await.unwrap();
     }
 }

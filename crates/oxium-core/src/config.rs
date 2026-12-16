@@ -45,7 +45,52 @@ impl OxiumConfig {
         let p = path.as_ref();
         let content =
             fs::read_to_string(p).map_err(|e| ConfigError::Io(p.display().to_string(), e))?;
-        Ok(toml::from_str(&content)?)
+        let mut cfg: Self = toml::from_str(&content)?;
+        if let Some(parent) = p.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            for dir in &mut cfg.network.wiremock_dirs {
+                if !Path::new(dir.as_str()).is_absolute() && !Path::new(dir.as_str()).exists() {
+                    let candidate = parent.join(&dir);
+                    if candidate.exists() {
+                        *dir = candidate.to_string_lossy().into_owned();
+                    }
+                }
+            }
+        }
+        Ok(cfg)
+    }
+
+    /// Loads `OxiumConfig` from an explicit `config_path`, falling back to `OXIUM_CONFIG` env var,
+    /// `./oxium.toml`, or `OxiumConfig::default()`, and applies optional `report_dir` / `OXIUM_REPORT_DIR`.
+    pub fn load_or_env(
+        config_path: Option<&str>,
+        report_dir: Option<&str>,
+    ) -> Result<Self, ConfigError> {
+        let env_cfg = std::env::var("OXIUM_CONFIG").ok();
+        let chosen_cfg = config_path
+            .filter(|s| !s.is_empty())
+            .or_else(|| env_cfg.as_deref().filter(|s| !s.is_empty()));
+
+        let mut cfg = match chosen_cfg {
+            Some(p) if Path::new(p).exists() => Self::from_file(p)?,
+            _ => {
+                if Path::new("oxium.toml").exists() {
+                    Self::from_file("oxium.toml")?
+                } else {
+                    Self::default()
+                }
+            }
+        };
+
+        let env_rep = std::env::var("OXIUM_REPORT_DIR").ok();
+        if let Some(dir) = report_dir
+            .filter(|s| !s.is_empty())
+            .or_else(|| env_rep.as_deref().filter(|s| !s.is_empty()))
+        {
+            cfg.reporting.output_dir = dir.to_owned();
+        }
+        Ok(cfg)
     }
 }
 

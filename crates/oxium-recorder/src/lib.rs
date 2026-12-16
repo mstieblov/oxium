@@ -70,14 +70,19 @@ impl CausalRecorder {
         touches.sort_by_key(|t| t.mono_ms);
         exchanges.sort_by_key(|e| e.started_mono_ms);
 
-        let mut steps = Vec::with_capacity(touches.len());
-        for (i, touch) in touches.iter().enumerate() {
-            let window_start = touch.mono_ms;
-            let window_end = touches.get(i + 1).map_or(u64::MAX, |next| next.mono_ms);
+        // Coalesce Android/iOS live typing bursts (focus Tap + incremental per-keystroke TypeText on same selector)
+        // while preserving the earliest `window_start` so mid-typing debounced HTTP calls remain correlated.
+        let coalesced = coalesce_typing_bursts(touches);
+
+        let mut steps = Vec::with_capacity(coalesced.len());
+        for (i, (window_start, touch)) in coalesced.iter().enumerate() {
+            let window_end = coalesced
+                .get(i + 1)
+                .map_or(u64::MAX, |(next_start, _)| *next_start);
 
             let triggered: Vec<CapturedExchange> = exchanges
                 .iter()
-                .filter(|ex| ex.started_mono_ms >= window_start && ex.started_mono_ms < window_end)
+                .filter(|ex| ex.started_mono_ms >= *window_start && ex.started_mono_ms < window_end)
                 .cloned()
                 .collect();
 
@@ -88,16 +93,43 @@ impl CausalRecorder {
             });
         }
 
+        // Group repeated HTTP calls to the exact same `(method, host, path_and_query)` in first-seen order
+        // so stateful retries (`503 -> 200`) or polling loops emit a single replayable `responseSequence` stub.
+        let mut grouped_exchanges: Vec<((String, String, String), Vec<&CapturedExchange>)> =
+            Vec::new();
+        for ex in &exchanges {
+            let key = (
+                ex.method.to_ascii_uppercase(),
+                ex.host.to_ascii_lowercase(),
+                ex.path_and_query.clone(),
+            );
+            if let Some((_, bucket)) = grouped_exchanges.iter_mut().find(|(k, _)| k == &key) {
+                bucket.push(ex);
+            } else {
+                grouped_exchanges.push((key, vec![ex]));
+            }
+        }
+
         let mut wiremock_mappings = Vec::new();
-        for (idx, ex) in exchanges.iter().enumerate() {
+        for (idx, (_, group)) in grouped_exchanges.into_iter().enumerate() {
+            let first = group[0];
             let slug = sanitize_slug(&format!(
                 "{:03}_{}_{}",
                 idx + 1,
-                ex.method.to_ascii_lowercase(),
-                ex.path_and_query
+                first.method.to_ascii_lowercase(),
+                first.path_and_query
             ));
             let file_name = format!("{slug}.json");
-            let mapping = ex.to_wiremock_mapping(&self.redact_headers);
+            let mut mapping = first.to_wiremock_mapping(&self.redact_headers);
+            if group.len() > 1 {
+                let seq: Vec<_> = group
+                    .iter()
+                    .map(|ex| ex.to_wiremock_mapping(&self.redact_headers).response)
+                    .collect();
+                if seq.windows(2).any(|pair| pair[0] != pair[1]) {
+                    mapping.response_sequence = seq;
+                }
+            }
             wiremock_mappings.push((file_name, mapping));
         }
 
@@ -240,10 +272,17 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 "    # Correlated MITM traffic: {} {} -> {} ({}ms)\n",
                 ex.method, path_only, ex.response_status, ex.duration_ms
             ));
-            out.push_str(&format!(
-                "    expect(net).to_have_called({:?}, {:?})\n",
-                ex.method, path_only
-            ));
+        }
+        for (method, path_only, count) in summarize_step_calls(&step.triggered_exchanges) {
+            if count > 1 {
+                out.push_str(&format!(
+                    "    expect(net).to_have_called({method:?}, {path_only:?}, times={count})\n"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "    expect(net).to_have_called({method:?}, {path_only:?})\n"
+                ));
+            }
         }
 
         if let Some(landmark) = &step.touch.post_landmark {
@@ -355,10 +394,17 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 "  // Correlated MITM traffic: {} {} -> {} ({}ms)\n",
                 ex.method, path_only, ex.response_status, ex.duration_ms
             ));
-            out.push_str(&format!(
-                "  await expect(net).toHaveCalled({:?}, {:?});\n",
-                ex.method, path_only
-            ));
+        }
+        for (method, path_only, count) in summarize_step_calls(&step.triggered_exchanges) {
+            if count > 1 {
+                out.push_str(&format!(
+                    "  await expect(net).toHaveCalled({method:?}, {path_only:?}, {{ times: {count} }});\n"
+                ));
+            } else {
+                out.push_str(&format!(
+                    "  await expect(net).toHaveCalled({method:?}, {path_only:?});\n"
+                ));
+            }
         }
 
         if let Some(landmark) = &step.touch.post_landmark {
@@ -395,6 +441,58 @@ fn render_ts_expect_condition(expr: &str, cond: &ExpectCondition) -> String {
             format!("expect({expr}).toHaveCount({count})")
         }
     }
+}
+
+fn coalesce_typing_bursts(touches: Vec<RecordedTouchEvent>) -> Vec<(u64, RecordedTouchEvent)> {
+    let mut out: Vec<(u64, RecordedTouchEvent)> = Vec::with_capacity(touches.len());
+    for ev in touches {
+        let should_merge = if let Some((_, prev)) = out.last() {
+            prev.selector == ev.selector
+                && prev.post_landmark.is_none()
+                && match (&prev.action, &ev.action) {
+                    (AtomicAction::Tap, AtomicAction::TypeText { .. }) => true,
+                    (
+                        AtomicAction::TypeText {
+                            clear_first: true, ..
+                        },
+                        AtomicAction::TypeText {
+                            clear_first: true, ..
+                        },
+                    ) => true,
+                    _ => false,
+                }
+        } else {
+            false
+        };
+
+        if should_merge {
+            if let Some((_, prev)) = out.last_mut() {
+                *prev = ev;
+            }
+        } else {
+            out.push((ev.mono_ms, ev));
+        }
+    }
+    out
+}
+
+fn summarize_step_calls(exchanges: &[CapturedExchange]) -> Vec<(&str, &str, usize)> {
+    let mut summary: Vec<(&str, &str, usize)> = Vec::new();
+    for ex in exchanges {
+        let path_only = ex
+            .path_and_query
+            .split_once('?')
+            .map_or(ex.path_and_query.as_str(), |(p, _)| p);
+        if let Some(entry) = summary
+            .iter_mut()
+            .find(|(m, p, _)| m.eq_ignore_ascii_case(&ex.method) && *p == path_only)
+        {
+            entry.2 += 1;
+        } else {
+            summary.push((ex.method.as_str(), path_only, 1));
+        }
+    }
+    summary
 }
 
 fn sanitize_slug(input: &str) -> String {
@@ -519,5 +617,110 @@ mod tests {
         let ts_disk = std::fs::read_to_string(tmp.join("checkout.test.ts")).unwrap();
         assert!(ts_disk.contains("await app.id(\"pay_btn\").tap();"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn coalesces_android_typing_burst_and_stateful_retry_into_response_sequence() {
+        let recorder = CausalRecorder::default();
+
+        // Simulate Android AccessibilityEvent stream: initial Tap on EditText + per-keystroke TYPE_VIEW_TEXT_CHANGED,
+        // followed by tapping Pay Now which triggers a 503 -> 200 retry sequence.
+        let touches = vec![
+            RecordedTouchEvent {
+                mono_ms: 100,
+                x: 500,
+                y: 400,
+                action: AtomicAction::Tap,
+                selector: Selector::test_id("email"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 140,
+                x: 500,
+                y: 400,
+                action: AtomicAction::TypeText {
+                    text: "a".into(),
+                    clear_first: true,
+                },
+                selector: Selector::test_id("email"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 190,
+                x: 500,
+                y: 400,
+                action: AtomicAction::TypeText {
+                    text: "al".into(),
+                    clear_first: true,
+                },
+                selector: Selector::test_id("email"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 260,
+                x: 500,
+                y: 400,
+                action: AtomicAction::TypeText {
+                    text: "alice@corp.io".into(),
+                    clear_first: true,
+                },
+                selector: Selector::test_id("email"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 600,
+                x: 500,
+                y: 900,
+                action: AtomicAction::Tap,
+                selector: Selector::test_id("pay_btn"),
+                post_landmark: Some(Selector::text("Payment confirmed")),
+            },
+        ];
+
+        let mut retry_503 = mk_exchange(620, "POST", "/v2/payments", 503);
+        retry_503.response_body = r#"{"error":"retry"}"#.into();
+        let mut retry_200 = mk_exchange(680, "POST", "/v2/payments", 200);
+        retry_200.response_body = r#"{"message":"Payment confirmed"}"#.into();
+
+        // Debounced validation fired mid-typing at 170ms must stay correlated with the coalesced email TypeText step!
+        let mid_typing_check = mk_exchange(170, "POST", "/v1/validate-email", 200);
+
+        let art = recorder.correlate_and_generate(
+            "android_live_retry",
+            touches,
+            vec![mid_typing_check, retry_503, retry_200],
+        );
+
+        // 4 typing events (Tap + 3 incremental TypeText) coalesce into 1 clean TypeText step -> 2 steps total
+        assert_eq!(art.steps.len(), 2);
+        assert_eq!(
+            art.steps[0].touch.action,
+            AtomicAction::TypeText {
+                text: "alice@corp.io".into(),
+                clear_first: true,
+            }
+        );
+        assert_eq!(art.steps[0].triggered_exchanges.len(), 1);
+
+        // Two POST /v2/payments exchanges (503 then 200) coalesce into 1 stateful WireMockMapping with responseSequence!
+        assert_eq!(art.wiremock_mappings.len(), 2);
+        let (_, pay_mapping) = art
+            .wiremock_mappings
+            .iter()
+            .find(|(_, m)| m.request.url.as_deref() == Some("/v2/payments"))
+            .expect("payments mapping must exist");
+        assert_eq!(pay_mapping.response_sequence.len(), 2);
+        assert_eq!(pay_mapping.response_sequence[0].status, 503);
+        assert_eq!(pay_mapping.response_sequence[1].status, 200);
+
+        // Spec code emits `times=2` instead of duplicate `to_have_called` lines!
+        assert!(
+            art.pytest_spec_code
+                .contains("expect(net).to_have_called(\"POST\", \"/v2/payments\", times=2)")
+        );
+        assert!(
+            art.typescript_spec_code
+                .contains("await expect(net).toHaveCalled(\"POST\", \"/v2/payments\", { times: 2 });")
+        );
     }
 }

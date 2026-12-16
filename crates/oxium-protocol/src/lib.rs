@@ -265,4 +265,44 @@ mod tests {
         assert_eq!(&plain[plain.len() - 8..plain.len() - 4], b"IEND");
         assert_ne!(plain, highlighted);
     }
+
+    #[test]
+    fn duplicate_library_testid_falls_back_to_unique_accessibility_label() {
+        let mut arena = UiArenaSnapshot::new(100, 1080, 2400, "com.wdiodemoapp");
+        let root = arena.push_node(NodeBuilder {
+            role: UiRole::Window,
+            bounds: RectI16::new(0, 0, 1080, 2400),
+            ..Default::default()
+        });
+        // React Native Elements stamps `RNE__Input__text-input` on BOTH inputs, while `label` is unique!
+        let email = arena.push_node(NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::TextInput,
+            flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::EDITABLE,
+            bounds: RectI16::new(180, 779, 820, 120),
+            test_id: Some("RNE__Input__text-input"),
+            label: Some("input-email"),
+            placeholder: Some("Email"),
+            ..Default::default()
+        });
+        let password = arena.push_node(NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::TextInput,
+            flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::EDITABLE,
+            bounds: RectI16::new(180, 1019, 820, 120),
+            test_id: Some("RNE__Input__text-input"),
+            label: Some("input-password"),
+            placeholder: Some("Password"),
+            ..Default::default()
+        });
+
+        assert_eq!(
+            synthesize_resilient_selector(&arena, email as usize),
+            Selector::label("input-email")
+        );
+        assert_eq!(
+            synthesize_resilient_selector(&arena, password as usize),
+            Selector::label("input-password")
+        );
+    }
 }

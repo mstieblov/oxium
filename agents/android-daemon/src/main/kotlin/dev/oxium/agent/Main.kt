@@ -15,21 +15,26 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.Display
 import android.view.InputDevice
+import android.view.KeyCharacterMap
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InputStreamReader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.regex.Pattern
+import kotlin.math.hypot
 
 /**
  * Oxium Android Shell-Privilege Micro-Daemon (`UID 2000` via `app_process`).
@@ -61,8 +66,20 @@ object Main {
     private const val NONE_IDX: Int = -1 // 0xFFFF_FFFF unsigned u32
 
     private val recordMode = AtomicBoolean(false)
+    private val lastEvdevTouchMs = AtomicLong(0L)
     private val activeOutputs = CopyOnWriteArrayList<DataOutputStream>()
     private val daemonEpochMs: Long = SystemClock.uptimeMillis()
+    @Volatile private var evdevProcess: Process? = null
+    @Volatile private var cachedPreTouchSnap: LiveSnapshot? = null
+
+    private data class TouchAxisRange(
+        val minX: Int,
+        val maxX: Int,
+        val initX: Int,
+        val minY: Int,
+        val maxY: Int,
+        val initY: Int
+    )
 
     private data class CapturedNode(
         val idx: Int,
@@ -158,25 +175,378 @@ object Main {
         }
 
         val connectFlags = if (coexisting) UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES else 0
-        try {
-            val connectWithFlags = UiAutomation::class.java
-                .getDeclaredMethod("connect", Int::class.javaPrimitiveType)
-                .apply { isAccessible = true }
-            connectWithFlags.invoke(uiAuto, connectFlags)
-        } catch (_: NoSuchMethodException) {
-            val connectNoArgs = UiAutomation::class.java
-                .getDeclaredMethod("connect")
-                .apply { isAccessible = true }
-            connectNoArgs.invoke(uiAuto)
+        var lastErr: Throwable? = null
+        for (attempt in 1..8) {
+            try {
+                try {
+                    val connectWithFlags = UiAutomation::class.java
+                        .getDeclaredMethod("connect", Int::class.javaPrimitiveType)
+                        .apply { isAccessible = true }
+                    connectWithFlags.invoke(uiAuto, connectFlags)
+                } catch (_: NoSuchMethodException) {
+                    val connectNoArgs = UiAutomation::class.java
+                        .getDeclaredMethod("connect")
+                        .apply { isAccessible = true }
+                    connectNoArgs.invoke(uiAuto)
+                }
+                lastErr = null
+                break
+            } catch (t: Throwable) {
+                // AccessibilityManagerService may take ~150-300ms to process Binder death of a previous UiAutomation session
+                lastErr = t
+                Thread.sleep(150L)
+            }
         }
+        if (lastErr != null) throw lastErr
 
         uiAuto.serviceInfo = uiAuto.serviceInfo?.apply {
+            eventTypes = AccessibilityEvent.TYPES_ALL_MASK
             flags = flags or
                 AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
                 AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
         }
         return uiAuto
+    }
+
+    /**
+     * Enables or disables live recording (`AccessibilityEvent` + kernel `/dev/input/event*` `getevent` stream).
+     */
+    @Synchronized
+    private fun setRecordMode(uiAuto: UiAutomation, enabled: Boolean) {
+        val wasEnabled = recordMode.getAndSet(enabled)
+        if (enabled && !wasEnabled) {
+            cachedPreTouchSnap = try {
+                captureLiveSnapshot(uiAuto, retainRefs = false)
+            } catch (_: Throwable) {
+                null
+            }
+            startEvdevTouchRecorder(uiAuto)
+        } else if (!enabled) {
+            stopEvdevTouchRecorder()
+            cachedPreTouchSnap = null
+        }
+    }
+
+    private fun stopEvdevTouchRecorder() {
+        val proc = evdevProcess
+        evdevProcess = null
+        try {
+            proc?.destroy()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun discoverTouchAxisRanges(): Map<String, TouchAxisRange> {
+        val ranges = HashMap<String, TouchAxisRange>()
+        try {
+            val proc = ProcessBuilder("getevent", "-lp").redirectErrorStream(true).start()
+            val lines = proc.inputStream.bufferedReader(StandardCharsets.UTF_8).readLines()
+            proc.waitFor()
+
+            var curDev: String? = null
+            var minX = 0
+            var maxX = 0
+            var initX = 0
+            var minY = 0
+            var maxY = 0
+            var initY = 0
+            var hasX = false
+            var hasY = false
+
+            fun commitCurrent() {
+                val dev = curDev
+                if (dev != null && hasX && hasY && maxX > minX && maxY > minY) {
+                    ranges[dev] = TouchAxisRange(minX, maxX, initX, minY, maxY, initY)
+                }
+            }
+
+            val rangeRegex = Pattern.compile("value\\s+(-?\\d+),\\s+min\\s+(-?\\d+),\\s+max\\s+(-?\\d+)")
+            for (line in lines) {
+                val trimmed = line.trim()
+                if (trimmed.startsWith("add device ")) {
+                    commitCurrent()
+                    curDev = trimmed.substringAfter(": ", "").trim().takeIf { it.isNotEmpty() }
+                    hasX = false
+                    hasY = false
+                } else if (curDev != null && (trimmed.startsWith("ABS_MT_POSITION_X") || (!hasX && trimmed.contains("ABS_X ")))) {
+                    val m = rangeRegex.matcher(trimmed)
+                    if (m.find()) {
+                        initX = m.group(1)?.toIntOrNull() ?: 0
+                        minX = m.group(2)?.toIntOrNull() ?: 0
+                        maxX = m.group(3)?.toIntOrNull() ?: 0
+                        hasX = true
+                    }
+                } else if (curDev != null && (trimmed.startsWith("ABS_MT_POSITION_Y") || (!hasY && trimmed.contains("ABS_Y ")))) {
+                    val m = rangeRegex.matcher(trimmed)
+                    if (m.find()) {
+                        initY = m.group(1)?.toIntOrNull() ?: 0
+                        minY = m.group(2)?.toIntOrNull() ?: 0
+                        maxY = m.group(3)?.toIntOrNull() ?: 0
+                        hasY = true
+                    }
+                }
+            }
+            commitCurrent()
+        } catch (_: Throwable) {
+        }
+        return ranges
+    }
+
+    /**
+     * Captures physical & emulator touchscreen gestures directly from `/dev/input/event*` via `getevent -l`
+     * (accessible to `UID 2000` `shell` / `GID 1004` `input` on unrooted retail Android phones and emulators),
+     * ensuring React Native `<Pressable>`, Jetpack Compose `Modifier.clickable`, Flutter, and WebView taps
+     * are recorded even when views do not emit `AccessibilityEvent.TYPE_VIEW_CLICKED`.
+     */
+    private fun startEvdevTouchRecorder(uiAuto: UiAutomation) {
+        stopEvdevTouchRecorder()
+        val axisMap = discoverTouchAxisRanges()
+        if (axisMap.isEmpty()) return
+
+        val proc = try {
+            ProcessBuilder("getevent", "-l").redirectErrorStream(true).start()
+        } catch (_: Throwable) {
+            return
+        }
+        evdevProcess = proc
+
+        Thread {
+            class DevTouchState(
+                var curX: Int,
+                var curY: Int,
+                var active: Boolean = false,
+                var downX: Int = 0,
+                var downY: Int = 0,
+                var downMs: Long = 0L,
+                var sawXInTouch: Boolean = false,
+                var sawYInTouch: Boolean = false,
+                var sawDownPending: Boolean = false,
+                var sawUpPending: Boolean = false,
+                var preSnap: LiveSnapshot? = null
+            )
+
+            val states = HashMap<String, DevTouchState>()
+            try {
+                BufferedReader(InputStreamReader(proc.inputStream, StandardCharsets.UTF_8)).use { reader ->
+                    while (recordMode.get()) {
+                        val rawLine = reader.readLine() ?: break
+                        val colonIdx = rawLine.indexOf(':')
+                        if (colonIdx <= 0) continue
+                        val dev = rawLine.substring(0, colonIdx).trim()
+                        val range = axisMap[dev] ?: continue
+                        val parts = rawLine.substring(colonIdx + 1).trim().split(Regex("\\s+"))
+                        if (parts.size < 3) continue
+
+                        val evType = parts[0]
+                        val evCode = parts[1]
+                        val evVal = parts[2]
+                        val st = states.getOrPut(dev) { DevTouchState(curX = range.initX, curY = range.initY) }
+
+                        when (evType) {
+                            "EV_ABS" -> when (evCode) {
+                                "ABS_MT_POSITION_X", "ABS_X" -> {
+                                    evVal.toLongOrNull(16)?.toInt()?.let {
+                                        st.curX = it
+                                        if (st.active && !st.sawXInTouch) {
+                                            st.downX = it
+                                        }
+                                        st.sawXInTouch = true
+                                    }
+                                }
+                                "ABS_MT_POSITION_Y", "ABS_Y" -> {
+                                    evVal.toLongOrNull(16)?.toInt()?.let {
+                                        st.curY = it
+                                        if (st.active && !st.sawYInTouch) {
+                                            st.downY = it
+                                        }
+                                        st.sawYInTouch = true
+                                    }
+                                }
+                                "ABS_MT_TRACKING_ID" -> {
+                                    if (evVal.equals("ffffffff", ignoreCase = true)) {
+                                        if (st.active) st.sawUpPending = true
+                                    } else if (!st.active) {
+                                        st.sawDownPending = true
+                                    }
+                                }
+                            }
+                            "EV_KEY" -> if (evCode == "BTN_TOUCH") {
+                                if (evVal == "DOWN" || evVal == "00000001") {
+                                    if (!st.active) st.sawDownPending = true
+                                } else if (evVal == "UP" || evVal == "00000000") {
+                                    if (st.active) st.sawUpPending = true
+                                }
+                            }
+                            "EV_SYN" -> if (evCode == "SYN_REPORT") {
+                                if (st.sawDownPending) {
+                                    st.sawDownPending = false
+                                    st.active = true
+                                    st.downX = st.curX
+                                    st.downY = st.curY
+                                    st.downMs = SystemClock.uptimeMillis()
+                                    st.preSnap = try {
+                                        captureLiveSnapshot(uiAuto, retainRefs = false)
+                                    } catch (_: Throwable) {
+                                        cachedPreTouchSnap
+                                    }
+                                }
+                                if (st.sawUpPending) {
+                                    st.sawUpPending = false
+                                    st.active = false
+                                    st.sawXInTouch = false
+                                    st.sawYInTouch = false
+                                    val upMs = SystemClock.uptimeMillis()
+                                    val snap = st.preSnap ?: cachedPreTouchSnap ?: try {
+                                        captureLiveSnapshot(uiAuto, retainRefs = false)
+                                    } catch (_: Throwable) {
+                                        null
+                                    }
+                                    st.preSnap = null
+                                    if (snap != null) {
+                                        val downPx = scaleAxis(st.downX, range.minX, range.maxX, snap.screenWidth)
+                                        val downPy = scaleAxis(st.downY, range.minY, range.maxY, snap.screenHeight)
+                                        val upPx = scaleAxis(st.curX, range.minX, range.maxX, snap.screenWidth)
+                                        val upPy = scaleAxis(st.curY, range.minY, range.maxY, snap.screenHeight)
+                                        val hit = hitTestSnapshot(snap, downPx, downPy)
+                                        // Ignore soft-keyboard (`layer == 3`) key taps — `TYPE_VIEW_TEXT_CHANGED` records typed text semantically!
+                                        if (hit != null && hit.layer != 3) {
+                                            lastEvdevTouchMs.set(upMs)
+                                            val dx = upPx - downPx
+                                            val dy = upPy - downPy
+                                            val heldMs = (upMs - st.downMs).coerceAtLeast(10L)
+                                            val actionJson = when {
+                                                hypot(dx.toDouble(), dy.toDouble()) >= 48.0 ->
+                                                    JSONObject()
+                                                        .put("op", "swipe")
+                                                        .put("dx", dx.coerceIn(-32768, 32767))
+                                                        .put("dy", dy.coerceIn(-32768, 32767))
+                                                        .put("duration_ms", heldMs.coerceIn(120L, 1500L))
+                                                heldMs >= 500L ->
+                                                    JSONObject()
+                                                        .put("op", "long_press")
+                                                        .put("duration_ms", heldMs.coerceIn(500L, 3000L))
+                                                else -> JSONObject().put("op", "tap")
+                                            }
+                                            val selectorJson = synthesizeSelectorJson(
+                                                snap = snap,
+                                                testId = hit.testId,
+                                                label = hit.label,
+                                                text = if (roleSnakeName(hit.role) == "text_input") null else hit.text,
+                                                placeholder = hit.placeholder,
+                                                roleSnake = roleSnakeName(hit.role)
+                                            )
+                                            emitRecordedTouchFrame(downPx, downPy, actionJson, selectorJson)
+                                            // Refresh pre-touch snapshot after UI reacts to the gesture
+                                            Thread {
+                                                try {
+                                                    Thread.sleep(180L)
+                                                    if (recordMode.get()) {
+                                                        cachedPreTouchSnap = captureLiveSnapshot(uiAuto, retainRefs = false)
+                                                    }
+                                                } catch (_: Throwable) {
+                                                }
+                                            }.apply { isDaemon = true; start() }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }.apply {
+            name = "OxiumEvdevRecorder"
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun scaleAxis(raw: Int, minVal: Int, maxVal: Int, screenSpan: Int): Int {
+        val span = (maxVal - minVal).coerceAtLeast(1)
+        val scaled = ((raw - minVal).toLong() * screenSpan.toLong()) / span.toLong()
+        return scaled.toInt().coerceIn(0, (screenSpan - 1).coerceAtLeast(0))
+    }
+
+    private fun hitTestSnapshot(snap: LiveSnapshot, x: Int, y: Int): CapturedNode? {
+        fun nodeScore(n: CapturedNode): Int {
+            if (n.testId == "android:id/content" || n.testId?.endsWith(":id/action_bar_root") == true) {
+                return -1
+            }
+            val isInteractive = n.isClickable || n.isEditable ||
+                n.role.toInt() == 3 || n.role.toInt() == 5 || n.role.toInt() == 8 || n.role.toInt() == 9
+            val hasIdent = !n.testId.isNullOrEmpty() || !n.label.isNullOrEmpty() || !n.placeholder.isNullOrEmpty()
+            val hasAnySemantics = hasIdent || !n.text.isNullOrEmpty()
+            return when {
+                isInteractive && hasIdent -> 4
+                isInteractive && hasAnySemantics -> 3
+                hasIdent && n.role.toInt() != 7 && n.bounds.width() * n.bounds.height() < (snap.screenWidth * snap.screenHeight / 2) -> 2
+                hasAnySemantics && n.role.toInt() != 7 -> 1
+                else -> 0
+            }
+        }
+
+        var best: CapturedNode? = null
+        var bestScore = -1
+        var bestArea = Long.MAX_VALUE
+        for (node in snap.nodes) {
+            if (!node.isVisible) continue
+            if (!node.bounds.contains(x, y)) continue
+            val score = nodeScore(node)
+            if (node.layer != 3 && score <= 0) continue
+            val area = node.bounds.width().toLong() * node.bounds.height().toLong()
+            val replace = if (best == null) {
+                true
+            } else if (node.layer != best.layer) {
+                node.layer > best.layer
+            } else if (score != bestScore) {
+                score > bestScore
+            } else {
+                area <= bestArea
+            }
+            if (replace) {
+                best = node
+                bestScore = score
+                bestArea = area
+            }
+        }
+        var chosen = best ?: return null
+        // If leaf decoration view has no semantic attributes, climb up to nearest ancestor WITH real semantic identity
+        var hops = 0
+        while (hops < 10 &&
+            chosen.testId.isNullOrEmpty() &&
+            chosen.label.isNullOrEmpty() &&
+            chosen.text.isNullOrEmpty() &&
+            chosen.placeholder.isNullOrEmpty() &&
+            chosen.parentIdx != NONE_IDX
+        ) {
+            val parent = snap.nodes.getOrNull(chosen.parentIdx) ?: break
+            chosen = parent
+            if (!chosen.testId.isNullOrEmpty() || !chosen.label.isNullOrEmpty() || !chosen.placeholder.isNullOrEmpty()) {
+                break
+            }
+            hops++
+        }
+        return chosen
+    }
+
+    private fun emitRecordedTouchFrame(x: Int, y: Int, actionJson: JSONObject, selectorJson: JSONObject) {
+        val evJson = JSONObject()
+            .put("mono_ms", (SystemClock.uptimeMillis() - daemonEpochMs).coerceAtLeast(0L))
+            .put("x", x.coerceIn(-32768, 32767))
+            .put("y", y.coerceIn(-32768, 32767))
+            .put("action", actionJson)
+            .put("selector", selectorJson)
+            .put("post_landmark", JSONObject.NULL)
+
+        val payload = evJson.toString().toByteArray(StandardCharsets.UTF_8)
+        for (out in activeOutputs) {
+            try {
+                writeFrame(out, OP_EVENT_TOUCH_CAPTURED, 0, FLAG_STREAM_EVENT, payload)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /**
@@ -193,6 +563,12 @@ object Main {
             ) {
                 return@setOnAccessibilityEventListener
             }
+            // Deduplicate click/long-click already captured at touch-up by `OxiumEvdevRecorder`
+            if (type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+                SystemClock.uptimeMillis() - lastEvdevTouchMs.get() < 260L
+            ) {
+                return@setOnAccessibilityEventListener
+            }
 
             try {
                 val src = event.source ?: return@setOnAccessibilityEventListener
@@ -201,11 +577,35 @@ object Main {
                 val cx = rect.centerX()
                 val cy = rect.centerY()
 
+                val snap = cachedPreTouchSnap ?: try {
+                    captureLiveSnapshot(uiAuto, retainRefs = false)
+                } catch (_: Throwable) {
+                    null
+                }
                 val testId = extractNodeTestId(src)
+                if (type != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+                    (testId == "android:id/content" || testId?.endsWith(":id/action_bar_root") == true)
+                ) {
+                    return@setOnAccessibilityEventListener
+                }
                 val label = src.contentDescription?.toString()?.takeIf { it.isNotEmpty() }
                 val text = src.text?.toString()?.takeIf { it.isNotEmpty() }
+                val placeholder = if (Build.VERSION.SDK_INT >= 26) {
+                    src.hintText?.toString()?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
                 val roleName = roleSnakeName(classifyRole(src.className?.toString()))
-                val selectorJson = synthesizeSelectorJson(testId, label, text, roleName)
+                val ignoreCurrentText =
+                    type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED || roleName == "text_input"
+                val selectorJson = synthesizeSelectorJson(
+                    snap = snap,
+                    testId = testId,
+                    label = label,
+                    text = if (ignoreCurrentText) null else text,
+                    placeholder = placeholder,
+                    roleSnake = roleName
+                )
 
                 val actionJson = when (type) {
                     AccessibilityEvent.TYPE_VIEW_LONG_CLICKED ->
@@ -218,20 +618,11 @@ object Main {
                     else -> JSONObject().put("op", "tap")
                 }
 
-                val evJson = JSONObject()
-                    .put("mono_ms", (SystemClock.uptimeMillis() - daemonEpochMs).coerceAtLeast(0L))
-                    .put("x", cx.coerceIn(-32768, 32767))
-                    .put("y", cy.coerceIn(-32768, 32767))
-                    .put("action", actionJson)
-                    .put("selector", selectorJson)
-                    .put("post_landmark", JSONObject.NULL)
-
-                val payload = evJson.toString().toByteArray(StandardCharsets.UTF_8)
-                for (out in activeOutputs) {
-                    try {
-                        writeFrame(out, OP_EVENT_TOUCH_CAPTURED, 0, FLAG_STREAM_EVENT, payload)
-                    } catch (_: Throwable) {
-                    }
+                emitRecordedTouchFrame(cx, cy, actionJson, selectorJson)
+                cachedPreTouchSnap = try {
+                    captureLiveSnapshot(uiAuto, retainRefs = false)
+                } catch (_: Throwable) {
+                    cachedPreTouchSnap
                 }
             } catch (_: Throwable) {
             }
@@ -277,7 +668,7 @@ object Main {
                             OP_EXECUTE_ACTION -> executeAtomicActionJson(uiAuto, payload)
                             OP_SET_RECORD_MODE -> {
                                 val enabled = payload.isNotEmpty() && payload[0].toInt() != 0
-                                recordMode.set(enabled)
+                                setRecordMode(uiAuto, enabled)
                                 byteArrayOf(if (enabled) 1 else 0)
                             }
                             else -> throw IllegalArgumentException("Unsupported opcode: $opcode")
@@ -294,6 +685,9 @@ object Main {
                 // Socket reset / peer closed — keep daemon alive for subsequent sessions.
             } finally {
                 activeOutputs.remove(output)
+                if (activeOutputs.isEmpty()) {
+                    setRecordMode(uiAuto, false)
+                }
             }
         }
     }
@@ -417,7 +811,7 @@ object Main {
             .put("os_version", "API $sdk")
             .put("screen_width", size.x)
             .put("screen_height", size.y)
-            .put("agent_version", "0.2.0")
+            .put("agent_version", "0.2.4")
             .toString()
         return json.toByteArray(StandardCharsets.UTF_8)
     }
@@ -585,6 +979,8 @@ object Main {
         var capturedAppWindow = false
         for (win in windows) {
             val root = win.root ?: continue
+            // Skip Android SystemUI status-bar / navigation-bar chrome while keeping runtime permission dialogs
+            if (root.packageName?.toString() == "com.android.systemui") continue
             val layer = when (win.type) {
                 AccessibilityWindowInfo.TYPE_INPUT_METHOD -> 3
                 AccessibilityWindowInfo.TYPE_SYSTEM -> 2
@@ -690,7 +1086,9 @@ object Main {
                     }
                     if (stableStreak >= requiredStable) {
                         if (op == "press_back") {
+                            val preHash = snap.structuralHash
                             uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                            waitPostGestureSettle(uiAuto, preHash)
                         }
                         return buildActionResponseJson(
                             ok = true,
@@ -715,7 +1113,9 @@ object Main {
 
                     if (stableStreak >= requiredStable) {
                         if (op != "assert_visible" && op != "expect" && op != "scroll_until_visible") {
+                            val preHash = snap.structuralHash
                             performGestureOnTarget(uiAuto, target, actionObj)
+                            waitPostGestureSettle(uiAuto, preHash)
                         }
                         return buildActionResponseJson(
                             ok = true,
@@ -922,17 +1322,47 @@ object Main {
                 val text = actionObj.getString("text")
                 val clearFirst = actionObj.optBoolean("clear_first", true)
                 val live = target.liveRef
-                if (live != null) {
-                    live.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                val hadImeBefore = hasVisibleImeWindow(uiAuto)
+                // Tap first when unfocused so React Native Fabric, Jetpack Compose, and WebViews establish real View input focus
+                if (!target.isFocused) {
+                    injectTap(uiAuto, cx, cy)
+                    Thread.sleep(75L)
+                } else {
+                    live?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                }
+                if (clearFirst && !target.text.isNullOrEmpty() && live != null) {
+                    val clearArgs = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }
+                    live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
+                    Thread.sleep(25L)
+                }
+                val isPrintableAscii = text.isNotEmpty() && text.all { it.code in 0x20..0x7E }
+                val keyEvents = if (isPrintableAscii) {
+                    try {
+                        KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(text.toCharArray())
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                if (keyEvents != null) {
+                    for (ev in keyEvents) {
+                        uiAuto.injectInputEvent(ev, true)
+                    }
+                } else if (text.isNotEmpty() && live != null) {
                     val newValue = if (clearFirst || target.text.isNullOrEmpty()) text else (target.text + text)
                     val args = Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newValue)
                     }
-                    if (!live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                        injectTap(uiAuto, cx, cy)
-                    }
-                } else {
-                    injectTap(uiAuto, cx, cy)
+                    live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                }
+                // Dismiss soft keyboard if `type_text` opened it so bottom tabs & submit buttons are never occluded
+                Thread.sleep(45L)
+                if (!hadImeBefore && hasVisibleImeWindow(uiAuto)) {
+                    uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    Thread.sleep(60L)
                 }
             }
             "clear_text" -> {
@@ -976,29 +1406,88 @@ object Main {
         return obj.toString().toByteArray(StandardCharsets.UTF_8)
     }
 
+    private fun hasVisibleImeWindow(uiAuto: UiAutomation): Boolean {
+        return try {
+            uiAuto.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Waits briefly after a mutating gesture for the first frame reaction (up to ~140ms) and 2 stable frames
+     * so follow-up `oxium_inspect_ui` / `capture_arena` calls immediately observe the updated UI state.
+     */
+    private fun waitPostGestureSettle(uiAuto: UiAutomation, preHash: Long) {
+        val started = SystemClock.uptimeMillis()
+        var reacted = false
+        var prev = preHash
+        var settled = 0
+        while (SystemClock.uptimeMillis() - started < 240L) {
+            Thread.sleep(24L)
+            val h = try {
+                captureLiveSnapshot(uiAuto, retainRefs = false).structuralHash
+            } catch (_: Throwable) {
+                return
+            }
+            if (!reacted) {
+                if (h != preHash) {
+                    reacted = true
+                    prev = h
+                    settled = 1
+                } else if (SystemClock.uptimeMillis() - started >= 110L) {
+                    return
+                }
+            } else {
+                if (h == prev) {
+                    settled++
+                    if (settled >= 2) return
+                } else {
+                    prev = h
+                    settled = 1
+                }
+            }
+        }
+    }
+
     private fun synthesizeSelectorJson(
+        snap: LiveSnapshot?,
         testId: String?,
         label: String?,
         text: String?,
+        placeholder: String?,
         roleSnake: String
     ): JSONObject {
+        val candidates = ArrayList<JSONObject>(5)
         if (!testId.isNullOrEmpty()) {
             val shortId = testId.substringAfter(":id/", testId)
-            return JSONObject().put("kind", "test_id").put("value", shortId)
+            candidates.add(JSONObject().put("kind", "test_id").put("value", shortId))
         }
         if (!label.isNullOrEmpty()) {
-            return JSONObject().put("kind", "label").put("value", label)
+            candidates.add(JSONObject().put("kind", "label").put("value", label))
         }
         if (!text.isNullOrEmpty()) {
             if (roleSnake != "unknown" && roleSnake != "view") {
                 val arr = JSONArray()
                     .put(JSONObject().put("kind", "role").put("value", roleSnake))
                     .put(JSONObject().put("kind", "text").put("value", text))
-                return JSONObject().put("kind", "all").put("value", arr)
+                candidates.add(JSONObject().put("kind", "all").put("value", arr))
             }
-            return JSONObject().put("kind", "text").put("value", text)
+            candidates.add(JSONObject().put("kind", "text").put("value", text))
         }
-        return JSONObject().put("kind", "role").put("value", roleSnake)
+        if (!placeholder.isNullOrEmpty()) {
+            candidates.add(JSONObject().put("kind", "placeholder").put("value", placeholder))
+        }
+        candidates.add(JSONObject().put("kind", "role").put("value", roleSnake))
+
+        if (snap != null) {
+            for (cand in candidates) {
+                if (resolveSelector(snap, cand).size == 1) {
+                    return cand
+                }
+            }
+        }
+        return candidates[0]
     }
 
     private fun capturePngScreenshot(uiAuto: UiAutomation): ByteArray {

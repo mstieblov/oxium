@@ -25,41 +25,10 @@ impl NativeNodeSession {
         serial_or_addr: Option<String>,
         report_dir: Option<String>,
     ) -> Result<Self> {
-        let mut cfg = match config_path.as_deref() {
-            Some(p) if Path::new(p).exists() => OxiumConfig::from_file(p)
-                .map_err(|e| Error::from_reason(format!("failed to load {p}: {e}")))?,
-            _ => {
-                if Path::new("oxium.toml").exists() {
-                    OxiumConfig::from_file("oxium.toml")
-                        .map_err(|e| Error::from_reason(e.to_string()))?
-                } else {
-                    OxiumConfig::default()
-                }
-            }
-        };
-        if let Some(dir) = report_dir {
-            cfg.reporting.output_dir = dir;
-        }
-
-        let target_dev = match target.as_deref().unwrap_or("virtual") {
-            "virtual" | "loopback" => TargetDevice::VirtualLoopback,
-            "android" => TargetDevice::Android {
-                serial: serial_or_addr,
-                abstract_socket: "oxium_agent".into(),
-            },
-            "ios" => {
-                let addr_str = serial_or_addr.as_deref().unwrap_or("127.0.0.1:27951");
-                let daemon_addr = addr_str
-                    .parse()
-                    .map_err(|e| Error::from_reason(format!("invalid iOS daemon addr: {e}")))?;
-                TargetDevice::Ios { daemon_addr }
-            }
-            other => {
-                return Err(Error::from_reason(format!(
-                    "unknown target '{other}' (expected 'virtual', 'android', or 'ios')"
-                )));
-            }
-        };
+        let cfg = OxiumConfig::load_or_env(config_path.as_deref(), report_dir.as_deref())
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        let target_dev = TargetDevice::resolve_or_env(target.as_deref(), serial_or_addr.as_deref())
+            .map_err(Error::from_reason)?;
 
         let session = OxiumSession::connect(cfg, target_dev)
             .await
