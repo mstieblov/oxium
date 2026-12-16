@@ -312,6 +312,44 @@ impl AdbClient {
         Ok(out)
     }
 
+    /// Checks whether the content-addressed `oxium-agent-<sha256>.dex` is already present on the device.
+    pub async fn is_agent_dex_current(&self, serial: &str, dex: &[u8]) -> Result<bool, AdbError> {
+        if dex.is_empty() {
+            return Ok(true);
+        }
+        let remote_dex = content_addressed_dex_path(dex);
+        Ok(self
+            .sync_stat(serial, &remote_dex)
+            .await?
+            .is_some_and(|st| st.size as usize == dex.len()))
+    }
+
+    /// Pushes `dex` if missing, stops any stale `dev.oxium.agent.Main` instance, and spawns `app_process` in background.
+    pub async fn spawn_agent_daemon(
+        &self,
+        serial: &str,
+        dex: &[u8],
+        abstract_name: &str,
+        replace_existing: bool,
+    ) -> Result<(), AdbError> {
+        let remote_dex = content_addressed_dex_path(dex);
+        self.sync_push_if_missing(serial, &remote_dex, dex, 0o100644)
+            .await?;
+        if replace_existing {
+            // Run `pkill` in a separate `shell` invocation anchored to `^app_process` so `/system/bin/sh -c` never self-matches!
+            let kill_cmd = format!(
+                "pkill -f '^app_process .*dev\\.oxium\\.agent\\.Main.*--socket {abstract_name}' >/dev/null 2>&1 || pkill -f '^app_process .*dev\\.oxium\\.agent\\.Main' >/dev/null 2>&1 || true; sleep 0.35"
+            );
+            let _ = self.shell(serial, &kill_cmd).await;
+        }
+        let launch = build_app_process_launch_cmd(&remote_dex, abstract_name);
+        let bg_cmd = format!(
+            "if command -v setsid >/dev/null 2>&1; then setsid env {launch} </dev/null >/dev/null 2>&1 & else nohup env {launch} </dev/null >/dev/null 2>&1 & fi; sleep 0.3"
+        );
+        let _ = self.shell(serial, &bg_cmd).await?;
+        Ok(())
+    }
+
     /// Ensures the content-addressed `oxium-agent-<sha256>.dex` is pushed, launches `app_process` in
     /// the background if `localabstract:<abstract_name>` is not already listening, and connects!
     pub async fn ensure_agent_daemon_running(
@@ -331,14 +369,8 @@ impl AdbClient {
         if let Some(dex) = dex_bytes
             && !dex.is_empty()
         {
-            let remote_dex = content_addressed_dex_path(dex);
-            self.sync_push_if_missing(serial, &remote_dex, dex, 0o100644)
+            self.spawn_agent_daemon(serial, dex, abstract_name, false)
                 .await?;
-            let launch = build_app_process_launch_cmd(&remote_dex, abstract_name);
-            let bg_cmd = format!(
-                "if command -v setsid >/dev/null 2>&1; then setsid env {launch} </dev/null >/dev/null 2>&1 & else nohup env {launch} </dev/null >/dev/null 2>&1 & fi; sleep 0.3"
-            );
-            let _ = self.shell(serial, &bg_cmd).await?;
         }
 
         let started = Instant::now();

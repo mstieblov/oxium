@@ -161,23 +161,36 @@ fn role_snake_name(r: UiRole) -> &'static str {
 }
 
 /// Synthesizes the highest-confidence resilient `Selector` for a hit-tested node during recording.
+/// Prefers candidates that resolve uniquely (`resolve(arena).len() == 1`) so duplicate component-library
+/// IDs (such as React Native Elements `RNE__Input__text-input`) fall back to unique `label` / `text` / `placeholder`.
 pub fn synthesize_resilient_selector(arena: &UiArenaSnapshot, idx: usize) -> Selector {
+    let mut candidates = Vec::with_capacity(5);
     if let Some(tid) = arena.node_test_id(idx) {
         let short_id = tid.rsplit_once(":id/").map_or(tid, |(_, suffix)| suffix);
-        return Selector::test_id(short_id);
+        candidates.push(Selector::test_id(short_id));
     }
     if let Some(label) = arena.node_label(idx) {
-        return Selector::label(label);
+        candidates.push(Selector::label(label));
     }
     let role = arena.nodes[idx].role_enum();
     if let Some(text) = arena.node_text(idx) {
         if role != UiRole::Unknown && role != UiRole::View {
-            return Selector::All(vec![Selector::Role(role), Selector::text(text)]);
+            candidates.push(Selector::All(vec![Selector::Role(role), Selector::text(text)]));
         }
-        return Selector::text(text);
+        candidates.push(Selector::text(text));
     }
     if let Some(ph) = arena.node_placeholder(idx) {
-        return Selector::placeholder(ph);
+        candidates.push(Selector::placeholder(ph));
     }
-    Selector::Role(role)
+    candidates.push(Selector::Role(role));
+
+    for cand in &candidates {
+        if cand.resolve(arena).len() == 1 {
+            return cand.clone();
+        }
+    }
+    candidates
+        .into_iter()
+        .next()
+        .unwrap_or(Selector::Role(role))
 }

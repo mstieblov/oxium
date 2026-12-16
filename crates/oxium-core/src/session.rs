@@ -63,6 +63,44 @@ pub enum TargetDevice {
     VirtualLoopback,
 }
 
+impl TargetDevice {
+    /// Resolves a `TargetDevice` from explicit FFI parameters or `OXIUM_TARGET` / `OXIUM_DEVICE` env vars.
+    pub fn resolve_or_env(
+        target: Option<&str>,
+        serial_or_addr: Option<&str>,
+    ) -> Result<Self, String> {
+        let env_target = std::env::var("OXIUM_TARGET").ok();
+        let resolved_target = target
+            .filter(|s| !s.is_empty())
+            .or_else(|| env_target.as_deref().filter(|s| !s.is_empty()))
+            .unwrap_or("virtual");
+
+        let env_device = std::env::var("OXIUM_DEVICE").ok();
+        let resolved_device = serial_or_addr
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| env_device.filter(|s| !s.is_empty()));
+
+        match resolved_target {
+            "virtual" | "loopback" => Ok(Self::VirtualLoopback),
+            "android" => Ok(Self::Android {
+                serial: resolved_device,
+                abstract_socket: "oxium_agent".into(),
+            }),
+            "ios" => {
+                let addr_str = resolved_device.as_deref().unwrap_or("127.0.0.1:27951");
+                let daemon_addr = addr_str
+                    .parse()
+                    .map_err(|e| format!("invalid iOS daemon addr: {e}"))?;
+                Ok(Self::Ios { daemon_addr })
+            }
+            other => Err(format!(
+                "unknown target '{other}' (expected 'virtual', 'android', or 'ios')"
+            )),
+        }
+    }
+}
+
 enum RuntimeBackend {
     Virtual(VirtualDeviceController),
     Android {
@@ -85,6 +123,7 @@ enum ActiveNativeVideo {
 
 /// Active, hermetic single-device automation, MITM WireMock, and Flight-Recorder session.
 pub struct OxiumSession {
+    rt_handle: tokio::runtime::Handle,
     config: OxiumConfig,
     handshake: DeviceHandshake,
     agent: AgentConnection,
@@ -100,6 +139,7 @@ impl OxiumSession {
         config: OxiumConfig,
         target: TargetDevice,
     ) -> Result<Self, OxiumError> {
+        let rt_handle = tokio::runtime::Handle::current();
         let session_epoch = Instant::now();
         let ca = MitmCa::generate()?;
         let store = WireMockStore::new(config.network.mode);
@@ -118,12 +158,12 @@ impl OxiumSession {
         )
         .await?;
 
-        let (agent, backend) = match target {
+        let (agent, pre_handshake, backend) = match target {
             TargetDevice::VirtualLoopback => {
                 let (host_io, device_io) = tokio::io::duplex(256 * 1024);
                 let ctrl =
                     spawn_virtual_device_daemon(device_io, proxy.listen_addr(), session_epoch);
-                (AgentConnection::new(host_io), RuntimeBackend::Virtual(ctrl))
+                (AgentConnection::new(host_io), None, RuntimeBackend::Virtual(ctrl))
             }
             TargetDevice::Android {
                 serial,
@@ -173,16 +213,64 @@ impl OxiumSession {
                 }
 
                 let dex_bytes = resolve_android_agent_dex(&config.app.android.agent_dex_path);
-                let stream = adb
-                    .ensure_agent_daemon_running(
-                        &target_serial,
-                        dex_bytes.as_deref(),
-                        &socket_name,
-                        6_000,
-                    )
-                    .await?;
+                let dex_current = match dex_bytes.as_deref() {
+                    Some(dex) => adb.is_agent_dex_current(&target_serial, dex).await?,
+                    None => true,
+                };
+
+                // Fast warm path: if current DEX is already on device, probe existing daemon socket + handshake first!
+                let active_conn = if dex_current
+                    && let Ok(stream) = adb
+                        .connect_agent_abstract_socket(&target_serial, &socket_name)
+                        .await
+                {
+                    let candidate =
+                        AgentConnection::new_with_host_epoch(stream, Some(session_epoch));
+                    candidate.handshake().await.ok().map(|hs| (candidate, hs))
+                } else {
+                    None
+                };
+
+                let (conn, hs) = match active_conn {
+                    Some(pair) => pair,
+                    None => {
+                        if let Some(dex) = dex_bytes.as_deref() {
+                            adb.spawn_agent_daemon(&target_serial, dex, &socket_name, !dex_current)
+                                .await?;
+                        }
+                        let boot_started = Instant::now();
+                        let boot_budget = Duration::from_millis(8_000);
+                        loop {
+                            match adb
+                                .connect_agent_abstract_socket(&target_serial, &socket_name)
+                                .await
+                            {
+                                Ok(stream) => {
+                                    let candidate = AgentConnection::new_with_host_epoch(
+                                        stream,
+                                        Some(session_epoch),
+                                    );
+                                    match candidate.handshake().await {
+                                        Ok(hs) => break (candidate, hs),
+                                        Err(TransportError::ConnectionClosed)
+                                            if boot_started.elapsed() < boot_budget =>
+                                        {
+                                            tokio::time::sleep(Duration::from_millis(90)).await;
+                                        }
+                                        Err(e) => return Err(OxiumError::Transport(e)),
+                                    }
+                                }
+                                Err(_) if boot_started.elapsed() < boot_budget => {
+                                    tokio::time::sleep(Duration::from_millis(90)).await;
+                                }
+                                Err(e) => return Err(OxiumError::Adb(e)),
+                            }
+                        }
+                    }
+                };
                 (
-                    AgentConnection::new(stream),
+                    conn,
+                    Some(hs),
                     RuntimeBackend::Android {
                         adb,
                         serial: target_serial,
@@ -263,7 +351,8 @@ impl OxiumSession {
                     )
                     .await?;
                 (
-                    AgentConnection::new(stream),
+                    AgentConnection::new_with_host_epoch(stream, Some(session_epoch)),
+                    None,
                     RuntimeBackend::Ios {
                         ios,
                         udid: resolved_udid,
@@ -273,13 +362,17 @@ impl OxiumSession {
             }
         };
 
-        let handshake = agent.handshake().await?;
+        let handshake = match pre_handshake {
+            Some(hs) => hs,
+            None => agent.handshake().await?,
+        };
         let report_manager = SuiteReportManager::new(
             config.reporting.clone(),
             config.network.redact_headers.clone(),
         );
 
         Ok(Self {
+            rt_handle,
             config,
             handshake,
             agent,
@@ -460,7 +553,7 @@ impl OxiumSession {
                     let ser = serial.clone();
                     let remote_cl = remote_mp4.clone();
                     let limit = (self.config.reporting.ring_buffer_secs.clamp(15, 180)) as u32;
-                    tokio::spawn(async move {
+                    self.rt_handle.spawn(async move {
                         let _ = adb_cl.start_screen_recording(&ser, &remote_cl, limit).await;
                     });
                     *self.active_video.lock() = Some(ActiveNativeVideo::Android {
@@ -1121,6 +1214,75 @@ mod android_regression_tests {
             reverse_removed.load(Ordering::Acquire),
             "OxiumSession::drop must remove adb reverse tunnel from sync threads"
         );
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn android_begin_test_does_not_panic_from_sync_ffi_thread() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let screenrecord_started = Arc::new(AtomicBool::new(false));
+        let sr = Arc::clone(&screenrecord_started);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
+                let sr = Arc::clone(&sr);
+                tokio::spawn(async move {
+                    let mut len_hex = [0u8; 4];
+                    if s.read_exact(&mut len_hex).await.is_err() {
+                        return;
+                    }
+                    let n = usize::from_str_radix(std::str::from_utf8(&len_hex).unwrap(), 16).unwrap();
+                    let mut buf = vec![0u8; n];
+                    if s.read_exact(&mut buf).await.is_err() {
+                        return;
+                    }
+                    let _ = s.write_all(b"OKAY").await;
+                    let mut sub_hex = [0u8; 4];
+                    if s.read_exact(&mut sub_hex).await.is_ok()
+                        && let Ok(sn) = usize::from_str_radix(std::str::from_utf8(&sub_hex).unwrap_or("0"), 16)
+                    {
+                        let mut sub = vec![0u8; sn];
+                        if s.read_exact(&mut sub).await.is_ok() {
+                            if String::from_utf8_lossy(&sub).contains("screenrecord") {
+                                sr.store(true, Ordering::Release);
+                            }
+                            let _ = s.write_all(b"OKAY").await;
+                        }
+                    }
+                });
+            }
+        });
+
+        let mut cfg = OxiumConfig::default();
+        cfg.reporting.video = ArtifactPolicy::OnFailure;
+        let mut session = OxiumSession::connect(cfg, TargetDevice::VirtualLoopback)
+            .await
+            .unwrap();
+        session.backend = RuntimeBackend::Android {
+            adb: AdbClient::new(addr),
+            serial: "emulator-5554".to_owned(),
+            proxy_port: 41235,
+            _lease: None,
+        };
+
+        // Call `begin_test` on a plain OS thread with NO active Tokio reactor (mirrors PyO3 / napi-rs sync method call!)
+        let session = std::thread::spawn(move || {
+            session.begin_test("tests/test_apk.py::test_login");
+            session
+        })
+        .join()
+        .expect("OxiumSession::begin_test must NOT panic when called from a synchronous FFI thread");
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            screenrecord_started.load(Ordering::Acquire),
+            "background screenrecord task must spawn onto OxiumSession's Tokio runtime handle"
+        );
+        drop(session);
         server.abort();
     }
 }

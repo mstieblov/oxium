@@ -21,49 +21,18 @@ pub struct PyOxiumSession {
 impl PyOxiumSession {
     /// Connects to an Android, iOS, or built-in VirtualLoopback mobile target.
     #[staticmethod]
-    #[pyo3(signature = (target = "virtual", config_path = None, serial_or_addr = None, report_dir = None))]
+    #[pyo3(signature = (target = None, config_path = None, serial_or_addr = None, report_dir = None))]
     pub fn connect(
         py: Python<'_>,
-        target: &str,
+        target: Option<&str>,
         config_path: Option<&str>,
         serial_or_addr: Option<&str>,
         report_dir: Option<&str>,
     ) -> PyResult<Self> {
-        let mut cfg = match config_path {
-            Some(p) if Path::new(p).exists() => OxiumConfig::from_file(p)
-                .map_err(|e| PyValueError::new_err(format!("failed to load {p}: {e}")))?,
-            _ => {
-                if Path::new("oxium.toml").exists() {
-                    OxiumConfig::from_file("oxium.toml")
-                        .map_err(|e| PyValueError::new_err(e.to_string()))?
-                } else {
-                    OxiumConfig::default()
-                }
-            }
-        };
-        if let Some(dir) = report_dir {
-            cfg.reporting.output_dir = dir.to_owned();
-        }
-
-        let target_dev = match target {
-            "virtual" | "loopback" => TargetDevice::VirtualLoopback,
-            "android" => TargetDevice::Android {
-                serial: serial_or_addr.map(str::to_owned),
-                abstract_socket: "oxium_agent".into(),
-            },
-            "ios" => {
-                let addr_str = serial_or_addr.unwrap_or("127.0.0.1:27951");
-                let daemon_addr = addr_str
-                    .parse()
-                    .map_err(|e| PyValueError::new_err(format!("invalid iOS daemon addr: {e}")))?;
-                TargetDevice::Ios { daemon_addr }
-            }
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown target '{other}' (expected 'virtual', 'android', or 'ios')"
-                )));
-            }
-        };
+        let cfg = OxiumConfig::load_or_env(config_path, report_dir)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let target_dev = TargetDevice::resolve_or_env(target, serial_or_addr)
+            .map_err(PyValueError::new_err)?;
 
         let rt = RuntimeBuilder::new_multi_thread()
             .worker_threads(2)

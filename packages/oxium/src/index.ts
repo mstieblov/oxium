@@ -743,7 +743,7 @@ export interface OxiumContext {
 export async function connect(opts?: ConnectOptions): Promise<OxiumContext> {
   const addon = loadNativeAddon();
   const session = await addon.NativeNodeSession.connect(
-    opts?.target ?? "virtual",
+    opts?.target,
     opts?.configPath,
     opts?.device,
     opts?.reportDir,

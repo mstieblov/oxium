@@ -100,7 +100,7 @@ pub struct WireMockRequestPattern {
 }
 
 /// Standard WireMock `response` JSON block.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WireMockResponseDef {
     pub status: u16,
@@ -543,18 +543,22 @@ impl WireMockStore {
             Some(dir.to_path_buf())
         };
 
-        let entries = fs::read_dir(&mappings_dir).map_err(|source| WireMockError::Io {
+        let raw_entries = fs::read_dir(&mappings_dir).map_err(|source| WireMockError::Io {
             path: mappings_dir.clone(),
             source,
         })?;
-
-        let mut loaded = 0usize;
-        for entry in entries {
+        let mut paths = Vec::new();
+        for entry in raw_entries {
             let entry = entry.map_err(|source| WireMockError::Io {
                 path: mappings_dir.clone(),
                 source,
             })?;
-            let path = entry.path();
+            paths.push(entry.path());
+        }
+        paths.sort();
+
+        let mut loaded = 0usize;
+        for path in paths {
             if path.extension().and_then(|s| s.to_str()) != Some("json") {
                 continue;
             }
@@ -624,7 +628,12 @@ impl WireMockStore {
         });
 
         let mut guard = self.stubs.write();
-        guard.push(compiled);
+        if dynamic {
+            // Newer dynamic overrides take precedence over earlier dynamic stubs of the same priority
+            guard.insert(0, compiled);
+        } else {
+            guard.push(compiled);
+        }
         guard.sort_by_key(|s| s.mapping.priority);
         Ok(id)
     }

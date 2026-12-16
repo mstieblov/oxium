@@ -688,4 +688,58 @@ mod tests {
         proxy.shutdown().await;
         upstream.abort();
     }
+
+    #[test]
+    fn later_dynamic_stub_overrides_earlier_stub_of_same_priority() {
+        let store = WireMockStore::new(NetworkMode::Hermetic);
+        store
+            .register_dynamic_stub(WireMockMapping {
+                id: Some("login-401".into()),
+                name: None,
+                priority: 1,
+                request: WireMockRequestPattern {
+                    method: Some("POST".into()),
+                    url_path: Some("/v1/auth/login".into()),
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 401,
+                    json_body: Some(json!({"error": "unauthorized"})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        store
+            .register_dynamic_stub(WireMockMapping {
+                id: Some("login-200".into()),
+                name: None,
+                priority: 1,
+                request: WireMockRequestPattern {
+                    method: Some("POST".into()),
+                    url_path: Some("/v1/auth/login".into()),
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 200,
+                    json_body: Some(json!({"user": "OverrideQA"})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        let headers = HashMap::new();
+        let view = IncomingRequestView {
+            method: "POST",
+            host: "api.example.com",
+            path_and_query: "/v1/auth/login",
+            headers: &headers,
+            body: b"{}",
+        };
+        let resolved = store.match_request(&view).expect("stub must match");
+        assert_eq!(resolved.status, 200);
+        assert_eq!(resolved.stub_id, "login-200");
+    }
 }

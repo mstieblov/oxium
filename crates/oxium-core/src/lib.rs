@@ -140,7 +140,8 @@ mod tests {
                 .typescript_spec_code
                 .contains("await expect(net).toHaveCalled(\"POST\", \"/v1/auth/login\");")
         );
-        assert_eq!(generated.wiremock_mappings.len(), 3);
+        assert_eq!(generated.wiremock_mappings.len(), 2);
+        assert_eq!(generated.wiremock_mappings[1].1.response_sequence.len(), 2);
     }
 
     #[tokio::test]

@@ -1,7 +1,7 @@
 class NativeSession:
     @staticmethod
     def connect(
-        target: str = "virtual",
+        target: str | None = None,
         config_path: str | None = None,
         serial_or_addr: str | None = None,
         report_dir: str | None = None,

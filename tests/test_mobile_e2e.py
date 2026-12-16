@@ -440,4 +440,198 @@ def test_network_modes_passthrough_hybrid_and_hermetic_with_live_upstream() -> N
         server.server_close()
 
 
+def test_mcp_stub_override_stateful_retry_codegen_and_hermetic_replay(tmp_path) -> None:
+    """Verifies MCP stub overrides (401 -> 200), `list_item` role counts, `press_back`,
+    stateful retry (`503 -> 200`) WireMock `responseSequence` codegen, and hermetic replay via `oxium run`.
+    """
+    import os
+    import subprocess
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    oxium_bin = repo_root / "target" / "debug" / "oxium"
+    assert oxium_bin.exists(), f"Expected compiled CLI binary at {oxium_bin}"
+
+    proc = subprocess.Popen(
+        [str(oxium_bin), "mcp"],
+        cwd=str(repo_root),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+
+    def mcp_call(req_id: int, method: str, params: dict | None = None) -> dict:
+        msg: dict = {"jsonrpc": "2.0", "id": req_id, "method": method}
+        if params is not None:
+            msg["params"] = params
+        proc.stdin.write(json.dumps(msg) + "\n")
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        assert line, "MCP server closed stdout unexpectedly"
+        return json.loads(line)
+
+    try:
+        mcp_call(1, "initialize", {})
+        mcp_call(
+            2,
+            "tools/call",
+            {
+                "name": "oxium_session_connect",
+                "arguments": {"target": "virtual", "network_mode": "hermetic"},
+            },
+        )
+        # Register 401 first, then override dynamically with 200 OK
+        mcp_call(
+            3,
+            "tools/call",
+            {
+                "name": "oxium_network_stub",
+                "arguments": {
+                    "method": "POST",
+                    "url_path": "/v1/auth/login",
+                    "status": 401,
+                    "json_body": {"error": "denied"},
+                },
+            },
+        )
+        mcp_call(
+            4,
+            "tools/call",
+            {
+                "name": "oxium_network_stub",
+                "arguments": {
+                    "method": "POST",
+                    "url_path": "/v1/auth/login",
+                    "status": 200,
+                    "json_body": {"user": "HermeticAgent", "balance": "$4,200.00"},
+                },
+            },
+        )
+        mcp_call(
+            5,
+            "tools/call",
+            {
+                "name": "oxium_network_stub",
+                "arguments": {
+                    "method": "POST",
+                    "url_path": "/v2/payments",
+                    "sequence": [
+                        {"status": 503, "json_body": {"error": "retry"}},
+                        {"status": 200, "json_body": {"message": "Payment confirmed"}},
+                    ],
+                },
+            },
+        )
+        mcp_call(
+            6,
+            "tools/call",
+            {
+                "name": "oxium_act",
+                "arguments": {
+                    "by": "test_id",
+                    "value": "email_input",
+                    "action": "type_text",
+                    "text": "hermetic@oxium.dev",
+                },
+            },
+        )
+        mcp_call(
+            7,
+            "tools/call",
+            {
+                "name": "oxium_act",
+                "arguments": {
+                    "by": "test_id",
+                    "value": "login_submit_btn",
+                    "action": "tap",
+                },
+            },
+        )
+        role_check = mcp_call(
+            8,
+            "tools/call",
+            {
+                "name": "oxium_act",
+                "arguments": {
+                    "by": "role",
+                    "value": "list_item",
+                    "action": "expect_have_count",
+                    "count": 3,
+                },
+            },
+        )
+        assert role_check["result"]["isError"] is False
+
+        mcp_call(
+            9,
+            "tools/call",
+            {
+                "name": "oxium_act",
+                "arguments": {
+                    "by": "role",
+                    "value": "button",
+                    "role_text": "Pay Now",
+                    "action": "tap",
+                },
+            },
+        )
+        mcp_call(
+            10,
+            "tools/call",
+            {
+                "name": "oxium_act",
+                "arguments": {
+                    "by": "text",
+                    "value": "Payment confirmed",
+                    "action": "expect_visible",
+                },
+            },
+        )
+        back_res = mcp_call(
+            11,
+            "tools/call",
+            {"name": "oxium_act", "arguments": {"action": "press_back"}},
+        )
+        assert back_res["result"]["isError"] is False
+
+        spec_out = tmp_path / "test_hermetic_retry.py"
+        mocks_out = tmp_path / "mocks"
+        gen_res = mcp_call(
+            12,
+            "tools/call",
+            {
+                "name": "oxium_generate_spec",
+                "arguments": {
+                    "test_name": "hermetic_retry",
+                    "write_spec_path": str(spec_out),
+                    "write_mocks_dir": str(mocks_out),
+                },
+            },
+        )
+        gen_data = json.loads(gen_res["result"]["content"][0]["text"])
+        assert gen_data["wiremock_stub_count"] == 2
+        assert 'expect(net).to_have_called("POST", "/v2/payments", times=2)' in gen_data["pytest_spec_code"]
+
+        cfg_toml = tmp_path / "oxium.toml"
+        cfg_toml.write_text(
+            f'[project]\nname = "hermetic-ci"\n[network]\nmode = "hermetic"\nwiremock_dirs = ["mocks"]\n[reporting]\noutput_dir = "{(tmp_path / "reports").as_posix()}"\n',
+            encoding="utf-8",
+        )
+        replay = subprocess.run(
+            [str(oxium_bin), "--config", str(cfg_toml), "run", "-v", str(spec_out)],
+            cwd=str(repo_root),
+            env={**os.environ, "OXIUM_TARGET": "virtual"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert replay.returncode == 0, f"Hermetic replay failed:\n{replay.stdout}\n{replay.stderr}"
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=5)
+
+
+
 
