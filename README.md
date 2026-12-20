@@ -27,8 +27,6 @@ Android & iOS · Native & React Native · Python & TypeScript.
 
 ---
 
-Oxium replaces WebDriver HTTP/XML middleware and external proxy processes with a single static Rust engine, binary device IPC, and an embedded HTTPS/WebSocket mock proxy (`oxium-netmock`).
-
 ### Why Oxium
 
 <table>
