@@ -10,6 +10,9 @@ const ARENA_MAGIC: &[u8; 4] = b"OXUI";
 const MAX_ARENA_NODES: usize = 65_536;
 const MAX_STRING_POOL_STRINGS: usize = 131_072;
 
+pub const ROI_GRID_SIZE: usize = 16;
+pub const ROI_LUMA_CELLS: usize = ROI_GRID_SIZE * ROI_GRID_SIZE;
+
 pub mod node_flags {
     pub const VISIBLE: u32 = 1 << 0;
     pub const ENABLED: u32 = 1 << 1;
@@ -19,6 +22,8 @@ pub mod node_flags {
     pub const CHECKED: u32 = 1 << 5;
     pub const EDITABLE: u32 = 1 << 6;
     pub const MERGED_SEMANTICS: u32 = 1 << 7;
+    pub const BUSY_LOADING: u32 = 1 << 8;
+    pub const WEB_CONTENT: u32 = 1 << 9;
 }
 
 #[repr(u16)]
@@ -166,6 +171,14 @@ impl FlatUiNode {
 
     pub fn is_focused(&self) -> bool {
         (self.flags & node_flags::FOCUSED) != 0
+    }
+
+    pub fn is_busy_loading(&self) -> bool {
+        (self.flags & node_flags::BUSY_LOADING) != 0
+    }
+
+    pub fn is_web_content(&self) -> bool {
+        (self.flags & node_flags::WEB_CONTENT) != 0
     }
 
     pub fn role_enum(&self) -> UiRole {
@@ -411,12 +424,29 @@ impl UiArenaSnapshot {
     }
 
     /// Computes a fast 64-bit XXH3 hash over visible structural layout & geometry for UI settling gates.
+    /// Excludes passive `com.android.systemui` status/navigation chrome when app or modal nodes exist.
     pub fn structural_quiescence_hash(&self) -> u64 {
+        let has_app_or_modal = self
+            .nodes
+            .iter()
+            .any(|n| n.is_visible() && n.layer_enum() <= WindowLayer::Modal);
+
         let mut hasher = Xxh3::new();
         hasher.update(&self.screen_width.to_le_bytes());
         hasher.update(&self.screen_height.to_le_bytes());
         for node in &self.nodes {
             if !node.is_visible() {
+                continue;
+            }
+            if has_app_or_modal
+                && node.layer_enum() == WindowLayer::SystemAlert
+                && !matches!(node.role_enum(), UiRole::Dialog | UiRole::Alert)
+                && !node.is_focused()
+                && self
+                    .strings
+                    .get(node.test_id_str)
+                    .is_some_and(|s| s.starts_with("com.android.systemui"))
+            {
                 continue;
             }
             hasher.update(&node.role.to_le_bytes());
@@ -429,11 +459,73 @@ impl UiArenaSnapshot {
             if let Some(tid) = self.strings.get(node.test_id_str) {
                 hasher.update(tid.as_bytes());
             }
+            if let Some(lbl) = self.strings.get(node.label_str) {
+                hasher.update(lbl.as_bytes());
+            }
             if let Some(txt) = self.strings.get(node.text_str) {
                 hasher.update(txt.as_bytes());
             }
         }
         hasher.digest()
+    }
+
+    /// Returns `Some(occluder_idx)` if `target_idx`'s center `(cx, cy)` is occluded by a visible
+    /// higher-layer node or a same-layer higher-Z active blocker (clickable, `Dialog`/`Alert`, or `BUSY_LOADING`).
+    pub fn is_target_occluded(&self, target_idx: usize) -> Option<usize> {
+        let target = self.nodes.get(target_idx)?;
+        let (cx, cy) = target.bounds.center();
+        let target_layer = target.layer_enum();
+
+        let mut same_layer_blocker: Option<usize> = None;
+        for (idx, node) in self.nodes.iter().enumerate() {
+            if idx == target_idx || !node.is_visible() || !node.bounds.contains(cx, cy) {
+                continue;
+            }
+            let layer = node.layer_enum();
+            if layer > target_layer {
+                return Some(idx);
+            }
+            if layer == target_layer
+                && idx > target_idx
+                && !self.is_ancestor(target_idx, idx)
+                && !self.is_ancestor(idx, target_idx)
+            {
+                let is_blocker = node.is_clickable()
+                    || matches!(node.role_enum(), UiRole::Dialog | UiRole::Alert)
+                    || node.is_busy_loading();
+                if is_blocker {
+                    same_layer_blocker = Some(idx);
+                }
+            }
+        }
+        same_layer_blocker
+    }
+
+    /// Returns `true` if any visible `BUSY_LOADING` node exists in an `App` or `Modal` window.
+    pub fn has_busy_loading_in_active_layers(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|n| n.is_visible() && n.is_busy_loading() && n.layer_enum() <= WindowLayer::Modal)
+    }
+
+    /// Returns `true` if `target_idx` or any of its ancestors is flagged `WEB_CONTENT`.
+    pub fn has_web_content_ancestor_or_self(&self, mut node_idx: usize) -> bool {
+        let mut hops = 0usize;
+        while hops <= self.nodes.len() {
+            let Some(node) = self.nodes.get(node_idx) else {
+                return false;
+            };
+            if node.is_web_content() {
+                return true;
+            }
+            let parent = node.parent_idx;
+            if parent == NONE_IDX {
+                return false;
+            }
+            node_idx = parent as usize;
+            hops += 1;
+        }
+        false
     }
 
     /// Resolves a screen coordinate `(x, y)` to the best interactive target node index (for Recorder & occlusion checks).
@@ -625,4 +717,76 @@ impl UiArenaSnapshot {
             },
         })
     }
+}
+
+/// Computes the clamped screen-space Region-of-Interest (ROI) for Tier 2 `16x16` luma sampling.
+/// Expands element targets by `24px` (`48px` inside `WEB_CONTENT`); returns `[0, 0.08*H .. W, 0.92*H]`
+/// when `target` is `None`.
+pub fn compute_roi_bounds(
+    target: Option<RectI16>,
+    screen_w: u16,
+    screen_h: u16,
+    is_web_content: bool,
+) -> Option<RectI16> {
+    if screen_w == 0 || screen_h == 0 {
+        return None;
+    }
+    let sw = i32::from(screen_w);
+    let sh = i32::from(screen_h);
+
+    let (x0, y0, x1, y1) = match target {
+        Some(rect) => {
+            let margin = if is_web_content { 48i32 } else { 24i32 };
+            let rx0 = i32::from(rect.x).saturating_sub(margin);
+            let ry0 = i32::from(rect.y).saturating_sub(margin);
+            let rx1 = i32::from(rect.x)
+                .saturating_add(i32::from(rect.w.max(0)))
+                .saturating_add(margin);
+            let ry1 = i32::from(rect.y)
+                .saturating_add(i32::from(rect.h.max(0)))
+                .saturating_add(margin);
+            (rx0, ry0, rx1, ry1)
+        }
+        None => {
+            let top = (sh * 8) / 100;
+            let bottom = (sh * 92) / 100;
+            (0, top, sw, bottom)
+        }
+    };
+
+    let cx0 = x0.clamp(0, sw);
+    let cy0 = y0.clamp(0, sh);
+    let cx1 = x1.clamp(0, sw);
+    let cy1 = y1.clamp(0, sh);
+    let w = cx1 - cx0;
+    let h = cy1 - cy0;
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    Some(RectI16::new(
+        cx0.min(i32::from(i16::MAX)) as i16,
+        cy0.min(i32::from(i16::MAX)) as i16,
+        w.min(i32::from(i16::MAX)) as i16,
+        h.min(i32::from(i16::MAX)) as i16,
+    ))
+}
+
+/// Evaluates whether two `16x16` quantized luma samples (`u8[256]`) are visually settled.
+/// Requires `>= 252 / 256` cells with `|prev[i] - curr[i]| <= 6`; non-`TextInput` ROIs also reject
+/// any cell with delta `> 32`.
+pub fn is_roi_luma_settled(
+    prev: &[u8; ROI_LUMA_CELLS],
+    curr: &[u8; ROI_LUMA_CELLS],
+    is_text_input: bool,
+) -> bool {
+    let mut stable_cells = 0usize;
+    for i in 0..ROI_LUMA_CELLS {
+        let diff = prev[i].abs_diff(curr[i]);
+        if diff <= 6 {
+            stable_cells += 1;
+        } else if !is_text_input && diff > 32 {
+            return false;
+        }
+    }
+    stable_cells >= 252
 }

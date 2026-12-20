@@ -5,8 +5,8 @@ pub mod screenshot;
 pub mod selector;
 
 pub use arena::{
-    FlatUiNode, NodeBuilder, NONE_IDX, RectI16, StringPool, UiArenaSnapshot, UiRole, WindowLayer,
-    node_flags,
+    FlatUiNode, NodeBuilder, NONE_IDX, ROI_GRID_SIZE, ROI_LUMA_CELLS, RectI16, StringPool,
+    UiArenaSnapshot, UiRole, WindowLayer, compute_roi_bounds, is_roi_luma_settled, node_flags,
 };
 pub use frame::{
     FrameHeader, MAX_FRAME_PAYLOAD_BYTES, OXIUM_MAGIC, Opcode, PROTOCOL_VERSION, ProtocolError,
@@ -14,7 +14,8 @@ pub use frame::{
 };
 pub use rpc::{
     ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, ExpectCondition,
-    NetworkExpectation, PlatformKind, RecordedTouchEvent,
+    NetworkExpectation, PlatformKind, QuiescenceMode, RecordedTouchEvent,
+    default_visual_settle_cap_ms,
 };
 pub use selector::{Selector, synthesize_resilient_selector};
 pub use screenshot::render_arena_wireframe_png;
@@ -304,5 +305,201 @@ mod tests {
             synthesize_resilient_selector(&arena, password as usize),
             Selector::label("input-password")
         );
+    }
+
+    #[test]
+    fn wire_sizes_and_new_semantic_flags() {
+        assert_eq!(core::mem::size_of::<FlatUiNode>(), 48);
+        assert_eq!(core::mem::size_of::<FrameHeader>(), 16);
+        assert_eq!(node_flags::BUSY_LOADING, 1 << 8);
+        assert_eq!(node_flags::WEB_CONTENT, 1 << 9);
+
+        let mut arena = UiArenaSnapshot::new(100, 1080, 2400, "com.app");
+        let idx = arena.push_node(NodeBuilder {
+            role: UiRole::View,
+            flags: node_flags::VISIBLE | node_flags::BUSY_LOADING | node_flags::WEB_CONTENT,
+            bounds: RectI16::new(0, 0, 1080, 2400),
+            ..Default::default()
+        }) as usize;
+        assert!(arena.nodes[idx].is_busy_loading());
+        assert!(arena.nodes[idx].is_web_content());
+    }
+
+    #[test]
+    fn action_serde_backward_compat() {
+        let legacy_req = r#"{
+            "selector": {"kind": "test_id", "value": "login_btn"},
+            "action": {"op": "tap"},
+            "timeout_ms": 5000,
+            "quiescence_frames": 3
+        }"#;
+        let req: ActionRequest = serde_json::from_str(legacy_req).unwrap();
+        assert_eq!(req.quiescence_mode, QuiescenceMode::Hybrid);
+        assert_eq!(req.visual_settle_cap_ms, 500);
+
+        let legacy_resp = r#"{
+            "ok": true,
+            "settled_frames": 3,
+            "elapsed_ms": 48,
+            "matched_bounds": null,
+            "matched_text": null,
+            "diagnostic": null
+        }"#;
+        let resp: ActionResponse = serde_json::from_str(legacy_resp).unwrap();
+        assert_eq!(resp.visual_settled, None);
+    }
+
+    #[test]
+    fn structural_hash_includes_label_flags_and_isolates_system_chrome() {
+        let mut a1 = sample_login_arena();
+        let h1 = a1.structural_quiescence_hash();
+
+        a1.nodes[2].flags |= node_flags::BUSY_LOADING;
+        assert_ne!(a1.structural_quiescence_hash(), h1);
+        a1.nodes[2].flags &= !node_flags::BUSY_LOADING;
+
+        a1.nodes[2].flags |= node_flags::WEB_CONTENT;
+        assert_ne!(a1.structural_quiescence_hash(), h1);
+
+        let mut with_label = sample_login_arena();
+        let idx = with_label.push_node(NodeBuilder {
+            parent_idx: Some(0),
+            role: UiRole::Image,
+            bounds: RectI16::new(20, 20, 48, 48),
+            label: Some("bell_unread"),
+            ..Default::default()
+        }) as usize;
+        let h_label_1 = with_label.structural_quiescence_hash();
+        with_label.nodes[idx].label_str = with_label.strings.intern("bell_read");
+        assert_ne!(with_label.structural_quiescence_hash(), h_label_1);
+
+        // Passive `com.android.systemui` status-bar churn must NOT alter hash when app nodes exist
+        let mut sys_a = sample_login_arena();
+        sys_a.push_node(NodeBuilder {
+            role: UiRole::Text,
+            window_layer: WindowLayer::SystemAlert,
+            bounds: RectI16::new(40, 10, 120, 40),
+            test_id: Some("com.android.systemui:id/clock"),
+            text: Some("12:00"),
+            ..Default::default()
+        });
+        let mut sys_b = sample_login_arena();
+        sys_b.push_node(NodeBuilder {
+            role: UiRole::Text,
+            window_layer: WindowLayer::SystemAlert,
+            bounds: RectI16::new(40, 10, 120, 40),
+            test_id: Some("com.android.systemui:id/clock"),
+            text: Some("12:01"),
+            ..Default::default()
+        });
+        assert_eq!(
+            sys_a.structural_quiescence_hash(),
+            sys_b.structural_quiescence_hash()
+        );
+    }
+
+    #[test]
+    fn is_target_occluded_cases() {
+        let mut arena = sample_login_arena();
+        // Login button is index 2: bounds (80, 900, 920, 150), center (540, 975)
+        assert_eq!(arena.is_target_occluded(2), None);
+
+        // Non-clickable passive RN/Compose wrapper overlapping target MUST NOT occlude
+        arena.push_node(NodeBuilder {
+            parent_idx: Some(0),
+            role: UiRole::View,
+            flags: node_flags::VISIBLE | node_flags::ENABLED,
+            bounds: RectI16::new(0, 800, 1080, 400),
+            ..Default::default()
+        });
+        assert_eq!(arena.is_target_occluded(2), None);
+
+        // Clickable descendant of target MUST NOT occlude
+        arena.push_node(NodeBuilder {
+            parent_idx: Some(2),
+            role: UiRole::Text,
+            flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::CLICKABLE,
+            bounds: RectI16::new(200, 920, 680, 110),
+            text: Some("Sign In"),
+            ..Default::default()
+        });
+        assert_eq!(arena.is_target_occluded(2), None);
+
+        // Same-layer higher-Z clickable scrim overlapping (540, 975) MUST occlude
+        let scrim = arena.push_node(NodeBuilder {
+            parent_idx: Some(0),
+            role: UiRole::View,
+            flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::CLICKABLE,
+            bounds: RectI16::new(0, 0, 1080, 2400),
+            test_id: Some("loading_scrim"),
+            ..Default::default()
+        }) as usize;
+        assert_eq!(arena.is_target_occluded(2), Some(scrim));
+
+        // Higher-layer Modal / Keyboard covering (540, 975) takes precedence
+        let mut modal_arena = sample_login_arena();
+        let kb = modal_arena.push_node(NodeBuilder {
+            role: UiRole::Keyboard,
+            window_layer: WindowLayer::Keyboard,
+            flags: node_flags::VISIBLE | node_flags::ENABLED,
+            bounds: RectI16::new(0, 900, 1080, 900),
+            ..Default::default()
+        }) as usize;
+        assert_eq!(modal_arena.is_target_occluded(2), Some(kb));
+    }
+
+    #[test]
+    fn compute_roi_bounds_and_clamping() {
+        // Normal target (+24px margin)
+        let normal = compute_roi_bounds(Some(RectI16::new(100, 200, 300, 80)), 1080, 2400, false);
+        assert_eq!(normal, Some(RectI16::new(76, 176, 348, 128)));
+
+        // WebView target (+48px margin)
+        let web = compute_roi_bounds(Some(RectI16::new(100, 200, 300, 80)), 1080, 2400, true);
+        assert_eq!(web, Some(RectI16::new(52, 152, 396, 176)));
+
+        // Negative-origin partially off-screen target clamped strictly inside screen
+        let clamped = compute_roi_bounds(Some(RectI16::new(-10, 0, 100, 40)), 200, 300, false);
+        assert_eq!(clamped, Some(RectI16::new(0, 0, 114, 64)));
+
+        // No target -> app viewport [0, 0.08*H .. W, 0.92*H]
+        let vp = compute_roi_bounds(None, 1000, 2000, false);
+        assert_eq!(vp, Some(RectI16::new(0, 160, 1000, 1680)));
+
+        // Zero-size screen -> None (never panics or divides by zero)
+        assert_eq!(compute_roi_bounds(Some(RectI16::new(0, 0, 10, 10)), 0, 0, false), None);
+        assert_eq!(compute_roi_bounds(None, 0, 100, false), None);
+    }
+
+    #[test]
+    fn is_roi_luma_settled_cases() {
+        let base = [120u8; ROI_LUMA_CELLS];
+        assert!(is_roi_luma_settled(&base, &base, false));
+
+        // Subtle noise <= 6 across all cells
+        let mut jitter = base;
+        for (i, c) in jitter.iter_mut().enumerate() {
+            *c = if i % 2 == 0 { 125 } else { 115 };
+        }
+        assert!(is_roi_luma_settled(&base, &jitter, false));
+
+        // Full alpha fade delta >= 40 -> NOT settled
+        let faded = [165u8; ROI_LUMA_CELLS];
+        assert!(!is_roi_luma_settled(&base, &faded, false));
+
+        // 4-cell blinking caret (> 32 delta) in TextInput -> settled
+        let mut caret = base;
+        caret[0] = 200;
+        caret[1] = 200;
+        caret[2] = 200;
+        caret[3] = 200;
+        assert!(is_roi_luma_settled(&base, &caret, true));
+
+        // Same 4-cell delta > 32 in non-TextInput (e.g. Button) -> NOT settled
+        assert!(!is_roi_luma_settled(&base, &caret, false));
+
+        // 5-cell caret change exceeds 4-cell tolerance even in TextInput -> NOT settled
+        caret[4] = 200;
+        assert!(!is_roi_luma_settled(&base, &caret, true));
     }
 }

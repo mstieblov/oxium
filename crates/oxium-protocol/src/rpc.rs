@@ -105,12 +105,33 @@ pub enum AtomicAction {
     },
 }
 
+/// Quiescence verification strategy executed on-device before atomic actions and assertions.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuiescenceMode {
+    /// Tier 1 only: structural hash + window bounds + occlusion + bounded busy wait.
+    Structural,
+    /// Default: Tier 1 + bounded in-memory Target-ROI (or viewport) `16x16` luma settle.
+    #[default]
+    Hybrid,
+    /// Strict visual settle: Tier 1 + Target-ROI / viewport luma settle on all actions and assertions.
+    Visual,
+}
+
+pub fn default_visual_settle_cap_ms() -> u64 {
+    500
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ActionRequest {
     pub selector: Selector,
     pub action: AtomicAction,
     pub timeout_ms: u64,
     pub quiescence_frames: u8,
+    #[serde(default)]
+    pub quiescence_mode: QuiescenceMode,
+    #[serde(default = "default_visual_settle_cap_ms")]
+    pub visual_settle_cap_ms: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -121,6 +142,8 @@ pub struct ActionResponse {
     pub matched_bounds: Option<RectI16>,
     pub matched_text: Option<String>,
     pub diagnostic: Option<String>,
+    #[serde(default)]
+    pub visual_settled: Option<bool>,
 }
 
 /// Unsolicited event streamed from device micro-daemon during `oxium record`.
