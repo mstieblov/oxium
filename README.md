@@ -27,16 +27,53 @@ Android & iOS · Native & React Native · Python & TypeScript.
 
 ---
 
-Oxium replaces WebDriver HTTP/XML middleware and external proxy processes with a single static Rust engine, binary device IPC, and an embedded HTTPS/WebSocket mock proxy (`oxium-netmock`).
-
 ### Why Oxium
 
-- **2–8 ms device IPC** — 16B `FrameHeader` + 48B `FlatUiNode` memory arena over multiplexed sockets (vs `400–1800 ms` HTTP/XML dumps).
-- **Hybrid quiescence** — Two-tier structural (`XXH3`) + Target-ROI visual quiescence paired with NetMock network-idle gates. No arbitrary sleeps.
-- **Embedded NetMock** — Per-device isolated `hyper` + `rustls` HTTPS `CONNECT` and `ws://`/`wss://` proxy with JSON stubs and sequences.
-- **Causal recorder** — Correlates touches and API traffic into `pytest` or `Vitest` specs with sanitized mock mappings.
-- **Zero-I/O on pass** — In-RAM flight-recorder ring buffer (`0` disk writes on pass); dumps offline HTML, Perfetto trace, HAR 1.2, and JUnit XML on failure.
-- **Built-in MCP** — `oxium mcp` serves compact semantic UI digests and live stubbing over stdio.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>2–8 ms binary IPC</strong><br />
+      <sub>16B <code>FrameHeader</code> + 48B <code>FlatUiNode</code> arena over multiplexed sockets vs <code>400–1800 ms</code> HTTP/XML dumps.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Hybrid quiescence</strong><br />
+      <sub>Two-tier structural (<code>XXH3</code>) + Target-ROI visual quiescence paired with NetMock network-idle gates.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Embedded NetMock</strong><br />
+      <sub>Per-device isolated <code>hyper</code> + <code>rustls</code> HTTPS <code>CONNECT</code> and <code>ws://</code>/<code>wss://</code> proxy with JSON stubs and sequences.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Causal recorder</strong><br />
+      <sub>Correlates touches and API traffic into <code>pytest</code> or <code>Vitest</code> specs with sanitized mock mappings.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Zero-I/O on pass</strong><br />
+      <sub>In-RAM ring buffer (<code>0</code> disk writes on pass); dumps HTML, Perfetto trace, HAR 1.2, and JUnit XML on failure.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Built-in MCP</strong><br />
+      <sub><code>oxium mcp</code> serves compact semantic UI digests and live stubbing over stdio.</sub>
+    </td>
+  </tr>
+</table>
+
+### Architecture
+
+```mermaid
+flowchart LR
+    Specs["pytest / Vitest Specs"] -->|"PyO3 / napi-rs"| Core["Oxium Rust Core (Tokio)"]
+    MCP["AI Agent (oxium mcp)"] -->|"stdio"| Core
+    Core <-->|"16B Header + 48B FlatUiNode"| Android["Android Daemon (UID 2000)"]
+    Core <-->|"16B Header + 48B FlatUiNode"| iOS["iOS XCTest Daemon"]
+    App["Mobile App (Native / RN)"] <-->|"HTTPS / WS"| NetMock["Embedded NetMock Proxy"]
+    NetMock <--> Core
+    Core -->|"on failure"| Reports["HTML · Perfetto · HAR · JUnit"]
+```
 
 ### Install
 
