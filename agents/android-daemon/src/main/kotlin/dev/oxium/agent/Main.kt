@@ -811,7 +811,7 @@ object Main {
             .put("os_version", "API $sdk")
             .put("screen_width", size.x)
             .put("screen_height", size.y)
-            .put("agent_version", "0.2.4")
+            .put("agent_version", "0.3.0")
             .toString()
         return json.toByteArray(StandardCharsets.UTF_8)
     }
