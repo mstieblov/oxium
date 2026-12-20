@@ -64,6 +64,19 @@ Oxium replaces WebDriver HTTP/XML middleware and external proxy processes with a
   </tr>
 </table>
 
+### Architecture
+
+```mermaid
+flowchart LR
+    Specs["pytest / Vitest Specs"] -->|"PyO3 / napi-rs"| Core["Oxium Rust Core (Tokio)"]
+    MCP["AI Agent (oxium mcp)"] -->|"stdio"| Core
+    Core <-->|"16B Header + 48B FlatUiNode"| Android["Android Daemon (UID 2000)"]
+    Core <-->|"16B Header + 48B FlatUiNode"| iOS["iOS XCTest Daemon"]
+    App["Mobile App (Native / RN)"] <-->|"HTTPS / WS"| NetMock["Embedded NetMock Proxy"]
+    NetMock <--> Core
+    Core -->|"on failure"| Reports["HTML · Perfetto · HAR · JUnit"]
+```
+
 ### Install
 
 ```sh
