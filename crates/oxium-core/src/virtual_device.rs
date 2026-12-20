@@ -9,9 +9,9 @@ use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use oxium_protocol::{
     ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, ExpectCondition, NodeBuilder,
-    Opcode, PlatformKind, RecordedTouchEvent, RectI16, Selector, UiArenaSnapshot, UiRole,
-    WireFrame, flags, node_flags, read_frame, render_arena_wireframe_png,
-    synthesize_resilient_selector, write_frame,
+    Opcode, PlatformKind, QuiescenceMode, ROI_LUMA_CELLS, RecordedTouchEvent, RectI16, Selector,
+    UiArenaSnapshot, UiRole, WireFrame, compute_roi_bounds, flags, is_roi_luma_settled,
+    node_flags, read_frame, render_arena_wireframe_png, synthesize_resilient_selector, write_frame,
 };
 use parking_lot::Mutex;
 use regex::Regex;
@@ -38,6 +38,95 @@ enum VirtualScreen {
         payment_status: Option<String>,
         live_ws_banner: Option<String>,
     },
+}
+
+#[derive(Clone, Debug, Default)]
+struct VisualQuiescenceSim {
+    overlay_scrim_frames: u32,
+    gpu_fade_frames: u32,
+    infinite_shimmer: bool,
+    sample_counter: u64,
+}
+
+impl VisualQuiescenceSim {
+    fn sample_roi(&mut self, _roi: RectI16) -> [u8; ROI_LUMA_CELLS] {
+        self.sample_counter = self.sample_counter.wrapping_add(1);
+        let luma = if self.infinite_shimmer {
+            if self.sample_counter % 2 == 0 {
+                80
+            } else {
+                180
+            }
+        } else if self.gpu_fade_frames > 0 {
+            let v = 220u8.saturating_sub((self.gpu_fade_frames.min(4) as u8) * 40);
+            self.gpu_fade_frames -= 1;
+            v
+        } else {
+            220
+        };
+        [luma; ROI_LUMA_CELLS]
+    }
+}
+
+fn should_run_tier2(mode: QuiescenceMode, action: &AtomicAction, is_web_content: bool) -> bool {
+    match mode {
+        QuiescenceMode::Structural => false,
+        QuiescenceMode::Visual => true,
+        QuiescenceMode::Hybrid => match action {
+            AtomicAction::AssertVisible | AtomicAction::AssertNotVisible | AtomicAction::Expect { .. } => {
+                is_web_content
+            }
+            AtomicAction::ScrollUntilVisible { .. } => false,
+            _ => true,
+        },
+    }
+}
+
+async fn run_tier2_visual_settle<F>(
+    sim: &Arc<Mutex<VisualQuiescenceSim>>,
+    roi: RectI16,
+    is_text_input: bool,
+    roi_sample_prev: &mut Option<([u8; ROI_LUMA_CELLS], Instant)>,
+    visual_settle_cap_ms: u64,
+    remaining_timeout: Duration,
+    mut tier1_still_valid: F,
+) -> Option<bool>
+where
+    F: FnMut() -> bool,
+{
+    let min_gap = Duration::from_millis(24);
+    let cap = Duration::from_millis(visual_settle_cap_ms).min(remaining_timeout);
+    let visual_started = Instant::now();
+
+    let mut prev = match roi_sample_prev.take() {
+        Some((sample, taken_at)) => {
+            let elapsed = taken_at.elapsed();
+            if elapsed < min_gap {
+                tokio::time::sleep(min_gap - elapsed).await;
+            }
+            sample
+        }
+        None => {
+            let sample = sim.lock().sample_roi(roi);
+            tokio::time::sleep(min_gap).await;
+            sample
+        }
+    };
+
+    loop {
+        if !tier1_still_valid() {
+            return None;
+        }
+        let curr = sim.lock().sample_roi(roi);
+        if is_roi_luma_settled(&prev, &curr, is_text_input) {
+            return Some(true);
+        }
+        if visual_started.elapsed() >= cap {
+            return Some(false);
+        }
+        prev = curr;
+        tokio::time::sleep(min_gap).await;
+    }
 }
 
 #[derive(Clone)]
@@ -122,9 +211,11 @@ where
         anim_offset_y: 16, // Starts mid-transition to exercise the 3-frame XXH3 quiescence loop!
         error_banner: None,
     }));
+    let sim = Arc::new(Mutex::new(VisualQuiescenceSim::default()));
     let (touch_tx, mut touch_rx) = mpsc::unbounded_channel::<(i16, i16, AtomicAction)>();
 
     let state_task = Arc::clone(&state);
+    let sim_task = Arc::clone(&sim);
     tokio::spawn(async move {
         let (mut reader, mut writer) = tokio::io::split(stream);
         let mut record_mode = false;
@@ -201,6 +292,7 @@ where
                                 Ok(req) => {
                                     let resp = execute_atomic_on_device(
                                         &state_task,
+                                        &sim_task,
                                         req,
                                         proxy_addr,
                                         session_epoch,
@@ -238,10 +330,12 @@ where
     VirtualDeviceController { state, touch_tx }
 }
 
-/// Deterministic on-device state machine: polls `UiArenaSnapshot`, waits for `quiescence_frames`
-/// consecutive frames with identical `XXH3` structural hash & target bounds, then executes atomically!
+/// Deterministic on-device state machine implementing Tier 1 (structural hash, occlusion check,
+/// bounded busy-indicator soft-wait) and Tier 2 (bookended `16x16` Target-ROI quantized luma
+/// verification with graceful degradation at `visual_settle_cap_ms`).
 async fn execute_atomic_on_device(
     state: &Arc<Mutex<VirtualScreen>>,
+    sim: &Arc<Mutex<VisualQuiescenceSim>>,
     req: ActionRequest,
     proxy_addr: SocketAddr,
     epoch: Instant,
@@ -249,15 +343,46 @@ async fn execute_atomic_on_device(
     let started = Instant::now();
     let deadline = Duration::from_millis(req.timeout_ms.max(50));
     let required_stable = req.quiescence_frames.max(1);
+    let busy_cap = Duration::from_millis(req.visual_settle_cap_ms.min(req.timeout_ms / 3).min(600));
+    let enforce_occlusion = matches!(
+        req.action,
+        AtomicAction::Tap
+            | AtomicAction::DoubleTap
+            | AtomicAction::LongPress { .. }
+            | AtomicAction::Swipe { .. }
+            | AtomicAction::TypeText { .. }
+    );
 
     let mut stable_streak: u8 = 0;
     let mut prev_hash: Option<u64> = None;
     let mut prev_bounds: Option<RectI16> = None;
     let mut last_failure_reason: Option<String>;
     let mut swipes_performed: u8 = 0;
+    let mut busy_wait_started: Option<Instant> = None;
+    let mut roi_sample_prev: Option<([u8; ROI_LUMA_CELLS], Instant)> = None;
 
     loop {
-        let arena = build_arena(&mut state.lock(), epoch);
+        let mut arena = build_arena(&mut state.lock(), epoch);
+        {
+            let mut sim_guard = sim.lock();
+            if sim_guard.overlay_scrim_frames > 0 {
+                if sim_guard.overlay_scrim_frames != u32::MAX {
+                    sim_guard.overlay_scrim_frames -= 1;
+                }
+                arena.push_node(NodeBuilder {
+                    parent_idx: Some(0),
+                    role: UiRole::View,
+                    flags: node_flags::VISIBLE
+                        | node_flags::ENABLED
+                        | node_flags::CLICKABLE
+                        | node_flags::BUSY_LOADING,
+                    bounds: RectI16::new(0, 0, arena.screen_width as i16, arena.screen_height as i16),
+                    test_id: Some("loading_scrim"),
+                    label: Some("Loading overlay"),
+                    ..Default::default()
+                });
+            }
+        }
         let matches = req.selector.resolve(&arena);
 
         if let AtomicAction::ScrollUntilVisible {
@@ -280,6 +405,8 @@ async fn execute_atomic_on_device(
             stable_streak = 0;
             prev_hash = None;
             prev_bounds = None;
+            busy_wait_started = None;
+            roi_sample_prev = None;
             tokio::time::sleep(Duration::from_millis(8)).await;
             continue;
         }
@@ -293,8 +420,53 @@ async fn execute_atomic_on_device(
                 } else {
                     stable_streak = 1;
                     prev_hash = Some(tree_hash);
+                    roi_sample_prev = None;
+                }
+                let run_tier2 = should_run_tier2(req.quiescence_mode, &req.action, false);
+                let roi_opt = if run_tier2 {
+                    compute_roi_bounds(None, arena.screen_width, arena.screen_height, false)
+                } else {
+                    None
+                };
+                if run_tier2
+                    && stable_streak == required_stable.saturating_sub(1).max(1)
+                    && roi_sample_prev.is_none()
+                    && let Some(roi) = roi_opt
+                {
+                    let sample = sim.lock().sample_roi(roi);
+                    roi_sample_prev = Some((sample, Instant::now()));
                 }
                 if stable_streak >= required_stable {
+                    let visual_settled = if let Some(roi) = roi_opt {
+                        let expected_hash = tree_hash;
+                        let settle_res = run_tier2_visual_settle(
+                            sim,
+                            roi,
+                            false,
+                            &mut roi_sample_prev,
+                            req.visual_settle_cap_ms,
+                            deadline.saturating_sub(started.elapsed()),
+                            || {
+                                let snap = build_arena(&mut state.lock(), epoch);
+                                snap.structural_quiescence_hash() == expected_hash
+                            },
+                        )
+                        .await;
+                        match settle_res {
+                            Some(settled) => Some(settled),
+                            None => {
+                                stable_streak = 0;
+                                prev_hash = None;
+                                prev_bounds = None;
+                                roi_sample_prev = None;
+                                continue;
+                            }
+                        }
+                    } else if run_tier2 {
+                        Some(false)
+                    } else {
+                        None
+                    };
                     if matches!(req.action, AtomicAction::PressBack) {
                         let mut guard = state.lock();
                         if matches!(*guard, VirtualScreen::Dashboard { .. }) {
@@ -312,47 +484,158 @@ async fn execute_atomic_on_device(
                         matched_bounds: None,
                         matched_text: None,
                         diagnostic: None,
+                        visual_settled,
                     };
                 }
                 last_failure_reason = None;
             }
             CandidateEval::SatisfiedSingle(idx) => {
-                let bounds = arena.nodes[idx].bounds;
-                let tree_hash = arena.structural_quiescence_hash();
-
-                if prev_hash == Some(tree_hash) && prev_bounds == Some(bounds) {
-                    stable_streak = stable_streak.saturating_add(1);
+                if enforce_occlusion
+                    && let Some(occ_idx) = arena.is_target_occluded(idx)
+                {
+                    let occ = &arena.nodes[occ_idx];
+                    let (cx, cy) = arena.nodes[idx].bounds.center();
+                    let desc = arena
+                        .node_test_id(occ_idx)
+                        .or_else(|| arena.node_label(occ_idx))
+                        .unwrap_or("overlay");
+                    stable_streak = 0;
+                    prev_hash = None;
+                    prev_bounds = None;
+                    busy_wait_started = None;
+                    roi_sample_prev = None;
+                    last_failure_reason = Some(format!(
+                        "target center ({cx}, {cy}) occluded by {:?} overlay ({desc})",
+                        occ.layer_enum()
+                    ));
+                } else if arena.has_busy_loading_in_active_layers()
+                    && busy_wait_started.get_or_insert_with(Instant::now).elapsed() < busy_cap
+                {
+                    stable_streak = 0;
+                    prev_hash = None;
+                    prev_bounds = None;
+                    roi_sample_prev = None;
+                    last_failure_reason = Some("waiting for BUSY_LOADING indicator to settle".into());
                 } else {
-                    stable_streak = 1;
-                    prev_hash = Some(tree_hash);
-                    prev_bounds = Some(bounds);
-                }
+                    let bounds = arena.nodes[idx].bounds;
+                    let tree_hash = arena.structural_quiescence_hash();
 
-                if stable_streak >= required_stable {
-                    let matched_text = arena.node_text(idx).map(str::to_owned);
-                    if !matches!(
-                        req.action,
-                        AtomicAction::AssertVisible
-                            | AtomicAction::Expect { .. }
-                            | AtomicAction::ScrollUntilVisible { .. }
-                    ) {
-                        apply_interaction(state, idx, &arena, &req.action, proxy_addr).await;
+                    if prev_hash == Some(tree_hash) && prev_bounds == Some(bounds) {
+                        stable_streak = stable_streak.saturating_add(1);
+                    } else {
+                        stable_streak = 1;
+                        prev_hash = Some(tree_hash);
+                        prev_bounds = Some(bounds);
+                        roi_sample_prev = None;
                     }
-                    return ActionResponse {
-                        ok: true,
-                        settled_frames: stable_streak,
-                        elapsed_ms: started.elapsed().as_millis() as u64,
-                        matched_bounds: Some(bounds),
-                        matched_text,
-                        diagnostic: None,
+
+                    let is_web = arena.has_web_content_ancestor_or_self(idx);
+                    let is_text_input = arena.nodes[idx].role_enum() == UiRole::TextInput;
+                    let run_tier2 = should_run_tier2(req.quiescence_mode, &req.action, is_web);
+                    let roi_opt = if run_tier2 {
+                        compute_roi_bounds(Some(bounds), arena.screen_width, arena.screen_height, is_web)
+                    } else {
+                        None
                     };
+                    if run_tier2
+                        && stable_streak == required_stable.saturating_sub(1).max(1)
+                        && roi_sample_prev.is_none()
+                        && let Some(roi) = roi_opt
+                    {
+                        let sample = sim.lock().sample_roi(roi);
+                        roi_sample_prev = Some((sample, Instant::now()));
+                    }
+
+                    if stable_streak >= required_stable {
+                        let visual_settled = if let Some(roi) = roi_opt {
+                            let expected_hash = tree_hash;
+                            let expected_bounds = bounds;
+                            let settle_res = run_tier2_visual_settle(
+                                sim,
+                                roi,
+                                is_text_input,
+                                &mut roi_sample_prev,
+                                req.visual_settle_cap_ms,
+                                deadline.saturating_sub(started.elapsed()),
+                                || {
+                                    let mut snap = build_arena(&mut state.lock(), epoch);
+                                    if sim.lock().overlay_scrim_frames > 0 {
+                                        snap.push_node(NodeBuilder {
+                                            parent_idx: Some(0),
+                                            role: UiRole::View,
+                                            flags: node_flags::VISIBLE
+                                                | node_flags::ENABLED
+                                                | node_flags::CLICKABLE
+                                                | node_flags::BUSY_LOADING,
+                                            bounds: RectI16::new(
+                                                0,
+                                                0,
+                                                snap.screen_width as i16,
+                                                snap.screen_height as i16,
+                                            ),
+                                            test_id: Some("loading_scrim"),
+                                            label: Some("Loading overlay"),
+                                            ..Default::default()
+                                        });
+                                    }
+                                    if snap.structural_quiescence_hash() != expected_hash {
+                                        return false;
+                                    }
+                                    let re_matches = req.selector.resolve(&snap);
+                                    match evaluate_action_candidate(&snap, &re_matches, &req.action) {
+                                        CandidateEval::SatisfiedSingle(re_idx) => {
+                                            snap.nodes[re_idx].bounds == expected_bounds
+                                                && (!enforce_occlusion
+                                                    || snap.is_target_occluded(re_idx).is_none())
+                                        }
+                                        _ => false,
+                                    }
+                                },
+                            )
+                            .await;
+                            match settle_res {
+                                Some(settled) => Some(settled),
+                                None => {
+                                    stable_streak = 0;
+                                    prev_hash = None;
+                                    prev_bounds = None;
+                                    roi_sample_prev = None;
+                                    continue;
+                                }
+                            }
+                        } else if run_tier2 {
+                            Some(false)
+                        } else {
+                            None
+                        };
+                        let matched_text = arena.node_text(idx).map(str::to_owned);
+                        if !matches!(
+                            req.action,
+                            AtomicAction::AssertVisible
+                                | AtomicAction::Expect { .. }
+                                | AtomicAction::ScrollUntilVisible { .. }
+                        ) {
+                            apply_interaction(state, idx, &arena, &req.action, proxy_addr).await;
+                        }
+                        return ActionResponse {
+                            ok: true,
+                            settled_frames: stable_streak,
+                            elapsed_ms: started.elapsed().as_millis() as u64,
+                            matched_bounds: Some(bounds),
+                            matched_text,
+                            diagnostic: None,
+                            visual_settled,
+                        };
+                    }
+                    last_failure_reason = None;
                 }
-                last_failure_reason = None;
             }
             CandidateEval::Mismatch(reason) => {
                 stable_streak = 0;
                 prev_hash = None;
                 prev_bounds = None;
+                busy_wait_started = None;
+                roi_sample_prev = None;
                 last_failure_reason = Some(reason);
             }
         }
@@ -379,6 +662,7 @@ async fn execute_atomic_on_device(
                     started.elapsed().as_millis(),
                     visible_ids
                 )),
+                visual_settled: None,
             };
         }
 
@@ -905,5 +1189,159 @@ async fn run_virtual_order_ws_subscriber(
         } else if matches!(msg, Message::Close(_)) {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_screen() -> Arc<Mutex<VirtualScreen>> {
+        Arc::new(Mutex::new(VirtualScreen::Login {
+            email: "a@b.com".into(),
+            anim_offset_y: 0,
+            error_banner: None,
+        }))
+    }
+
+    #[tokio::test]
+    async fn test_hybrid_waits_for_gpu_fade_while_structural_skips() {
+        let epoch = Instant::now();
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+
+        // Structural mode skips Tier 2 immediately even during a GPU fade.
+        let s1 = test_screen();
+        let sim1 = Arc::new(Mutex::new(VisualQuiescenceSim {
+            gpu_fade_frames: 3,
+            ..Default::default()
+        }));
+        let req_structural = ActionRequest {
+            selector: Selector::test_id("login_submit_btn"),
+            action: AtomicAction::AssertVisible,
+            timeout_ms: 1500,
+            quiescence_frames: 3,
+            quiescence_mode: QuiescenceMode::Structural,
+            visual_settle_cap_ms: 500,
+        };
+        let r_struct = execute_atomic_on_device(&s1, &sim1, req_structural, addr, epoch).await;
+        assert!(r_struct.ok);
+        assert_eq!(r_struct.visual_settled, None);
+
+        // Hybrid mode waits for GPU fade frames to converge and reports visual_settled = Some(true).
+        let s2 = test_screen();
+        let sim2 = Arc::new(Mutex::new(VisualQuiescenceSim {
+            gpu_fade_frames: 3,
+            ..Default::default()
+        }));
+        let req_hybrid = ActionRequest {
+            selector: Selector::test_id("login_submit_btn"),
+            action: AtomicAction::AssertVisible,
+            timeout_ms: 1500,
+            quiescence_frames: 3,
+            quiescence_mode: QuiescenceMode::Visual,
+            visual_settle_cap_ms: 500,
+        };
+        let r_hybrid = execute_atomic_on_device(&s2, &sim2, req_hybrid, addr, epoch).await;
+        assert!(r_hybrid.ok);
+        assert_eq!(r_hybrid.visual_settled, Some(true));
+        assert_eq!(sim2.lock().gpu_fade_frames, 0);
+    }
+
+    #[tokio::test]
+    async fn test_occlusion_scrim_blocks_then_clears_or_times_out() {
+        let epoch = Instant::now();
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+
+        // Transient scrim clears after 2 polls -> action waits and succeeds.
+        let s1 = test_screen();
+        let sim1 = Arc::new(Mutex::new(VisualQuiescenceSim {
+            overlay_scrim_frames: 2,
+            ..Default::default()
+        }));
+        let req_clear = ActionRequest {
+            selector: Selector::test_id("login_submit_btn"),
+            action: AtomicAction::DoubleTap,
+            timeout_ms: 1500,
+            quiescence_frames: 2,
+            quiescence_mode: QuiescenceMode::Structural,
+            visual_settle_cap_ms: 300,
+        };
+        let r_ok = execute_atomic_on_device(&s1, &sim1, req_clear, addr, epoch).await;
+        assert!(r_ok.ok);
+        assert_eq!(sim1.lock().overlay_scrim_frames, 0);
+
+        // Persistent scrim stays past timeout -> fails with occlusion diagnostic naming overlay.
+        let s2 = test_screen();
+        let sim2 = Arc::new(Mutex::new(VisualQuiescenceSim {
+            overlay_scrim_frames: u32::MAX,
+            ..Default::default()
+        }));
+        let req_timeout = ActionRequest {
+            selector: Selector::test_id("login_submit_btn"),
+            action: AtomicAction::Tap,
+            timeout_ms: 120,
+            quiescence_frames: 2,
+            quiescence_mode: QuiescenceMode::Structural,
+            visual_settle_cap_ms: 300,
+        };
+        let r_err = execute_atomic_on_device(&s2, &sim2, req_timeout, addr, epoch).await;
+        assert!(!r_err.ok);
+        let diag = r_err.diagnostic.unwrap_or_default();
+        assert!(
+            diag.contains("occluded") && diag.contains("loading_scrim"),
+            "unexpected diagnostic: {diag}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_infinite_shimmer_degrades_gracefully_at_visual_cap() {
+        let epoch = Instant::now();
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let s = test_screen();
+        let sim = Arc::new(Mutex::new(VisualQuiescenceSim {
+            infinite_shimmer: true,
+            ..Default::default()
+        }));
+        let req = ActionRequest {
+            selector: Selector::test_id("login_submit_btn"),
+            action: AtomicAction::DoubleTap,
+            timeout_ms: 2000,
+            quiescence_frames: 2,
+            quiescence_mode: QuiescenceMode::Hybrid,
+            visual_settle_cap_ms: 120,
+        };
+        let r = execute_atomic_on_device(&s, &sim, req, addr, epoch).await;
+        assert!(r.ok);
+        assert_eq!(r.visual_settled, Some(false));
+        assert!(r.elapsed_ms < 1000, "should cap gracefully, got {}ms", r.elapsed_ms);
+    }
+
+    #[tokio::test]
+    async fn test_type_text_respects_occlusion_scrim() {
+        let epoch = Instant::now();
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let s = test_screen();
+        let sim = Arc::new(Mutex::new(VisualQuiescenceSim {
+            overlay_scrim_frames: u32::MAX,
+            ..Default::default()
+        }));
+        let req = ActionRequest {
+            selector: Selector::test_id("email_input"),
+            action: AtomicAction::TypeText {
+                text: "blocked@example.com".into(),
+                clear_first: true,
+            },
+            timeout_ms: 120,
+            quiescence_frames: 2,
+            quiescence_mode: QuiescenceMode::Structural,
+            visual_settle_cap_ms: 200,
+        };
+        let r = execute_atomic_on_device(&s, &sim, req, addr, epoch).await;
+        assert!(!r.ok);
+        let diag = r.diagnostic.unwrap_or_default();
+        assert!(
+            diag.contains("occluded") && diag.contains("loading_scrim"),
+            "unexpected diagnostic: {diag}"
+        );
     }
 }

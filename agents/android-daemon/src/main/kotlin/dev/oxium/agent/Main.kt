@@ -811,7 +811,7 @@ object Main {
             .put("os_version", "API $sdk")
             .put("screen_width", size.x)
             .put("screen_height", size.y)
-            .put("agent_version", "0.2.4")
+            .put("agent_version", "0.3.0")
             .toString()
         return json.toByteArray(StandardCharsets.UTF_8)
     }
@@ -916,6 +916,23 @@ object Main {
             val label = node.contentDescription?.toString()
             val text = node.text?.toString()
             val hint = if (Build.VERSION.SDK_INT >= 26) node.hintText?.toString() else null
+            val rangeInfo = node.rangeInfo
+            val stateDesc = if (Build.VERSION.SDK_INT >= 30) node.stateDescription?.toString() else null
+
+            val isProgressWidget = clsName != null && (
+                clsName.contains("ProgressBar") || clsName.contains("CircularProgressIndicator")
+            )
+            val isIncompleteProgress = isProgressWidget && (rangeInfo == null || rangeInfo.current < rangeInfo.max)
+            val isBusyDesc = stateDesc != null && (
+                stateDesc.contains("loading", ignoreCase = true) ||
+                    stateDesc.contains("busy", ignoreCase = true)
+            )
+            if (isIncompleteProgress || isBusyDesc) {
+                bitFlags = bitFlags or (1 shl 8) // BUSY_LOADING
+            }
+            if (clsName != null && clsName.contains("WebView")) {
+                bitFlags = bitFlags or (1 shl 9) // WEB_CONTENT
+            }
 
             capturedNodes.add(
                 CapturedNode(
@@ -934,15 +951,27 @@ object Main {
                 )
             )
 
-            if ((bitFlags and 1) != 0 && rect.width() > 0 && rect.height() > 0) {
+            val isPassiveSystemChrome = layer == 2 &&
+                role.toInt() != 12 && role.toInt() != 13 &&
+                (bitFlags and (1 shl 4)) == 0 &&
+                (testId?.startsWith("com.android.systemui") == true || node.packageName?.toString() == "com.android.systemui")
+            if ((bitFlags and 1) != 0 && rect.width() > 0 && rect.height() > 0 && !isPassiveSystemChrome) {
                 mixHash(role.toLong())
+                mixHash(layer.toLong())
                 mixHash(bitFlags.toLong())
                 mixHash(rect.left.toLong())
                 mixHash(rect.top.toLong())
                 mixHash(rect.width().toLong())
                 mixHash(rect.height().toLong())
                 if (testId != null) mixHash(testId.hashCode().toLong())
+                if (label != null) mixHash(label.hashCode().toLong())
                 if (text != null) mixHash(text.hashCode().toLong())
+                if (rangeInfo != null) {
+                    mixHash(rangeInfo.type.toLong())
+                    mixHash(java.lang.Float.floatToRawIntBits(rangeInfo.current).toLong())
+                    mixHash(java.lang.Float.floatToRawIntBits(rangeInfo.max).toLong())
+                }
+                if (stateDesc != null) mixHash(stateDesc.hashCode().toLong())
             }
 
             var firstChild = NONE_IDX
@@ -977,6 +1006,7 @@ object Main {
         }
 
         var capturedAppWindow = false
+        var interactiveWinCount = 0
         for (win in windows) {
             val root = win.root ?: continue
             // Skip Android SystemUI status-bar / navigation-bar chrome while keeping runtime permission dialogs
@@ -986,6 +1016,14 @@ object Main {
                 AccessibilityWindowInfo.TYPE_SYSTEM -> 2
                 else -> 0
             }
+            interactiveWinCount++
+            val winBounds = Rect()
+            win.getBoundsInScreen(winBounds)
+            mixHash(layer.toLong())
+            mixHash(winBounds.left.toLong())
+            mixHash(winBounds.top.toLong())
+            mixHash(winBounds.width().toLong())
+            mixHash(winBounds.height().toLong())
             if (layer == 0) {
                 capturedAppWindow = true
                 if (activePkgId == NONE_IDX && root.packageName != null) {
@@ -995,6 +1033,7 @@ object Main {
             }
             traverse(root, NONE_IDX, layer, 0)
         }
+        mixHash(interactiveWinCount.toLong())
         if (!capturedAppWindow) {
             val fallbackRoot = try {
                 uiAuto.rootInActiveWindow
@@ -1035,7 +1074,9 @@ object Main {
     }
 
     /**
-     * Executes an atomic `ActionRequest` (`OP_EXECUTE_ACTION`) with on-device 3-frame quiescence loop.
+     * Executes an atomic `ActionRequest` (`OP_EXECUTE_ACTION`) with Two-Tier Hybrid quiescence:
+     * Tier 1 (structural hash, window bounds, occlusion hit-test, bounded busy soft-wait) +
+     * Tier 2 (bookended in-memory `16x16` Target-ROI quantized luma check with bounded degradation).
      */
     private fun executeAtomicActionJson(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
         val req = JSONObject(String(payload, StandardCharsets.UTF_8))
@@ -1043,8 +1084,12 @@ object Main {
         val actionObj = req.getJSONObject("action")
         val timeoutMs = req.optLong("timeout_ms", 5000L).coerceAtLeast(50L)
         val requiredStable = req.optInt("quiescence_frames", 3).coerceAtLeast(1)
+        val quiescenceMode = req.optString("quiescence_mode", "hybrid")
+        val visualCapMs = req.optLong("visual_settle_cap_ms", 500L).coerceAtLeast(0L)
+        val busyCapMs = minOf(visualCapMs, timeoutMs / 3L, 600L)
 
         val op = actionObj.getString("op")
+        val enforceOcclusion = op == "tap" || op == "double_tap" || op == "long_press" || op == "swipe" || op == "type_text"
         val startedMs = SystemClock.uptimeMillis()
 
         var stableStreak = 0
@@ -1052,6 +1097,9 @@ object Main {
         var prevBounds: Rect? = null
         var lastMismatchReason: String? = null
         var swipesPerformed = 0
+        var busyWaitStartedMs: Long? = null
+        var roiSamplePrev: IntArray? = null
+        var roiSamplePrevMs = 0L
 
         while (true) {
             val snap = captureLiveSnapshot(uiAuto, retainRefs = true)
@@ -1070,6 +1118,8 @@ object Main {
                     stableStreak = 0
                     prevHash = null
                     prevBounds = null
+                    busyWaitStartedMs = null
+                    roiSamplePrev = null
                     Thread.sleep(45L)
                     continue
                 }
@@ -1083,8 +1133,34 @@ object Main {
                     } else {
                         stableStreak = 1
                         prevHash = snap.structuralHash
+                        roiSamplePrev = null
+                    }
+                    val runTier2 = shouldRunTier2(quiescenceMode, op, isWebContent = false) && visualCapMs > 0L
+                    val roi = if (runTier2) computeRoiBounds(null, snap.screenWidth, snap.screenHeight, false) else null
+                    if (runTier2 && roi != null && stableStreak == (requiredStable - 1).coerceAtLeast(1) && roiSamplePrev == null) {
+                        roiSamplePrev = sampleRoiLuma16x16(uiAuto, roi)
+                        roiSamplePrevMs = SystemClock.uptimeMillis()
                     }
                     if (stableStreak >= requiredStable) {
+                        val visualSettled: Boolean? = if (!runTier2) {
+                            null
+                        } else if (roi == null) {
+                            false
+                        } else {
+                            val remainingMs = (timeoutMs - (SystemClock.uptimeMillis() - startedMs)).coerceAtLeast(0L)
+                            val expectedHash = snap.structuralHash
+                            val res = runTier2VisualSettle(uiAuto, roi, false, roiSamplePrev, roiSamplePrevMs, visualCapMs, remainingMs) {
+                                captureLiveSnapshot(uiAuto, retainRefs = false).structuralHash == expectedHash
+                            }
+                            if (res == null) {
+                                stableStreak = 0
+                                prevHash = null
+                                prevBounds = null
+                                roiSamplePrev = null
+                                continue
+                            }
+                            res
+                        }
                         if (op == "press_back") {
                             val preHash = snap.structuralHash
                             uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -1096,42 +1172,99 @@ object Main {
                             elapsedMs = SystemClock.uptimeMillis() - startedMs,
                             bounds = null,
                             matchedText = null,
-                            diagnostic = null
+                            diagnostic = null,
+                            visualSettled = visualSettled
                         )
                     }
                     lastMismatchReason = null
                 }
                 eval.matchedNode != null -> {
                     val target = eval.matchedNode
-                    if (prevHash == snap.structuralHash && prevBounds == target.bounds) {
-                        stableStreak++
+                    val occluderIdx = if (enforceOcclusion) isTargetOccluded(snap, target.idx) else null
+                    if (occluderIdx != null) {
+                        val occ = snap.nodes[occluderIdx]
+                        val desc = occ.testId ?: occ.label ?: roleSnakeName(occ.role)
+                        stableStreak = 0
+                        prevHash = null
+                        prevBounds = null
+                        busyWaitStartedMs = null
+                        roiSamplePrev = null
+                        lastMismatchReason = "target center (${target.bounds.centerX()}, ${target.bounds.centerY()}) occluded by layer ${occ.layer} overlay ($desc)"
+                    } else if (hasBusyLoadingInActiveLayers(snap) && (SystemClock.uptimeMillis() - (busyWaitStartedMs ?: SystemClock.uptimeMillis().also { busyWaitStartedMs = it })) < busyCapMs) {
+                        stableStreak = 0
+                        prevHash = null
+                        prevBounds = null
+                        roiSamplePrev = null
+                        lastMismatchReason = "waiting for BUSY_LOADING indicator to settle"
                     } else {
-                        stableStreak = 1
-                        prevHash = snap.structuralHash
-                        prevBounds = Rect(target.bounds)
-                    }
-
-                    if (stableStreak >= requiredStable) {
-                        if (op != "assert_visible" && op != "expect" && op != "scroll_until_visible") {
-                            val preHash = snap.structuralHash
-                            performGestureOnTarget(uiAuto, target, actionObj)
-                            waitPostGestureSettle(uiAuto, preHash)
+                        if (prevHash == snap.structuralHash && prevBounds == target.bounds) {
+                            stableStreak++
+                        } else {
+                            stableStreak = 1
+                            prevHash = snap.structuralHash
+                            prevBounds = Rect(target.bounds)
+                            roiSamplePrev = null
                         }
-                        return buildActionResponseJson(
-                            ok = true,
-                            settledFrames = stableStreak,
-                            elapsedMs = SystemClock.uptimeMillis() - startedMs,
-                            bounds = target.bounds,
-                            matchedText = target.text,
-                            diagnostic = null
-                        )
+
+                        val isWeb = hasWebContentAncestorOrSelf(snap, target.idx)
+                        val isTextInput = target.role.toInt() == 5
+                        val runTier2 = shouldRunTier2(quiescenceMode, op, isWeb) && visualCapMs > 0L
+                        val roi = if (runTier2) computeRoiBounds(target.bounds, snap.screenWidth, snap.screenHeight, isWeb) else null
+                        if (runTier2 && roi != null && stableStreak == (requiredStable - 1).coerceAtLeast(1) && roiSamplePrev == null) {
+                            roiSamplePrev = sampleRoiLuma16x16(uiAuto, roi)
+                            roiSamplePrevMs = SystemClock.uptimeMillis()
+                        }
+
+                        if (stableStreak >= requiredStable) {
+                            val visualSettled: Boolean? = if (!runTier2) {
+                                null
+                            } else if (roi == null) {
+                                false
+                            } else {
+                                val remainingMs = (timeoutMs - (SystemClock.uptimeMillis() - startedMs)).coerceAtLeast(0L)
+                                val expectedHash = snap.structuralHash
+                                val expectedBounds = Rect(target.bounds)
+                                val res = runTier2VisualSettle(uiAuto, roi, isTextInput, roiSamplePrev, roiSamplePrevMs, visualCapMs, remainingMs) {
+                                    val reSnap = captureLiveSnapshot(uiAuto, retainRefs = false)
+                                    if (reSnap.structuralHash != expectedHash) return@runTier2VisualSettle false
+                                    val reMatches = resolveSelector(reSnap, selectorObj)
+                                    val reEval = evaluateCandidate(reSnap, reMatches, actionObj)
+                                    val reTarget = reEval.matchedNode ?: return@runTier2VisualSettle false
+                                    reTarget.bounds == expectedBounds && (!enforceOcclusion || isTargetOccluded(reSnap, reTarget.idx) == null)
+                                }
+                                if (res == null) {
+                                    stableStreak = 0
+                                    prevHash = null
+                                    prevBounds = null
+                                    roiSamplePrev = null
+                                    continue
+                                }
+                                res
+                            }
+                            if (op != "assert_visible" && op != "expect" && op != "scroll_until_visible") {
+                                val preHash = snap.structuralHash
+                                performGestureOnTarget(uiAuto, target, actionObj)
+                                waitPostGestureSettle(uiAuto, preHash)
+                            }
+                            return buildActionResponseJson(
+                                ok = true,
+                                settledFrames = stableStreak,
+                                elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                                bounds = target.bounds,
+                                matchedText = target.text,
+                                diagnostic = null,
+                                visualSettled = visualSettled
+                            )
+                        }
+                        lastMismatchReason = null
                     }
-                    lastMismatchReason = null
                 }
                 else -> {
                     stableStreak = 0
                     prevHash = null
                     prevBounds = null
+                    busyWaitStartedMs = null
+                    roiSamplePrev = null
                     lastMismatchReason = eval.mismatchReason
                 }
             }
@@ -1155,10 +1288,164 @@ object Main {
                     elapsedMs = elapsed,
                     bounds = null,
                     matchedText = null,
-                    diagnostic = "$reason after ${elapsed}ms (visible app ids/labels: $visibleIds)"
+                    diagnostic = "$reason after ${elapsed}ms (visible app ids/labels: $visibleIds)",
+                    visualSettled = null
                 )
             }
             Thread.sleep(16L)
+        }
+    }
+
+    private fun shouldRunTier2(mode: String, op: String, isWebContent: Boolean): Boolean = when (mode) {
+        "structural" -> false
+        "visual" -> true
+        else -> when (op) {
+            "assert_visible", "assert_not_visible", "expect" -> isWebContent
+            "scroll_until_visible" -> false
+            else -> true
+        }
+    }
+
+    private fun isTargetOccluded(snap: LiveSnapshot, targetIdx: Int): Int? {
+        val target = snap.nodes.getOrNull(targetIdx) ?: return null
+        val cx = target.bounds.centerX()
+        val cy = target.bounds.centerY()
+        var sameLayerBlocker: Int? = null
+        for (node in snap.nodes) {
+            if (node.idx == targetIdx || !node.isVisible || !node.bounds.contains(cx, cy)) continue
+            if (node.layer > target.layer && !isAncestor(snap, node.idx, targetIdx)) return node.idx
+            if (node.layer == target.layer && node.idx > targetIdx &&
+                !isAncestor(snap, targetIdx, node.idx) && !isAncestor(snap, node.idx, targetIdx)
+            ) {
+                val isClickable = (node.flags and (1 shl 2)) != 0
+                val isBusy = (node.flags and (1 shl 8)) != 0
+                val isDialogOrAlert = node.role.toInt() == 12 || node.role.toInt() == 13
+                if (isClickable || isDialogOrAlert || isBusy) {
+                    sameLayerBlocker = node.idx
+                }
+            }
+        }
+        return sameLayerBlocker
+    }
+
+    private fun hasBusyLoadingInActiveLayers(snap: LiveSnapshot): Boolean =
+        snap.nodes.any { it.isVisible && it.layer <= 1 && (it.flags and (1 shl 8)) != 0 }
+
+    private fun hasWebContentAncestorOrSelf(snap: LiveSnapshot, nodeIdx: Int): Boolean {
+        var cur = nodeIdx
+        var hops = 0
+        while (hops <= snap.nodes.size) {
+            val n = snap.nodes.getOrNull(cur) ?: return false
+            if ((n.flags and (1 shl 9)) != 0) return true
+            if (n.parentIdx == NONE_IDX) return false
+            cur = n.parentIdx
+            hops++
+        }
+        return false
+    }
+
+    private fun computeRoiBounds(target: Rect?, screenW: Int, screenH: Int, isWebContent: Boolean): Rect? {
+        if (screenW <= 0 || screenH <= 0) return null
+        val x0: Int
+        val y0: Int
+        val x1: Int
+        val y1: Int
+        if (target != null) {
+            val margin = if (isWebContent) 48 else 24
+            x0 = (target.left - margin).coerceIn(0, screenW)
+            y0 = (target.top - margin).coerceIn(0, screenH)
+            x1 = (target.right + margin).coerceIn(0, screenW)
+            y1 = (target.bottom + margin).coerceIn(0, screenH)
+        } else {
+            x0 = 0
+            y0 = (screenH * 8) / 100
+            x1 = screenW
+            y1 = (screenH * 92) / 100
+        }
+        return if (x1 > x0 && y1 > y0) Rect(x0, y0, x1, y1) else null
+    }
+
+    private fun sampleRoiLuma16x16(uiAuto: UiAutomation, roi: Rect): IntArray? {
+        val bmp: Bitmap = try {
+            uiAuto.takeScreenshot() ?: return null
+        } catch (_: Throwable) {
+            return null
+        }
+        try {
+            val bw = bmp.width
+            val bh = bmp.height
+            if (bw <= 0 || bh <= 0) return null
+            val rx0 = roi.left.coerceIn(0, bw - 1)
+            val ry0 = roi.top.coerceIn(0, bh - 1)
+            val rx1 = roi.right.coerceIn(rx0 + 1, bw)
+            val ry1 = roi.bottom.coerceIn(ry0 + 1, bh)
+            val rw = rx1 - rx0
+            val rh = ry1 - ry0
+            val out = IntArray(256)
+            var idx = 0
+            for (gy in 0 until 16) {
+                val py = (ry0 + ((gy * 2 + 1) * rh) / 32).coerceIn(0, bh - 1)
+                for (gx in 0 until 16) {
+                    val px = (rx0 + ((gx * 2 + 1) * rw) / 32).coerceIn(0, bw - 1)
+                    val argb = bmp.getPixel(px, py)
+                    val r = (argb ushr 16) and 0xFF
+                    val g = (argb ushr 8) and 0xFF
+                    val b = argb and 0xFF
+                    out[idx++] = (77 * r + 150 * g + 29 * b) ushr 8
+                }
+            }
+            return out
+        } catch (_: Throwable) {
+            return null
+        } finally {
+            try { bmp.recycle() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun isRoiLumaSettled(prev: IntArray, curr: IntArray, isTextInput: Boolean): Boolean {
+        var stableCells = 0
+        for (i in 0 until 256) {
+            val diff = kotlin.math.abs(prev[i] - curr[i])
+            if (diff <= 6) {
+                stableCells++
+            } else if (!isTextInput && diff > 32) {
+                return false
+            }
+        }
+        return stableCells >= 252
+    }
+
+    private fun runTier2VisualSettle(
+        uiAuto: UiAutomation,
+        roi: Rect,
+        isTextInput: Boolean,
+        initialSample: IntArray?,
+        initialSampleMs: Long,
+        visualCapMs: Long,
+        remainingTimeoutMs: Long,
+        tier1StillValid: () -> Boolean
+    ): Boolean? {
+        val minGapMs = 24L
+        val capMs = minOf(visualCapMs, remainingTimeoutMs)
+        val visualStartedMs = SystemClock.uptimeMillis()
+
+        var prev: IntArray = if (initialSample != null) {
+            val elapsed = SystemClock.uptimeMillis() - initialSampleMs
+            if (elapsed < minGapMs) Thread.sleep(minGapMs - elapsed)
+            initialSample
+        } else {
+            val first = sampleRoiLuma16x16(uiAuto, roi) ?: return false
+            Thread.sleep(minGapMs)
+            first
+        }
+
+        while (true) {
+            if (!tier1StillValid()) return null
+            val curr = sampleRoiLuma16x16(uiAuto, roi) ?: return false
+            if (isRoiLumaSettled(prev, curr, isTextInput)) return true
+            if (SystemClock.uptimeMillis() - visualStartedMs >= capMs) return false
+            prev = curr
+            Thread.sleep(minGapMs)
         }
     }
 
@@ -1383,7 +1670,8 @@ object Main {
         elapsedMs: Long,
         bounds: Rect?,
         matchedText: String?,
-        diagnostic: String?
+        diagnostic: String?,
+        visualSettled: Boolean? = null
     ): ByteArray {
         val obj = JSONObject()
             .put("ok", ok)
@@ -1403,6 +1691,7 @@ object Main {
         }
         obj.put("matched_text", matchedText ?: JSONObject.NULL)
         obj.put("diagnostic", diagnostic ?: JSONObject.NULL)
+        obj.put("visual_settled", visualSettled ?: JSONObject.NULL)
         return obj.toString().toByteArray(StandardCharsets.UTF_8)
     }
 

@@ -5,6 +5,16 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+
+- **Two-Tier Hybrid Structural + Target-ROI Visual Quiescence (`oxium-protocol`, `oxium-core`, `agents/android-daemon`, `agents/ios-daemon`):**
+  - Added reserved `FlatUiNode.flags` bits `BUSY_LOADING` (`1 << 8`) and `WEB_CONTENT` (`1 << 9`) with zero wire-size change (`FrameHeader::WIRE_SIZE == 16`, `FlatUiNode::WIRE_SIZE == 48`).
+  - Added `QuiescenceMode` (`structural` | `hybrid` default | `visual`), `visual_settle_cap_ms` (default `500`), and `ActionResponse.visual_settled: Option<bool>` with backward-compatible `#[serde(default)]` JSON decoding and `[project]` `oxium.toml` configuration support.
+  - Added **Tier 1** hardening across Rust, Android `app_process`, and iOS `XCTest`: tap-center occlusion hit-testing (`is_target_occluded`) on `tap`, `double_tap`, `long_press`, `swipe`, and `type_text` against higher window layers and same-layer higher-Z active blockers (ignoring passive RN/Compose wrapper views and container ancestors), bounded `BUSY_LOADING` soft-wait (ignoring completed determinate `ProgressBar` widgets at `100%`), cross-platform structural hash parity (window count/bounds, screen size, `label`, `text`, `value`, `rangeInfo`, `stateDescription`), and passive `com.android.systemui` status-bar churn isolation.
+  - Added **Tier 2** in-memory `16×16` quantized luma grid check (`u8[256]`, zero PNG encoding) over the expanded target ROI (`+24px`, `+48px` inside `WEB_CONTENT`, or `[0, 0.08*H .. W, 0.92*H]` viewport for no-element actions) with blinking-caret tolerance for `TextInput`, Tier 1 re-verification on every `24ms` tick, `FLAG_SECURE` null-surface safe fallback, and graceful degradation at `visual_settle_cap_ms` so intentional infinite animations never deadlock.
+
 ## [0.2.4] - 2026-12-16
 
 ### Fixed
