@@ -438,6 +438,12 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     if snap.hasFocus { flags |= (1 << 4) }
                     if snap.isSelected { flags |= (1 << 5) }
                     if role == 5 { flags |= (1 << 6) }
+                    if snap.elementType == .activityIndicator || snap.elementType == .progressIndicator {
+                        flags |= (1 << 8) // BUSY_LOADING
+                    }
+                    if snap.elementType == .webView {
+                        flags |= (1 << 9) // WEB_CONTENT
+                    }
 
                     let tid = snap.identifier.isEmpty ? nil : snap.identifier
                     let lbl = snap.label.isEmpty ? nil : snap.label
@@ -455,11 +461,16 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
                     if w > 0 && h > 0 {
                         mix(UInt64(role))
+                        mix(UInt64(layer))
                         mix(UInt64(flags))
                         mix(UInt64(bitPattern: Int64(x)))
                         mix(UInt64(bitPattern: Int64(y)))
                         mix(UInt64(bitPattern: Int64(w)))
                         mix(UInt64(bitPattern: Int64(h)))
+                        if let t = tid { for b in t.utf8 { mix(UInt64(b)) } }
+                        if let l = lbl { for b in l.utf8 { mix(UInt64(b)) } }
+                        if let v = valStr { for b in v.utf8 { mix(UInt64(b)) } }
+                        if let rv = rawVal { for b in rv.utf8 { mix(UInt64(b)) } }
                     }
 
                     var firstChild: UInt32 = Self.noneIdx
@@ -530,6 +541,10 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
         let timeoutMs = max(50, (req["timeout_ms"] as? Int) ?? 5000)
         let requiredStable = max(1, (req["quiescence_frames"] as? Int) ?? 3)
+        let quiescenceMode = (req["quiescence_mode"] as? String) ?? "hybrid"
+        let visualCapMs = max(0, (req["visual_settle_cap_ms"] as? Int) ?? 500)
+        let busyCapMs = min(visualCapMs, timeoutMs / 3, 600)
+        let enforceOcclusion = (op == "tap" || op == "double_tap" || op == "long_press" || op == "swipe")
         let started = ProcessInfo.processInfo.systemUptime
 
         var stableStreak = 0
@@ -537,6 +552,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         var prevBounds: (Int16, Int16, Int16, Int16)? = nil
         var swipesPerformed = 0
         var lastReason: String? = nil
+        var busyWaitStarted: TimeInterval? = nil
+        var roiSamplePrev: [UInt8]? = nil
+        var roiSamplePrevTime: TimeInterval = 0
 
         while true {
             let snap = try captureArenaOnMainThread()
@@ -559,6 +577,8 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     stableStreak = 0
                     prevHash = nil
                     prevBounds = nil
+                    busyWaitStarted = nil
+                    roiSamplePrev = nil
                     Thread.sleep(forTimeInterval: 0.045)
                     continue
                 }
@@ -567,34 +587,115 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             let eval = evaluateCandidate(snap: snap, matches: matches, actionObj: actionObj)
             if eval.satisfiedNoElement {
                 if prevHash == snap.structuralHash { stableStreak += 1 }
-                else { stableStreak = 1; prevHash = snap.structuralHash }
+                else {
+                    stableStreak = 1
+                    prevHash = snap.structuralHash
+                    roiSamplePrev = nil
+                }
+                let runTier2 = shouldRunTier2(mode: quiescenceMode, op: op, isWebContent: false) && visualCapMs > 0
+                let roi = runTier2 ? computeRoiBounds(target: nil, screenW: Int(snap.screenWidth), screenH: Int(snap.screenHeight), isWebContent: false) : nil
+                if runTier2, let r = roi, stableStreak == max(1, requiredStable - 1), roiSamplePrev == nil {
+                    roiSamplePrev = sampleRoiLuma16x16(roi: r, screenW: Int(snap.screenWidth), screenH: Int(snap.screenHeight))
+                    roiSamplePrevTime = ProcessInfo.processInfo.systemUptime
+                }
                 if stableStreak >= requiredStable {
+                    let visualSettled: Bool?
+                    if !runTier2 {
+                        visualSettled = nil
+                    } else if let r = roi {
+                        let remainingMs = max(0, timeoutMs - Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0))
+                        visualSettled = runTier2VisualSettle(
+                            roi: r,
+                            screenW: Int(snap.screenWidth),
+                            screenH: Int(snap.screenHeight),
+                            isTextInput: false,
+                            initialSample: roiSamplePrev,
+                            initialTime: roiSamplePrevTime,
+                            visualCapMs: visualCapMs,
+                            remainingTimeoutMs: remainingMs
+                        )
+                    } else {
+                        visualSettled = false
+                    }
                     if op == "press_back" {
                         performIosBack(screenWidth: Double(snap.screenWidth), screenHeight: Double(snap.screenHeight))
                     }
                     let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
-                    return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: nil)
+                    return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: nil, visualSettled: visualSettled)
                 }
             } else if let target = eval.matchedNode {
-                let b = (target.x, target.y, target.w, target.h)
-                if prevHash == snap.structuralHash, let pb = prevBounds, pb == b {
-                    stableStreak += 1
+                if enforceOcclusion, let occIdx = isTargetOccluded(snap: snap, targetIdx: target.idx) {
+                    let occ = snap.nodes[occIdx]
+                    let desc = occ.testId ?? occ.label ?? Self.roleSnakeName(occ.role)
+                    let cx = Int(target.x) + Int(target.w) / 2
+                    let cy = Int(target.y) + Int(target.h) / 2
+                    stableStreak = 0
+                    prevHash = nil
+                    prevBounds = nil
+                    busyWaitStarted = nil
+                    roiSamplePrev = nil
+                    lastReason = "target center (\(cx), \(cy)) occluded by layer \(occ.layer) overlay (\(desc))"
+                } else if hasBusyLoadingInActiveLayers(snap: snap), {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if busyWaitStarted == nil { busyWaitStarted = now }
+                    return Int((now - (busyWaitStarted ?? now)) * 1000.0) < busyCapMs
+                }() {
+                    stableStreak = 0
+                    prevHash = nil
+                    prevBounds = nil
+                    roiSamplePrev = nil
+                    lastReason = "waiting for BUSY_LOADING indicator to settle"
                 } else {
-                    stableStreak = 1
-                    prevHash = snap.structuralHash
-                    prevBounds = b
-                }
-                if stableStreak >= requiredStable {
-                    if op != "assert_visible" && op != "expect" && op != "scroll_until_visible" {
-                        performIosGesture(on: target, actionObj: actionObj)
+                    let b = (target.x, target.y, target.w, target.h)
+                    if prevHash == snap.structuralHash, let pb = prevBounds, pb == b {
+                        stableStreak += 1
+                    } else {
+                        stableStreak = 1
+                        prevHash = snap.structuralHash
+                        prevBounds = b
+                        roiSamplePrev = nil
                     }
-                    let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
-                    return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: target, diagnostic: nil)
+                    let isWeb = hasWebContentAncestorOrSelf(snap: snap, nodeIdx: target.idx)
+                    let isTextInput = target.role == 5
+                    let runTier2 = shouldRunTier2(mode: quiescenceMode, op: op, isWebContent: isWeb) && visualCapMs > 0
+                    let targetRect = (Int(target.x), Int(target.y), Int(target.w), Int(target.h))
+                    let roi = runTier2 ? computeRoiBounds(target: targetRect, screenW: Int(snap.screenWidth), screenH: Int(snap.screenHeight), isWebContent: isWeb) : nil
+                    if runTier2, let r = roi, stableStreak == max(1, requiredStable - 1), roiSamplePrev == nil {
+                        roiSamplePrev = sampleRoiLuma16x16(roi: r, screenW: Int(snap.screenWidth), screenH: Int(snap.screenHeight))
+                        roiSamplePrevTime = ProcessInfo.processInfo.systemUptime
+                    }
+                    if stableStreak >= requiredStable {
+                        let visualSettled: Bool?
+                        if !runTier2 {
+                            visualSettled = nil
+                        } else if let r = roi {
+                            let remainingMs = max(0, timeoutMs - Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0))
+                            visualSettled = runTier2VisualSettle(
+                                roi: r,
+                                screenW: Int(snap.screenWidth),
+                                screenH: Int(snap.screenHeight),
+                                isTextInput: isTextInput,
+                                initialSample: roiSamplePrev,
+                                initialTime: roiSamplePrevTime,
+                                visualCapMs: visualCapMs,
+                                remainingTimeoutMs: remainingMs
+                            )
+                        } else {
+                            visualSettled = false
+                        }
+                        if op != "assert_visible" && op != "expect" && op != "scroll_until_visible" {
+                            performIosGesture(on: target, actionObj: actionObj)
+                        }
+                        let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+                        return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: target, diagnostic: nil, visualSettled: visualSettled)
+                    }
                 }
             } else {
                 stableStreak = 0
                 prevHash = nil
                 prevBounds = nil
+                busyWaitStarted = nil
+                roiSamplePrev = nil
                 lastReason = eval.mismatchReason
             }
 
@@ -607,10 +708,169 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     settled: stableStreak,
                     elapsedMs: elapsedMs,
                     node: nil,
-                    diagnostic: "\(detail) after \(elapsedMs)ms (visible identifiers: \(Array(ids)))"
+                    diagnostic: "\(detail) after \(elapsedMs)ms (visible identifiers: \(Array(ids)))",
+                    visualSettled: nil
                 )
             }
             Thread.sleep(forTimeInterval: 0.016)
+        }
+    }
+
+    private func shouldRunTier2(mode: String, op: String, isWebContent: Bool) -> Bool {
+        switch mode {
+        case "structural": return false
+        case "visual": return true
+        default:
+            switch op {
+            case "assert_visible", "assert_not_visible", "expect": return isWebContent
+            case "scroll_until_visible": return false
+            default: return true
+            }
+        }
+    }
+
+    private func isTargetOccluded(snap: LiveIosSnapshot, targetIdx: Int) -> Int? {
+        guard targetIdx >= 0 && targetIdx < snap.nodes.count else { return nil }
+        let target = snap.nodes[targetIdx]
+        let cx = Int(target.x) + Int(target.w) / 2
+        let cy = Int(target.y) + Int(target.h) / 2
+        var sameLayerBlocker: Int? = nil
+        for node in snap.nodes {
+            if node.idx == targetIdx || !node.isVisible { continue }
+            let contains = cx >= Int(node.x) && cx < Int(node.x) + Int(node.w)
+                && cy >= Int(node.y) && cy < Int(node.y) + Int(node.h)
+            if !contains { continue }
+            if node.layer > target.layer { return node.idx }
+            if node.layer == target.layer && node.idx > targetIdx &&
+                !isAncestor(snap: snap, ancestor: targetIdx, nodeIdx: node.idx) &&
+                !isAncestor(snap: snap, ancestor: node.idx, nodeIdx: targetIdx) {
+                let isClickable = (node.flags & (1 << 2)) != 0
+                let isBusy = (node.flags & (1 << 8)) != 0
+                let isDialogOrAlert = node.role == 12 || node.role == 13
+                if isClickable || isDialogOrAlert || isBusy {
+                    sameLayerBlocker = node.idx
+                }
+            }
+        }
+        return sameLayerBlocker
+    }
+
+    private func hasBusyLoadingInActiveLayers(snap: LiveIosSnapshot) -> Bool {
+        return snap.nodes.contains { $0.isVisible && $0.layer <= 1 && ($0.flags & (1 << 8)) != 0 }
+    }
+
+    private func hasWebContentAncestorOrSelf(snap: LiveIosSnapshot, nodeIdx: Int) -> Bool {
+        var cur = nodeIdx
+        var hops = 0
+        while hops <= snap.nodes.count {
+            guard cur >= 0 && cur < snap.nodes.count else { return false }
+            let n = snap.nodes[cur]
+            if (n.flags & (1 << 9)) != 0 { return true }
+            if n.parentIdx < 0 { return false }
+            cur = n.parentIdx
+            hops += 1
+        }
+        return false
+    }
+
+    private func computeRoiBounds(target: (Int, Int, Int, Int)?, screenW: Int, screenH: Int, isWebContent: Bool) -> (Int, Int, Int, Int)? {
+        guard screenW > 0 && screenH > 0 else { return nil }
+        let x0, y0, x1, y1: Int
+        if let t = target {
+            let margin = isWebContent ? 48 : 24
+            x0 = max(0, min(screenW, t.0 - margin))
+            y0 = max(0, min(screenH, t.1 - margin))
+            x1 = max(0, min(screenW, t.0 + max(0, t.2) + margin))
+            y1 = max(0, min(screenH, t.1 + max(0, t.3) + margin))
+        } else {
+            x0 = 0
+            y0 = (screenH * 8) / 100
+            x1 = screenW
+            y1 = (screenH * 92) / 100
+        }
+        return (x1 > x0 && y1 > y0) ? (x0, y0, x1 - x0, y1 - y0) : nil
+    }
+
+    private func sampleRoiLuma16x16(roi: (Int, Int, Int, Int), screenW: Int, screenH: Int) -> [UInt8]? {
+        #if canImport(XCTest) && os(iOS)
+        return onMainThreadSync {
+            guard let cg = XCUIScreen.main.screenshot().image.cgImage,
+                  screenW > 0, screenH > 0 else { return nil }
+            let scaleX = CGFloat(cg.width) / CGFloat(screenW)
+            let scaleY = CGFloat(cg.height) / CGFloat(screenH)
+            let cropRect = CGRect(
+                x: max(0, CGFloat(roi.0) * scaleX),
+                y: max(0, CGFloat(roi.1) * scaleY),
+                width: max(1, CGFloat(roi.2) * scaleX),
+                height: max(1, CGFloat(roi.3) * scaleY)
+            ).intersection(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            guard !cropRect.isNull, cropRect.width >= 1, cropRect.height >= 1,
+                  let cropped = cg.cropping(to: cropRect) else { return nil }
+            var pixels = [UInt8](repeating: 0, count: 256)
+            let colorSpace = CGColorSpaceCreateDeviceGray()
+            guard let ctx = CGContext(
+                data: &pixels,
+                width: 16,
+                height: 16,
+                bitsPerComponent: 8,
+                bytesPerRow: 16,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return nil }
+            ctx.interpolationQuality = .low
+            ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+            return pixels
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    private func isRoiLumaSettled(prev: [UInt8], curr: [UInt8], isTextInput: Bool) -> Bool {
+        guard prev.count == 256 && curr.count == 256 else { return false }
+        var stableCells = 0
+        for i in 0..<256 {
+            let diff = abs(Int(prev[i]) - Int(curr[i]))
+            if diff <= 6 {
+                stableCells += 1
+            } else if !isTextInput && diff > 32 {
+                return false
+            }
+        }
+        return stableCells >= 252
+    }
+
+    private func runTier2VisualSettle(
+        roi: (Int, Int, Int, Int),
+        screenW: Int,
+        screenH: Int,
+        isTextInput: Bool,
+        initialSample: [UInt8]?,
+        initialTime: TimeInterval,
+        visualCapMs: Int,
+        remainingTimeoutMs: Int
+    ) -> Bool {
+        let minGapSec: TimeInterval = 0.024
+        let capSec = TimeInterval(min(visualCapMs, remainingTimeoutMs)) / 1000.0
+        let visualStarted = ProcessInfo.processInfo.systemUptime
+
+        var prev: [UInt8]
+        if let first = initialSample {
+            let elapsed = ProcessInfo.processInfo.systemUptime - initialTime
+            if elapsed < minGapSec { Thread.sleep(forTimeInterval: minGapSec - elapsed) }
+            prev = first
+        } else {
+            guard let first = sampleRoiLuma16x16(roi: roi, screenW: screenW, screenH: screenH) else { return false }
+            Thread.sleep(forTimeInterval: minGapSec)
+            prev = first
+        }
+
+        while true {
+            guard let curr = sampleRoiLuma16x16(roi: roi, screenW: screenW, screenH: screenH) else { return false }
+            if isRoiLumaSettled(prev: prev, curr: curr, isTextInput: isTextInput) { return true }
+            if ProcessInfo.processInfo.systemUptime - visualStarted >= capSec { return false }
+            prev = curr
+            Thread.sleep(forTimeInterval: minGapSec)
         }
     }
 
@@ -897,14 +1157,16 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         settled: Int,
         elapsedMs: Int,
         node: CapturedIosNode?,
-        diagnostic: String?
+        diagnostic: String?,
+        visualSettled: Bool? = nil
     ) throws -> Data {
         var dict: [String: Any] = [
             "ok": ok,
             "settled_frames": settled,
             "elapsed_ms": max(0, elapsedMs),
             "matched_text": node?.text as Any? ?? NSNull(),
-            "diagnostic": diagnostic as Any? ?? NSNull()
+            "diagnostic": diagnostic as Any? ?? NSNull(),
+            "visual_settled": visualSettled as Any? ?? NSNull()
         ]
         if let n = node {
             dict["matched_bounds"] = ["x": n.x, "y": n.y, "w": n.w, "h": n.h]
