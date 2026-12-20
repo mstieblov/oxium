@@ -6,6 +6,7 @@ pub mod virtual_device;
 
 pub use config::{ConfigError, OxiumConfig};
 pub use connection::{AgentConnection, TransportError};
+pub use oxium_protocol::QuiescenceMode;
 pub use pool::{DeviceLease, DevicePool, PoolError};
 pub use session::{OxiumError, OxiumSession, TargetDevice};
 pub use virtual_device::VirtualDeviceController;

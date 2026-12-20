@@ -692,6 +692,8 @@ impl OxiumSession {
             action: action.clone(),
             timeout_ms: budget,
             quiescence_frames: self.config.project.quiescence_frames,
+            quiescence_mode: self.config.project.quiescence_mode,
+            visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
         };
         let resp = self.agent.execute_action(&req).await?;
         self.wait_network_quiescence(500).await;

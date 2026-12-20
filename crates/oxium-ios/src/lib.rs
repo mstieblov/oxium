@@ -1127,6 +1127,8 @@ mod tests {
             action: AtomicAction::Tap,
             timeout_ms: 5000,
             quiescence_frames: 3,
+            quiescence_mode: oxium_protocol::QuiescenceMode::default(),
+            visual_settle_cap_ms: oxium_protocol::default_visual_settle_cap_ms(),
         };
         let f3 = WireFrame::encode(
             Opcode::ExecuteAction,

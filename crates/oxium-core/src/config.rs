@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use oxium_netmock::NetworkMode;
+use oxium_protocol::{QuiescenceMode, default_visual_settle_cap_ms};
 use oxium_reporter::ReportingConfig;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -102,6 +103,10 @@ pub struct ProjectSection {
     pub default_timeout_ms: u64,
     #[serde(default = "default_quiescence_frames")]
     pub quiescence_frames: u8,
+    #[serde(default)]
+    pub quiescence_mode: QuiescenceMode,
+    #[serde(default = "default_visual_settle_cap_ms")]
+    pub visual_settle_cap_ms: u64,
 }
 
 impl Default for ProjectSection {
@@ -110,6 +115,8 @@ impl Default for ProjectSection {
             name: default_project_name(),
             default_timeout_ms: default_timeout_ms(),
             quiescence_frames: default_quiescence_frames(),
+            quiescence_mode: QuiescenceMode::default(),
+            visual_settle_cap_ms: default_visual_settle_cap_ms(),
         }
     }
 }
@@ -239,4 +246,23 @@ pub struct CiSection {
     pub artifacts_on_failure: Vec<String>,
     #[serde(default)]
     pub ring_buffer_video_secs: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_project_section_quiescence_defaults_and_override() {
+        let minimal: OxiumConfig = toml::from_str("[project]\nname = \"demo\"\n").unwrap();
+        assert_eq!(minimal.project.quiescence_mode, QuiescenceMode::Hybrid);
+        assert_eq!(minimal.project.visual_settle_cap_ms, 500);
+
+        let custom: OxiumConfig = toml::from_str(
+            "[project]\nquiescence_mode = \"visual\"\nvisual_settle_cap_ms = 800\n",
+        )
+        .unwrap();
+        assert_eq!(custom.project.quiescence_mode, QuiescenceMode::Visual);
+        assert_eq!(custom.project.visual_settle_cap_ms, 800);
+    }
 }

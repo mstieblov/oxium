@@ -312,6 +312,7 @@ async fn execute_atomic_on_device(
                         matched_bounds: None,
                         matched_text: None,
                         diagnostic: None,
+                        visual_settled: None,
                     };
                 }
                 last_failure_reason = None;
@@ -345,6 +346,7 @@ async fn execute_atomic_on_device(
                         matched_bounds: Some(bounds),
                         matched_text,
                         diagnostic: None,
+                        visual_settled: None,
                     };
                 }
                 last_failure_reason = None;
@@ -379,6 +381,7 @@ async fn execute_atomic_on_device(
                     started.elapsed().as_millis(),
                     visible_ids
                 )),
+                visual_settled: None,
             };
         }
 
