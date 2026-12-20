@@ -482,7 +482,7 @@ impl UiArenaSnapshot {
                 continue;
             }
             let layer = node.layer_enum();
-            if layer > target_layer {
+            if layer > target_layer && !self.is_ancestor(idx, target_idx) {
                 return Some(idx);
             }
             if layer == target_layer

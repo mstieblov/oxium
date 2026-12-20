@@ -446,6 +446,26 @@ mod tests {
             ..Default::default()
         }) as usize;
         assert_eq!(modal_arena.is_target_occluded(2), Some(kb));
+
+        // Higher-layer container must NOT self-occlude its own lower-layer child
+        let mut alert_arena = UiArenaSnapshot::new(100, 1080, 2400, "com.app");
+        let alert = alert_arena.push_node(NodeBuilder {
+            role: UiRole::Alert,
+            window_layer: WindowLayer::SystemAlert,
+            flags: node_flags::VISIBLE | node_flags::ENABLED,
+            bounds: RectI16::new(100, 800, 880, 500),
+            ..Default::default()
+        });
+        let alert_btn = alert_arena.push_node(NodeBuilder {
+            parent_idx: Some(alert),
+            role: UiRole::Button,
+            window_layer: WindowLayer::App,
+            flags: node_flags::VISIBLE | node_flags::ENABLED | node_flags::CLICKABLE,
+            bounds: RectI16::new(200, 1000, 300, 120),
+            text: Some("OK"),
+            ..Default::default()
+        }) as usize;
+        assert_eq!(alert_arena.is_target_occluded(alert_btn), None);
     }
 
     #[test]

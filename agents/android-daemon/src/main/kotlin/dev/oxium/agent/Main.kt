@@ -922,12 +922,12 @@ object Main {
             val isProgressWidget = clsName != null && (
                 clsName.contains("ProgressBar") || clsName.contains("CircularProgressIndicator")
             )
-            val hasIncompleteRange = isProgressWidget && rangeInfo != null && rangeInfo.current < rangeInfo.max
+            val isIncompleteProgress = isProgressWidget && (rangeInfo == null || rangeInfo.current < rangeInfo.max)
             val isBusyDesc = stateDesc != null && (
                 stateDesc.contains("loading", ignoreCase = true) ||
                     stateDesc.contains("busy", ignoreCase = true)
             )
-            if (isProgressWidget || hasIncompleteRange || isBusyDesc) {
+            if (isIncompleteProgress || isBusyDesc) {
                 bitFlags = bitFlags or (1 shl 8) // BUSY_LOADING
             }
             if (clsName != null && clsName.contains("WebView")) {
@@ -1033,6 +1033,7 @@ object Main {
             }
             traverse(root, NONE_IDX, layer, 0)
         }
+        mixHash(interactiveWinCount.toLong())
         if (!capturedAppWindow) {
             val fallbackRoot = try {
                 uiAuto.rootInActiveWindow
@@ -1088,7 +1089,7 @@ object Main {
         val busyCapMs = minOf(visualCapMs, timeoutMs / 3L, 600L)
 
         val op = actionObj.getString("op")
-        val enforceOcclusion = op == "tap" || op == "double_tap" || op == "long_press" || op == "swipe"
+        val enforceOcclusion = op == "tap" || op == "double_tap" || op == "long_press" || op == "swipe" || op == "type_text"
         val startedMs = SystemClock.uptimeMillis()
 
         var stableStreak = 0
@@ -1147,7 +1148,18 @@ object Main {
                             false
                         } else {
                             val remainingMs = (timeoutMs - (SystemClock.uptimeMillis() - startedMs)).coerceAtLeast(0L)
-                            runTier2VisualSettle(uiAuto, roi, false, roiSamplePrev, roiSamplePrevMs, visualCapMs, remainingMs)
+                            val expectedHash = snap.structuralHash
+                            val res = runTier2VisualSettle(uiAuto, roi, false, roiSamplePrev, roiSamplePrevMs, visualCapMs, remainingMs) {
+                                captureLiveSnapshot(uiAuto, retainRefs = false).structuralHash == expectedHash
+                            }
+                            if (res == null) {
+                                stableStreak = 0
+                                prevHash = null
+                                prevBounds = null
+                                roiSamplePrev = null
+                                continue
+                            }
+                            res
                         }
                         if (op == "press_back") {
                             val preHash = snap.structuralHash
@@ -1210,7 +1222,24 @@ object Main {
                                 false
                             } else {
                                 val remainingMs = (timeoutMs - (SystemClock.uptimeMillis() - startedMs)).coerceAtLeast(0L)
-                                runTier2VisualSettle(uiAuto, roi, isTextInput, roiSamplePrev, roiSamplePrevMs, visualCapMs, remainingMs)
+                                val expectedHash = snap.structuralHash
+                                val expectedBounds = Rect(target.bounds)
+                                val res = runTier2VisualSettle(uiAuto, roi, isTextInput, roiSamplePrev, roiSamplePrevMs, visualCapMs, remainingMs) {
+                                    val reSnap = captureLiveSnapshot(uiAuto, retainRefs = false)
+                                    if (reSnap.structuralHash != expectedHash) return@runTier2VisualSettle false
+                                    val reMatches = resolveSelector(reSnap, selectorObj)
+                                    val reEval = evaluateCandidate(reSnap, reMatches, actionObj)
+                                    val reTarget = reEval.matchedNode ?: return@runTier2VisualSettle false
+                                    reTarget.bounds == expectedBounds && (!enforceOcclusion || isTargetOccluded(reSnap, reTarget.idx) == null)
+                                }
+                                if (res == null) {
+                                    stableStreak = 0
+                                    prevHash = null
+                                    prevBounds = null
+                                    roiSamplePrev = null
+                                    continue
+                                }
+                                res
                             }
                             if (op != "assert_visible" && op != "expect" && op != "scroll_until_visible") {
                                 val preHash = snap.structuralHash
@@ -1284,7 +1313,7 @@ object Main {
         var sameLayerBlocker: Int? = null
         for (node in snap.nodes) {
             if (node.idx == targetIdx || !node.isVisible || !node.bounds.contains(cx, cy)) continue
-            if (node.layer > target.layer) return node.idx
+            if (node.layer > target.layer && !isAncestor(snap, node.idx, targetIdx)) return node.idx
             if (node.layer == target.layer && node.idx > targetIdx &&
                 !isAncestor(snap, targetIdx, node.idx) && !isAncestor(snap, node.idx, targetIdx)
             ) {
@@ -1393,8 +1422,9 @@ object Main {
         initialSample: IntArray?,
         initialSampleMs: Long,
         visualCapMs: Long,
-        remainingTimeoutMs: Long
-    ): Boolean {
+        remainingTimeoutMs: Long,
+        tier1StillValid: () -> Boolean
+    ): Boolean? {
         val minGapMs = 24L
         val capMs = minOf(visualCapMs, remainingTimeoutMs)
         val visualStartedMs = SystemClock.uptimeMillis()
@@ -1410,6 +1440,7 @@ object Main {
         }
 
         while (true) {
+            if (!tier1StillValid()) return null
             val curr = sampleRoiLuma16x16(uiAuto, roi) ?: return false
             if (isRoiLumaSettled(prev, curr, isTextInput)) return true
             if (SystemClock.uptimeMillis() - visualStartedMs >= capMs) return false

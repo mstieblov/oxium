@@ -417,8 +417,10 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             let pkgId = intern(targetBundleId ?? "ios.foreground.app")
             let deadline = Date().addingTimeInterval(1.5) // Bounded traversal guard against continuous Lottie/SwiftUI animations
 
+            mix(UInt64(max(0, sw)))
+            mix(UInt64(max(0, sh)))
             if let rootSnap = try? app.snapshot() {
-                func visit(_ snap: XCUIElementSnapshot, parent: Int, depth: Int) -> Int {
+                func visit(_ snap: XCUIElementSnapshot, parent: Int, inheritedLayer: UInt8, depth: Int) -> Int {
                     if depth > 80 || rawRecords.count >= 16384 || Date() > deadline { return -1 }
                     let myIdx = rawRecords.count
                     rawRecords.append(Data(count: 48))
@@ -452,7 +454,8 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     let editableVal = (rawVal != nil && rawVal != ph) ? rawVal : nil
                     let valStr = editableVal ?? lbl
                     let cls = "XCUIElementType(\(snap.elementType.rawValue))"
-                    let layer: UInt8 = snap.elementType == .alert ? 2 : (snap.elementType == .keyboard ? 3 : 0)
+                    let localLayer: UInt8 = snap.elementType == .alert ? 2 : (snap.elementType == .keyboard ? 3 : 0)
+                    let layer = max(inheritedLayer, localLayer)
 
                     captured.append(CapturedIosNode(
                         idx: myIdx, parentIdx: parent, flags: flags, role: role, layer: layer,
@@ -476,7 +479,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     var firstChild: UInt32 = Self.noneIdx
                     var prevChildIdx: Int? = nil
                     for child in snap.children {
-                        let cIdx = visit(child, parent: myIdx, depth: depth + 1)
+                        let cIdx = visit(child, parent: myIdx, inheritedLayer: layer, depth: depth + 1)
                         if cIdx >= 0 {
                             if firstChild == Self.noneIdx { firstChild = UInt32(cIdx) }
                             if let prev = prevChildIdx {
@@ -502,7 +505,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     )
                     return myIdx
                 }
-                _ = visit(rootSnap, parent: -1, depth: 0)
+                _ = visit(rootSnap, parent: -1, inheritedLayer: 0, depth: 0)
             }
 
             let wire = Self.packArenaHeaderAndPools(
@@ -544,7 +547,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let quiescenceMode = (req["quiescence_mode"] as? String) ?? "hybrid"
         let visualCapMs = max(0, (req["visual_settle_cap_ms"] as? Int) ?? 500)
         let busyCapMs = min(visualCapMs, timeoutMs / 3, 600)
-        let enforceOcclusion = (op == "tap" || op == "double_tap" || op == "long_press" || op == "swipe")
+        let enforceOcclusion = (op == "tap" || op == "double_tap" || op == "long_press" || op == "swipe" || op == "type_text")
         let started = ProcessInfo.processInfo.systemUptime
 
         var stableStreak = 0
@@ -604,7 +607,8 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                         visualSettled = nil
                     } else if let r = roi {
                         let remainingMs = max(0, timeoutMs - Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0))
-                        visualSettled = runTier2VisualSettle(
+                        let expectedHash = snap.structuralHash
+                        guard let res = runTier2VisualSettle(
                             roi: r,
                             screenW: Int(snap.screenWidth),
                             screenH: Int(snap.screenHeight),
@@ -612,8 +616,19 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                             initialSample: roiSamplePrev,
                             initialTime: roiSamplePrevTime,
                             visualCapMs: visualCapMs,
-                            remainingTimeoutMs: remainingMs
-                        )
+                            remainingTimeoutMs: remainingMs,
+                            tier1StillValid: {
+                                guard let reSnap = try? self.captureArenaOnMainThread() else { return false }
+                                return reSnap.structuralHash == expectedHash
+                            }
+                        ) else {
+                            stableStreak = 0
+                            prevHash = nil
+                            prevBounds = nil
+                            roiSamplePrev = nil
+                            continue
+                        }
+                        visualSettled = res
                     } else {
                         visualSettled = false
                     }
@@ -670,7 +685,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                             visualSettled = nil
                         } else if let r = roi {
                             let remainingMs = max(0, timeoutMs - Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0))
-                            visualSettled = runTier2VisualSettle(
+                            let expectedHash = snap.structuralHash
+                            let expectedBounds = b
+                            guard let res = runTier2VisualSettle(
                                 roi: r,
                                 screenW: Int(snap.screenWidth),
                                 screenH: Int(snap.screenHeight),
@@ -678,8 +695,24 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                                 initialSample: roiSamplePrev,
                                 initialTime: roiSamplePrevTime,
                                 visualCapMs: visualCapMs,
-                                remainingTimeoutMs: remainingMs
-                            )
+                                remainingTimeoutMs: remainingMs,
+                                tier1StillValid: {
+                                    guard let reSnap = try? self.captureArenaOnMainThread(),
+                                          reSnap.structuralHash == expectedHash else { return false }
+                                    let reMatches = self.resolveSelector(snap: reSnap, sel: selectorObj)
+                                    let reEval = self.evaluateCandidate(snap: reSnap, matches: reMatches, actionObj: actionObj)
+                                    guard let reTarget = reEval.matchedNode else { return false }
+                                    let reBounds = (reTarget.x, reTarget.y, reTarget.w, reTarget.h)
+                                    return reBounds == expectedBounds && (!enforceOcclusion || self.isTargetOccluded(snap: reSnap, targetIdx: reTarget.idx) == nil)
+                                }
+                            ) else {
+                                stableStreak = 0
+                                prevHash = nil
+                                prevBounds = nil
+                                roiSamplePrev = nil
+                                continue
+                            }
+                            visualSettled = res
                         } else {
                             visualSettled = false
                         }
@@ -740,7 +773,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             let contains = cx >= Int(node.x) && cx < Int(node.x) + Int(node.w)
                 && cy >= Int(node.y) && cy < Int(node.y) + Int(node.h)
             if !contains { continue }
-            if node.layer > target.layer { return node.idx }
+            if node.layer > target.layer && !isAncestor(snap: snap, ancestor: node.idx, nodeIdx: targetIdx) { return node.idx }
             if node.layer == target.layer && node.idx > targetIdx &&
                 !isAncestor(snap: snap, ancestor: targetIdx, nodeIdx: node.idx) &&
                 !isAncestor(snap: snap, ancestor: node.idx, nodeIdx: targetIdx) {
@@ -808,18 +841,22 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                   let cropped = cg.cropping(to: cropRect) else { return nil }
             var pixels = [UInt8](repeating: 0, count: 256)
             let colorSpace = CGColorSpaceCreateDeviceGray()
-            guard let ctx = CGContext(
-                data: &pixels,
-                width: 16,
-                height: 16,
-                bitsPerComponent: 8,
-                bytesPerRow: 16,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.none.rawValue
-            ) else { return nil }
-            ctx.interpolationQuality = .low
-            ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 16, height: 16))
-            return pixels
+            let ok = pixels.withUnsafeMutableBytes { buf -> Bool in
+                guard let base = buf.baseAddress,
+                      let ctx = CGContext(
+                          data: base,
+                          width: 16,
+                          height: 16,
+                          bitsPerComponent: 8,
+                          bytesPerRow: 16,
+                          space: colorSpace,
+                          bitmapInfo: CGImageAlphaInfo.none.rawValue
+                      ) else { return false }
+                ctx.interpolationQuality = .low
+                ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+                return true
+            }
+            return ok ? pixels : nil
         }
         #else
         return nil
@@ -848,8 +885,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         initialSample: [UInt8]?,
         initialTime: TimeInterval,
         visualCapMs: Int,
-        remainingTimeoutMs: Int
-    ) -> Bool {
+        remainingTimeoutMs: Int,
+        tier1StillValid: () -> Bool
+    ) -> Bool? {
         let minGapSec: TimeInterval = 0.024
         let capSec = TimeInterval(min(visualCapMs, remainingTimeoutMs)) / 1000.0
         let visualStarted = ProcessInfo.processInfo.systemUptime
@@ -866,6 +904,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         }
 
         while true {
+            if !tier1StillValid() { return nil }
             guard let curr = sampleRoiLuma16x16(roi: roi, screenW: screenW, screenH: screenH) else { return false }
             if isRoiLumaSettled(prev: prev, curr: curr, isTextInput: isTextInput) { return true }
             if ProcessInfo.processInfo.systemUptime - visualStarted >= capSec { return false }

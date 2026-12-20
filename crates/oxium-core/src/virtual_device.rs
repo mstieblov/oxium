@@ -82,14 +82,18 @@ fn should_run_tier2(mode: QuiescenceMode, action: &AtomicAction, is_web_content:
     }
 }
 
-async fn run_tier2_visual_settle(
+async fn run_tier2_visual_settle<F>(
     sim: &Arc<Mutex<VisualQuiescenceSim>>,
     roi: RectI16,
     is_text_input: bool,
     roi_sample_prev: &mut Option<([u8; ROI_LUMA_CELLS], Instant)>,
     visual_settle_cap_ms: u64,
     remaining_timeout: Duration,
-) -> bool {
+    mut tier1_still_valid: F,
+) -> Option<bool>
+where
+    F: FnMut() -> bool,
+{
     let min_gap = Duration::from_millis(24);
     let cap = Duration::from_millis(visual_settle_cap_ms).min(remaining_timeout);
     let visual_started = Instant::now();
@@ -110,12 +114,15 @@ async fn run_tier2_visual_settle(
     };
 
     loop {
+        if !tier1_still_valid() {
+            return None;
+        }
         let curr = sim.lock().sample_roi(roi);
         if is_roi_luma_settled(&prev, &curr, is_text_input) {
-            return true;
+            return Some(true);
         }
         if visual_started.elapsed() >= cap {
-            return false;
+            return Some(false);
         }
         prev = curr;
         tokio::time::sleep(min_gap).await;
@@ -343,6 +350,7 @@ async fn execute_atomic_on_device(
             | AtomicAction::DoubleTap
             | AtomicAction::LongPress { .. }
             | AtomicAction::Swipe { .. }
+            | AtomicAction::TypeText { .. }
     );
 
     let mut stable_streak: u8 = 0;
@@ -430,17 +438,30 @@ async fn execute_atomic_on_device(
                 }
                 if stable_streak >= required_stable {
                     let visual_settled = if let Some(roi) = roi_opt {
-                        Some(
-                            run_tier2_visual_settle(
-                                sim,
-                                roi,
-                                false,
-                                &mut roi_sample_prev,
-                                req.visual_settle_cap_ms,
-                                deadline.saturating_sub(started.elapsed()),
-                            )
-                            .await,
+                        let expected_hash = tree_hash;
+                        let settle_res = run_tier2_visual_settle(
+                            sim,
+                            roi,
+                            false,
+                            &mut roi_sample_prev,
+                            req.visual_settle_cap_ms,
+                            deadline.saturating_sub(started.elapsed()),
+                            || {
+                                let snap = build_arena(&mut state.lock(), epoch);
+                                snap.structural_quiescence_hash() == expected_hash
+                            },
                         )
+                        .await;
+                        match settle_res {
+                            Some(settled) => Some(settled),
+                            None => {
+                                stable_streak = 0;
+                                prev_hash = None;
+                                prev_bounds = None;
+                                roi_sample_prev = None;
+                                continue;
+                            }
+                        }
                     } else if run_tier2 {
                         Some(false)
                     } else {
@@ -527,17 +548,61 @@ async fn execute_atomic_on_device(
 
                     if stable_streak >= required_stable {
                         let visual_settled = if let Some(roi) = roi_opt {
-                            Some(
-                                run_tier2_visual_settle(
-                                    sim,
-                                    roi,
-                                    is_text_input,
-                                    &mut roi_sample_prev,
-                                    req.visual_settle_cap_ms,
-                                    deadline.saturating_sub(started.elapsed()),
-                                )
-                                .await,
+                            let expected_hash = tree_hash;
+                            let expected_bounds = bounds;
+                            let settle_res = run_tier2_visual_settle(
+                                sim,
+                                roi,
+                                is_text_input,
+                                &mut roi_sample_prev,
+                                req.visual_settle_cap_ms,
+                                deadline.saturating_sub(started.elapsed()),
+                                || {
+                                    let mut snap = build_arena(&mut state.lock(), epoch);
+                                    if sim.lock().overlay_scrim_frames > 0 {
+                                        snap.push_node(NodeBuilder {
+                                            parent_idx: Some(0),
+                                            role: UiRole::View,
+                                            flags: node_flags::VISIBLE
+                                                | node_flags::ENABLED
+                                                | node_flags::CLICKABLE
+                                                | node_flags::BUSY_LOADING,
+                                            bounds: RectI16::new(
+                                                0,
+                                                0,
+                                                snap.screen_width as i16,
+                                                snap.screen_height as i16,
+                                            ),
+                                            test_id: Some("loading_scrim"),
+                                            label: Some("Loading overlay"),
+                                            ..Default::default()
+                                        });
+                                    }
+                                    if snap.structural_quiescence_hash() != expected_hash {
+                                        return false;
+                                    }
+                                    let re_matches = req.selector.resolve(&snap);
+                                    match evaluate_action_candidate(&snap, &re_matches, &req.action) {
+                                        CandidateEval::SatisfiedSingle(re_idx) => {
+                                            snap.nodes[re_idx].bounds == expected_bounds
+                                                && (!enforce_occlusion
+                                                    || snap.is_target_occluded(re_idx).is_none())
+                                        }
+                                        _ => false,
+                                    }
+                                },
                             )
+                            .await;
+                            match settle_res {
+                                Some(settled) => Some(settled),
+                                None => {
+                                    stable_streak = 0;
+                                    prev_hash = None;
+                                    prev_bounds = None;
+                                    roi_sample_prev = None;
+                                    continue;
+                                }
+                            }
                         } else if run_tier2 {
                             Some(false)
                         } else {
@@ -1249,5 +1314,34 @@ mod tests {
         assert!(r.ok);
         assert_eq!(r.visual_settled, Some(false));
         assert!(r.elapsed_ms < 1000, "should cap gracefully, got {}ms", r.elapsed_ms);
+    }
+
+    #[tokio::test]
+    async fn test_type_text_respects_occlusion_scrim() {
+        let epoch = Instant::now();
+        let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let s = test_screen();
+        let sim = Arc::new(Mutex::new(VisualQuiescenceSim {
+            overlay_scrim_frames: u32::MAX,
+            ..Default::default()
+        }));
+        let req = ActionRequest {
+            selector: Selector::test_id("email_input"),
+            action: AtomicAction::TypeText {
+                text: "blocked@example.com".into(),
+                clear_first: true,
+            },
+            timeout_ms: 120,
+            quiescence_frames: 2,
+            quiescence_mode: QuiescenceMode::Structural,
+            visual_settle_cap_ms: 200,
+        };
+        let r = execute_atomic_on_device(&s, &sim, req, addr, epoch).await;
+        assert!(!r.ok);
+        let diag = r.diagnostic.unwrap_or_default();
+        assert!(
+            diag.contains("occluded") && diag.contains("loading_scrim"),
+            "unexpected diagnostic: {diag}"
+        );
     }
 }
