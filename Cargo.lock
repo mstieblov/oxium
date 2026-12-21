@@ -832,7 +832,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "oxium-adb"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "sha2",
  "thiserror",
@@ -841,7 +841,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "clap",
  "oxium-adb",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-ios"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "oxium-protocol",
  "serde",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64",
  "oxium-core",
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-netmock"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64",
  "bytes",
@@ -936,7 +936,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-node"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "napi",
  "napi-build",
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-protocol"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bytes",
  "lz4_flex",
@@ -963,7 +963,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-py"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "oxium-core",
  "oxium-netmock",
@@ -976,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-recorder"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "oxium-netmock",
  "oxium-protocol",
@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-reporter"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64",
  "oxium-netmock",
@@ -1000,7 +1000,7 @@ dependencies = [
 
 [[package]]
 name = "oxium-sdk"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "oxium-adb",
  "oxium-core",
