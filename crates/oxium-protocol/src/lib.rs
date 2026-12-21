@@ -350,6 +350,47 @@ mod tests {
     }
 
     #[test]
+    fn device_key_and_rotary_scroll_serde_roundtrip() {
+        use crate::rpc::{AtomicAction, DeviceKey};
+
+        for key in [
+            DeviceKey::Back,
+            DeviceKey::Home,
+            DeviceKey::Menu,
+            DeviceKey::DpadUp,
+            DeviceKey::DpadDown,
+            DeviceKey::DpadLeft,
+            DeviceKey::DpadRight,
+            DeviceKey::DpadCenter,
+            DeviceKey::Enter,
+            DeviceKey::VolumeUp,
+            DeviceKey::VolumeDown,
+            DeviceKey::VolumeMute,
+            DeviceKey::MediaPlayPause,
+            DeviceKey::MediaNext,
+            DeviceKey::MediaPrevious,
+            DeviceKey::Power,
+            DeviceKey::StemPrimary,
+            DeviceKey::Stem1,
+            DeviceKey::Stem2,
+            DeviceKey::Stem3,
+        ] {
+            let name = key.as_snake_case();
+            assert_eq!(DeviceKey::from_snake_case(name), Some(key));
+            let action = AtomicAction::PressKey { key };
+            let json = serde_json::to_string(&action).unwrap();
+            let decoded: AtomicAction = serde_json::from_str(&json).unwrap();
+            assert_eq!(decoded, action);
+        }
+
+        let rotary = AtomicAction::RotaryScroll { delta: -2 };
+        let json = serde_json::to_string(&rotary).unwrap();
+        assert_eq!(json, r#"{"op":"rotary_scroll","delta":-2}"#);
+        let decoded: AtomicAction = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, rotary);
+    }
+
+    #[test]
     fn structural_hash_includes_label_flags_and_isolates_system_chrome() {
         let mut a1 = sample_login_arena();
         let h1 = a1.structural_quiescence_hash();

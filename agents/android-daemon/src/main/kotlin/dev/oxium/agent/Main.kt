@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.view.Display
 import android.view.InputDevice
 import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -1114,7 +1115,16 @@ object Main {
                     val duration = actionObj.optLong("duration_ms", 260L)
                     val cx = (snap.screenWidth / 2).toFloat()
                     val cy = (snap.screenHeight * 0.65f)
-                    injectSwipe(uiAuto, cx, cy, cx + dx, (cy + dy).coerceIn(40f, snap.screenHeight - 40f), duration)
+                    val marginX = (snap.screenWidth * 0.08f).coerceAtMost(40f)
+                    val marginY = (snap.screenHeight * 0.08f).coerceAtMost(40f)
+                    injectSwipe(
+                        uiAuto,
+                        cx,
+                        cy,
+                        (cx + dx).coerceIn(marginX, (snap.screenWidth - marginX).coerceAtLeast(marginX)),
+                        (cy + dy).coerceIn(marginY, (snap.screenHeight - marginY).coerceAtLeast(marginY)),
+                        duration
+                    )
                     stableStreak = 0
                     prevHash = null
                     prevBounds = null
@@ -1164,6 +1174,26 @@ object Main {
                         if (op == "press_back") {
                             val preHash = snap.structuralHash
                             uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "press_key") {
+                            val keyName = actionObj.optString("key", "")
+                            val keyCode = mapDeviceKeyCode(keyName)
+                                ?: return buildActionResponseJson(
+                                    ok = false,
+                                    settledFrames = stableStreak,
+                                    elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                                    bounds = null,
+                                    matchedText = null,
+                                    diagnostic = "unsupported device key '$keyName'",
+                                    visualSettled = visualSettled
+                                )
+                            val preHash = snap.structuralHash
+                            injectKeyPress(uiAuto, keyCode)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "rotary_scroll") {
+                            val delta = actionObj.optInt("delta", 0)
+                            val preHash = snap.structuralHash
+                            injectRotaryScroll(uiAuto, delta.toFloat())
                             waitPostGestureSettle(uiAuto, preHash)
                         }
                         return buildActionResponseJson(
@@ -1461,7 +1491,9 @@ object Main {
         actionObj: JSONObject
     ): EvalOutcome {
         val op = actionObj.getString("op")
-        if (op == "press_back") return EvalOutcome(satisfiedNoElement = true)
+        if (op == "press_back" || op == "press_key" || op == "rotary_scroll") {
+            return EvalOutcome(satisfiedNoElement = true)
+        }
 
         if (op == "assert_not_visible" || (op == "expect" && actionObj.optString("condition") == "not_to_be_visible")) {
             return if (matches.isEmpty()) {
@@ -1842,5 +1874,86 @@ object Main {
         }
         uiAuto.injectInputEvent(up, true)
         up.recycle()
+    }
+
+    private fun mapDeviceKeyCode(name: String): Int? = when (name) {
+        "back" -> KeyEvent.KEYCODE_BACK
+        "home" -> KeyEvent.KEYCODE_HOME
+        "menu" -> KeyEvent.KEYCODE_MENU
+        "dpad_up" -> KeyEvent.KEYCODE_DPAD_UP
+        "dpad_down" -> KeyEvent.KEYCODE_DPAD_DOWN
+        "dpad_left" -> KeyEvent.KEYCODE_DPAD_LEFT
+        "dpad_right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+        "dpad_center" -> KeyEvent.KEYCODE_DPAD_CENTER
+        "enter" -> KeyEvent.KEYCODE_ENTER
+        "volume_up" -> KeyEvent.KEYCODE_VOLUME_UP
+        "volume_down" -> KeyEvent.KEYCODE_VOLUME_DOWN
+        "volume_mute" -> KeyEvent.KEYCODE_VOLUME_MUTE
+        "media_play_pause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        "media_next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+        "media_previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        "power" -> KeyEvent.KEYCODE_POWER
+        "stem_primary" -> KeyEvent.KEYCODE_STEM_PRIMARY
+        "stem_1" -> KeyEvent.KEYCODE_STEM_1
+        "stem_2" -> KeyEvent.KEYCODE_STEM_2
+        "stem_3" -> KeyEvent.KEYCODE_STEM_3
+        else -> null
+    }
+
+    private fun injectKeyPress(uiAuto: UiAutomation, keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        val source = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER -> InputDevice.SOURCE_DPAD
+            else -> InputDevice.SOURCE_KEYBOARD
+        }
+        val down = KeyEvent(
+            now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source
+        )
+        uiAuto.injectInputEvent(down, true)
+        Thread.sleep(20L)
+        val up = KeyEvent(
+            now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, 0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source
+        )
+        uiAuto.injectInputEvent(up, true)
+    }
+
+    private fun injectRotaryScroll(uiAuto: UiAutomation, delta: Float) {
+        if (delta == 0f) return
+        val now = SystemClock.uptimeMillis()
+        val props = arrayOf(
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_UNKNOWN
+            }
+        )
+        val coords = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                setAxisValue(MotionEvent.AXIS_SCROLL, delta)
+            }
+        )
+        val ev = MotionEvent.obtain(
+            now,
+            now,
+            MotionEvent.ACTION_SCROLL,
+            1,
+            props,
+            coords,
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            InputDevice.SOURCE_ROTARY_ENCODER,
+            0
+        )
+        uiAuto.injectInputEvent(ev, true)
+        ev.recycle()
     }
 }

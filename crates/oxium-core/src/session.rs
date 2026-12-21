@@ -522,6 +522,34 @@ impl OxiumSession {
             .await
     }
 
+    /// Executes an atomic quiescence-gated hardware/remote key press (`AtomicAction::PressKey`).
+    pub async fn press_key(
+        &self,
+        key: oxium_protocol::rpc::DeviceKey,
+        timeout_ms: Option<u64>,
+    ) -> Result<ActionResponse, OxiumError> {
+        self.act(
+            Selector::test_id("__device_key__"),
+            AtomicAction::PressKey { key },
+            timeout_ms,
+        )
+        .await
+    }
+
+    /// Executes an atomic quiescence-gated Wear OS rotary crown/bezel scroll (`AtomicAction::RotaryScroll`).
+    pub async fn rotary_scroll(
+        &self,
+        delta: i16,
+        timeout_ms: Option<u64>,
+    ) -> Result<ActionResponse, OxiumError> {
+        self.act(
+            Selector::test_id("__rotary_scroll__"),
+            AtomicAction::RotaryScroll { delta },
+            timeout_ms,
+        )
+        .await
+    }
+
     pub async fn capture_arena(&self) -> Result<UiArenaSnapshot, OxiumError> {
         Ok(self.agent.capture_arena().await?)
     }
@@ -715,10 +743,15 @@ impl OxiumSession {
             let mut guard = self.active_flight.lock();
             if let Some(flight) = guard.as_mut() {
                 let step_index = flight.steps.len() + 1;
-                let expr = if matches!(action, AtomicAction::PressBack) {
-                    "app.press_back()".to_owned()
-                } else {
-                    selector.to_python_expr("app")
+                let expr = match &action {
+                    AtomicAction::PressBack => "app.press_back()".to_owned(),
+                    AtomicAction::PressKey { key } => {
+                        format!("app.press_key({:?})", key.as_snake_case())
+                    }
+                    AtomicAction::RotaryScroll { delta } => {
+                        format!("app.rotary_scroll({delta})")
+                    }
+                    _ => selector.to_python_expr("app"),
                 };
                 if let Some(png) = ring_png {
                     flight.push_frame(

@@ -173,6 +173,28 @@ class AppDriver:
         )
         return json.loads(raw)
 
+    def press_key(
+        self, key: str, *, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        """Injects a hardware/remote key (e.g. `dpad_up`, `dpad_down`, `dpad_center`, `home`, `stem_primary`)."""
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__device_key__"}),
+            json.dumps({"op": "press_key", "key": key}),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def rotary_scroll(
+        self, delta: int, *, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        """Injects a Wear OS rotary crown/bezel scroll (`delta > 0` forward/down, `< 0` backward/up)."""
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__rotary_scroll__"}),
+            json.dumps({"op": "rotary_scroll", "delta": int(delta)}),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
     def id(self, test_id: str) -> ElementLocator:
         """Matches React Native `testID`, Android `resource-id` / Compose `testTag`, or iOS `accessibilityIdentifier`."""
         return ElementLocator(self._session, {"kind": "test_id", "value": test_id})

@@ -249,6 +249,15 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 ));
             }
             AtomicAction::PressBack => out.push_str("    app.press_back()\n"),
+            AtomicAction::PressKey { key } => {
+                out.push_str(&format!(
+                    "    app.press_key({:?})\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::RotaryScroll { delta } => {
+                out.push_str(&format!("    app.rotary_scroll({delta})\n"));
+            }
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,
@@ -371,6 +380,15 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 ));
             }
             AtomicAction::PressBack => out.push_str("  await app.pressBack();\n"),
+            AtomicAction::PressKey { key } => {
+                out.push_str(&format!(
+                    "  await app.pressKey({:?});\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::RotaryScroll { delta } => {
+                out.push_str(&format!("  await app.rotaryScroll({delta});\n"));
+            }
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,

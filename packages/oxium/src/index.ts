@@ -259,6 +259,27 @@ export class AppDriver {
     return JSON.parse(raw) as ActionResponse;
   }
 
+  async pressKey(key: string, opts?: ActionOptions): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__device_key__" }),
+      JSON.stringify({ op: "press_key", key }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
+  async rotaryScroll(
+    delta: number,
+    opts?: ActionOptions,
+  ): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__rotary_scroll__" }),
+      JSON.stringify({ op: "rotary_scroll", delta }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
   id(testId: string): ElementLocator {
     return new ElementLocator(this._session, {
       kind: "test_id",

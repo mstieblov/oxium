@@ -387,13 +387,18 @@ impl OxiumMcpServer {
 
             "oxium_act" => {
                 let action = parse_tool_action(args)?;
-                let selector =
-                    if matches!(action, AtomicAction::PressBack) && args["value"].as_str().is_none()
-                    {
+                let selector = match &action {
+                    AtomicAction::PressBack if args["value"].as_str().is_none() => {
                         Selector::test_id("__system_back__")
-                    } else {
-                        parse_tool_selector(args)?
-                    };
+                    }
+                    AtomicAction::PressKey { .. } if args["value"].as_str().is_none() => {
+                        Selector::test_id("__device_key__")
+                    }
+                    AtomicAction::RotaryScroll { .. } if args["value"].as_str().is_none() => {
+                        Selector::test_id("__rotary_scroll__")
+                    }
+                    _ => parse_tool_selector(args)?,
+                };
                 let timeout_ms = args["timeout_ms"].as_u64();
                 let detect_transition = is_navigation_gesture(&action);
 
@@ -871,6 +876,22 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
         "tap" => Ok(AtomicAction::Tap),
         "double_tap" => Ok(AtomicAction::DoubleTap),
         "press_back" => Ok(AtomicAction::PressBack),
+        "press_key" => {
+            let raw_key = args["key"]
+                .as_str()
+                .ok_or_else(|| "press_key requires 'key' argument (e.g. dpad_down, dpad_center, home, stem_primary)".to_owned())?;
+            let key = oxium_protocol::rpc::DeviceKey::from_snake_case(raw_key)
+                .ok_or_else(|| format!("unsupported device key '{raw_key}'"))?;
+            Ok(AtomicAction::PressKey { key })
+        }
+        "rotary_scroll" => {
+            let delta = args["delta"]
+                .as_i64()
+                .ok_or_else(|| "rotary_scroll requires integer 'delta' argument".to_owned())?;
+            let delta = i16::try_from(delta)
+                .map_err(|_| "rotary_scroll 'delta' must fit in i16".to_owned())?;
+            Ok(AtomicAction::RotaryScroll { delta })
+        }
         "scroll_until_visible" => Ok(AtomicAction::ScrollUntilVisible {
             max_swipes: args["max_swipes"].as_u64().unwrap_or(5) as u8,
             dx: args["dx"].as_i64().unwrap_or(0) as i16,
@@ -963,6 +984,8 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
         AtomicAction::Tap => format!("{base}.tap()"),
         AtomicAction::DoubleTap => format!("{base}.double_tap()"),
         AtomicAction::PressBack => "app.press_back()".to_owned(),
+        AtomicAction::PressKey { key } => format!("app.press_key({:?})", key.as_snake_case()),
+        AtomicAction::RotaryScroll { delta } => format!("app.rotary_scroll({delta})"),
         AtomicAction::ScrollUntilVisible {
             max_swipes,
             dx,
@@ -1016,6 +1039,8 @@ fn is_navigation_gesture(action: &AtomicAction) -> bool {
             | AtomicAction::LongPress { .. }
             | AtomicAction::Swipe { .. }
             | AtomicAction::PressBack
+            | AtomicAction::PressKey { .. }
+            | AtomicAction::RotaryScroll { .. }
     )
 }
 
@@ -1109,13 +1134,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
                 "required": ["action"],
                 "properties": {
                     "by": { "type": "string", "enum": ["id", "test_id", "text", "text_contains", "label", "placeholder", "role"] },
-                    "value": { "type": "string", "description": "Selector value (e.g. testID 'login_submit_btn', text 'Sign In', or role 'button'; optional for 'press_back')" },
+                    "value": { "type": "string", "description": "Selector value (e.g. testID 'login_submit_btn', text 'Sign In', or role 'button'; optional for 'press_back', 'press_key', 'rotary_scroll')" },
                     "role_text": { "type": "string", "description": "Optional text filter when `by == 'role'`" },
                     "action": {
                         "type": "string",
                         "enum": [
                             "tap", "double_tap", "type_text", "clear_text", "long_press", "swipe",
-                            "scroll_until_visible", "press_back",
+                            "scroll_until_visible", "press_back", "press_key", "rotary_scroll",
                             "assert_visible", "assert_not_visible",
                             "expect_visible", "expect_not_visible", "expect_enabled",
                             "expect_disabled", "expect_checked", "expect_not_checked",
@@ -1123,6 +1148,8 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "expect_match_text", "expect_have_count"
                         ]
                     },
+                    "key": { "type": "string", "description": "Device key for press_key (e.g. back, home, menu, dpad_up, dpad_down, dpad_left, dpad_right, dpad_center, enter, volume_up, volume_down, volume_mute, media_play_pause, media_next, media_previous, power, stem_primary, stem_1, stem_2, stem_3)" },
+                    "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta for rotary_scroll (>0 forward/down, <0 backward/up)" },
                     "text": { "type": "string", "description": "Text to enter or assert" },
                     "pattern": { "type": "string", "description": "Regex pattern for expect_match_text" },
                     "count": { "type": "integer", "description": "Expected element count for expect_have_count" },
