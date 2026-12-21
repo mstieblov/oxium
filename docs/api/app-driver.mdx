@@ -246,6 +246,50 @@ Executes an atomic, quiescence-gated system Back navigation and returns the acti
   </TabItem>
 </Tabs>
 
+### `press_key(key, *, duration_ms=None, timeout_ms=None)` / `pressKey(key, opts?)`
+
+Injects a hardware, remote-control, or Wear OS side-button key event (`back`, `home`, `menu`, `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `dpad_center`, `enter`, `volume_up`, `volume_down`, `volume_mute`, `media_play_pause`, `media_next`, `media_previous`, `power`, `stem_primary`, `stem_1`, `stem_2`, `stem_3`, `wakeup`, `app_switch`, `search`). When `duration_ms` (`durationMs`) is `>= 450`, Android emits a long-press key repeat (`FLAG_LONG_PRESS`).
+
+`app.wake_up()` / `await app.wakeUp()` is a shorthand for `press_key("wakeup")`.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.wake_up()
+    app.press_key("dpad_down")
+    app.press_key("home", duration_ms=700)
+    app.press_key("stem_primary")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.wakeUp();
+    await app.pressKey("dpad_down");
+    await app.pressKey("home", { durationMs: 700 });
+    await app.pressKey("stem_primary");
+    ```
+  </TabItem>
+</Tabs>
+
+### `rotary_scroll(delta, *, timeout_ms=None)` / `rotaryScroll(delta, opts?)`
+
+Injects a Wear OS rotary crown/bezel scroll (`MotionEvent.ACTION_SCROLL` with `SOURCE_ROTARY_ENCODER` / `AXIS_SCROLL`). Uses standard Android polarity verified live on OnePlus Watch (`OPWWE251`): positive `delta` scrolls **up** (toward top), negative `delta` scrolls **down** (toward bottom).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.rotary_scroll(6)   # Scroll up (toward top)
+    app.rotary_scroll(-6)  # Scroll down (toward bottom)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.rotaryScroll(6);   // Scroll up (toward top)
+    await app.rotaryScroll(-6);  // Scroll down (toward bottom)
+    ```
+  </TabItem>
+</Tabs>
+
 ### `screenshot(save_path=None)` / `screenshot(savePath?)`
 
 Captures a live PNG screenshot from the device, returning raw PNG bytes (`bytes` in Python, `Buffer` in TypeScript) and optionally writing it to `save_path` / `savePath`.

@@ -249,6 +249,30 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 ));
             }
             AtomicAction::PressBack => out.push_str("    app.press_back()\n"),
+            AtomicAction::PressKey {
+                key,
+                duration_ms: Some(ms),
+            } => {
+                out.push_str(&format!(
+                    "    app.press_key({:?}, duration_ms={ms})\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::PressKey { key, .. } => {
+                out.push_str(&format!(
+                    "    app.press_key({:?})\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::RotaryScroll { delta } => {
+                out.push_str(&format!("    app.rotary_scroll({delta})\n"));
+            }
+            AtomicAction::FocusWithDpad { key, max_steps } => {
+                out.push_str(&format!(
+                    "    {expr}.focus_with_dpad(key={:?}, max_steps={max_steps})\n",
+                    key.as_snake_case()
+                ));
+            }
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,
@@ -371,6 +395,30 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 ));
             }
             AtomicAction::PressBack => out.push_str("  await app.pressBack();\n"),
+            AtomicAction::PressKey {
+                key,
+                duration_ms: Some(ms),
+            } => {
+                out.push_str(&format!(
+                    "  await app.pressKey({:?}, {{ durationMs: {ms} }});\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::PressKey { key, .. } => {
+                out.push_str(&format!(
+                    "  await app.pressKey({:?});\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::RotaryScroll { delta } => {
+                out.push_str(&format!("  await app.rotaryScroll({delta});\n"));
+            }
+            AtomicAction::FocusWithDpad { key, max_steps } => {
+                out.push_str(&format!(
+                    "  await {expr}.focusWithDpad({:?}, {{ maxSteps: {max_steps} }});\n",
+                    key.as_snake_case()
+                ));
+            }
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,
@@ -791,5 +839,76 @@ mod tests {
             art.pytest_spec_code
                 .contains("expect(net).to_have_called(\"POST\", \"/v2/payments\", times=2)")
         );
+    }
+
+    #[test]
+    fn codegen_for_wearos_and_tv_actions() {
+        let recorder = CausalRecorder::default();
+        let touches = vec![
+            RecordedTouchEvent {
+                mono_ms: 100,
+                x: 0,
+                y: 0,
+                action: AtomicAction::PressKey {
+                    key: oxium_protocol::rpc::DeviceKey::Wakeup,
+                    duration_ms: None,
+                },
+                selector: Selector::test_id("__device_key__"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 200,
+                x: 0,
+                y: 0,
+                action: AtomicAction::PressKey {
+                    key: oxium_protocol::rpc::DeviceKey::Home,
+                    duration_ms: Some(700),
+                },
+                selector: Selector::test_id("__device_key__"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 300,
+                x: 0,
+                y: 0,
+                action: AtomicAction::RotaryScroll { delta: 3 },
+                selector: Selector::test_id("__rotary_scroll__"),
+                post_landmark: None,
+            },
+            RecordedTouchEvent {
+                mono_ms: 400,
+                x: 0,
+                y: 0,
+                action: AtomicAction::FocusWithDpad {
+                    key: oxium_protocol::rpc::DeviceKey::DpadDown,
+                    max_steps: 8,
+                },
+                selector: Selector::test_id("tv_card_2"),
+                post_landmark: None,
+            },
+        ];
+
+        let art = recorder.correlate_and_generate("tv_wearos_smoke", touches, vec![]);
+        assert!(art.pytest_spec_code.contains("app.press_key(\"wakeup\")"));
+        assert!(art
+            .pytest_spec_code
+            .contains("app.press_key(\"home\", duration_ms=700)"));
+        assert!(art.pytest_spec_code.contains("app.rotary_scroll(3)"));
+        assert!(art
+            .pytest_spec_code
+            .contains("app.id(\"tv_card_2\").focus_with_dpad(key=\"dpad_down\", max_steps=8)"));
+
+        assert!(art
+            .typescript_spec_code
+            .contains("await app.pressKey(\"wakeup\");"));
+        assert!(art
+            .typescript_spec_code
+            .contains("await app.pressKey(\"home\", { durationMs: 700 });"));
+        assert!(art
+            .typescript_spec_code
+            .contains("await app.rotaryScroll(3);"));
+        assert!(art
+            .typescript_spec_code
+            .contains("await app.id(\"tv_card_2\").focusWithDpad(\"dpad_down\", { maxSteps: 8 });"));
     }
 }

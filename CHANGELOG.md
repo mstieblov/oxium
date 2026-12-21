@@ -5,6 +5,22 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-21
+
+### Added
+
+- **Wear OS & Android TV Input, Navigation & Recording (`oxium-protocol`, `oxium-core`, `agents/android-daemon`, `oxium-recorder`, `oxium-mcp`, Python & TypeScript SDKs):**
+  - Added `DeviceKey` (`back`, `home`, `menu`, `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `dpad_center`, `enter`, `volume_up`, `volume_down`, `volume_mute`, `media_play_pause`, `media_next`, `media_previous`, `power`, `stem_primary`, `stem_1`–`3`, `wakeup`, `app_switch`, `search`).
+  - Added `AtomicAction::PressKey { key, duration_ms }` with optional long-press support (`FLAG_LONG_PRESS` repeat when `duration_ms >= 450ms`), plus `app.wake_up()` / `await app.wakeUp()` shorthands.
+  - Added `AtomicAction::RotaryScroll { delta }` injecting `MotionEvent.ACTION_SCROLL` (`SOURCE_ROTARY_ENCODER`, `AXIS_SCROLL`) using standard Android polarity (`delta > 0` scrolls up / toward top, `delta < 0` scrolls down / toward bottom).
+  - Added `AtomicAction::FocusWithDpad { key, max_steps }` (`locator.focus_with_dpad` / `locator.focusWithDpad`) for Android TV D-pad focus navigation.
+  - Extended Android `evdev` recorder to capture hardware `EV_KEY` remote/watch buttons and `EV_REL` (`REL_WHEEL`) events without modifying touchscreen `EV_ABS` / `BTN_TOUCH` recording.
+  - Added screen-relative default swipe deltas capped at existing mobile defaults (`-600` for `scroll_until_visible`, `-400` for `swipe`), `8%` margin clamping for small Wear OS screens, and `ACTION_FOCUS` fallback after tap in `type_text` for TV fields.
+  - Verified live on OnePlus Watch (`OPWWE251`, Wear OS / Android 14, API 34, `466×466`) over wireless ADB (`rotary_scroll`, `scroll_until_visible`, `tap`, `press_key`, `press_back`, `oxium_screenshot`, and `oxium_generate_spec`).
+
+- **Documentation:**
+  - Updated `README.md`, `docs/overview.md`, `site/src/pages/index.astro`, `docs/api/app-driver.mdx`, and `docs/api/element-locator.mdx` with Wear OS & Android TV support matrices, API docs, and OnePlus Watch `OPWWE251` live verification results.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

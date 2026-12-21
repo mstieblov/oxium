@@ -81,6 +81,95 @@ pub enum NetworkExpectation {
     },
 }
 
+/// Cross-platform hardware / remote / Wear OS keys for TV, watch, and phone navigation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceKey {
+    Back,
+    Home,
+    Menu,
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight,
+    DpadCenter,
+    Enter,
+    VolumeUp,
+    VolumeDown,
+    VolumeMute,
+    MediaPlayPause,
+    MediaNext,
+    MediaPrevious,
+    Power,
+    /// Wear OS primary side / stem button.
+    StemPrimary,
+    Stem1,
+    Stem2,
+    Stem3,
+    Wakeup,
+    AppSwitch,
+    Search,
+}
+
+impl DeviceKey {
+    pub fn as_snake_case(self) -> &'static str {
+        match self {
+            Self::Back => "back",
+            Self::Home => "home",
+            Self::Menu => "menu",
+            Self::DpadUp => "dpad_up",
+            Self::DpadDown => "dpad_down",
+            Self::DpadLeft => "dpad_left",
+            Self::DpadRight => "dpad_right",
+            Self::DpadCenter => "dpad_center",
+            Self::Enter => "enter",
+            Self::VolumeUp => "volume_up",
+            Self::VolumeDown => "volume_down",
+            Self::VolumeMute => "volume_mute",
+            Self::MediaPlayPause => "media_play_pause",
+            Self::MediaNext => "media_next",
+            Self::MediaPrevious => "media_previous",
+            Self::Power => "power",
+            Self::StemPrimary => "stem_primary",
+            Self::Stem1 => "stem_1",
+            Self::Stem2 => "stem_2",
+            Self::Stem3 => "stem_3",
+            Self::Wakeup => "wakeup",
+            Self::AppSwitch => "app_switch",
+            Self::Search => "search",
+        }
+    }
+
+    pub fn from_snake_case(name: &str) -> Option<Self> {
+        match name {
+            "back" => Some(Self::Back),
+            "home" => Some(Self::Home),
+            "menu" => Some(Self::Menu),
+            "dpad_up" => Some(Self::DpadUp),
+            "dpad_down" => Some(Self::DpadDown),
+            "dpad_left" => Some(Self::DpadLeft),
+            "dpad_right" => Some(Self::DpadRight),
+            "dpad_center" => Some(Self::DpadCenter),
+            "enter" => Some(Self::Enter),
+            "volume_up" => Some(Self::VolumeUp),
+            "volume_down" => Some(Self::VolumeDown),
+            "volume_mute" => Some(Self::VolumeMute),
+            "media_play_pause" => Some(Self::MediaPlayPause),
+            "media_next" => Some(Self::MediaNext),
+            "media_previous" => Some(Self::MediaPrevious),
+            "power" => Some(Self::Power),
+            "stem_primary" => Some(Self::StemPrimary),
+            "stem_1" => Some(Self::Stem1),
+            "stem_2" => Some(Self::Stem2),
+            "stem_3" => Some(Self::Stem3),
+            "wakeup" => Some(Self::Wakeup),
+            "app_switch" => Some(Self::AppSwitch),
+            "search" => Some(Self::Search),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum AtomicAction {
@@ -97,6 +186,16 @@ pub enum AtomicAction {
         duration_ms: u32,
     },
     PressBack,
+    PressKey {
+        key: DeviceKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u32>,
+    },
+    /// Wear OS rotary crown / bezel scroll using standard Android `AXIS_SCROLL` polarity
+    /// (`delta > 0` scrolls up / toward top, `delta < 0` scrolls down / toward bottom).
+    RotaryScroll { delta: i16 },
+    /// Android TV / D-pad navigation: presses `key` up to `max_steps` times until target is focused.
+    FocusWithDpad { key: DeviceKey, max_steps: u8 },
     AssertVisible,
     AssertNotVisible,
     Expect {

@@ -163,6 +163,20 @@ export class ElementLocator {
     );
   }
 
+  async focusWithDpad(
+    key = "dpad_down",
+    opts?: { maxSteps?: number; timeoutMs?: number },
+  ): Promise<ActionResponse> {
+    return this._act(
+      {
+        op: "focus_with_dpad",
+        key,
+        max_steps: opts?.maxSteps ?? 15,
+      },
+      opts?.timeoutMs,
+    );
+  }
+
   async longPress(
     durationMs = 600,
     opts?: ActionOptions,
@@ -254,6 +268,42 @@ export class AppDriver {
     const raw = await this._session.actJson(
       JSON.stringify({ kind: "test_id", value: "__system_back__" }),
       JSON.stringify({ op: "press_back" }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
+  async pressKey(
+    key: string,
+    opts?: ActionOptions & { durationMs?: number },
+  ): Promise<ActionResponse> {
+    const payload: Record<string, unknown> = { op: "press_key", key };
+    if (opts?.durationMs !== undefined) {
+      payload.duration_ms = opts.durationMs;
+    }
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__device_key__" }),
+      JSON.stringify(payload),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
+  async wakeUp(opts?: ActionOptions): Promise<ActionResponse> {
+    return this.pressKey("wakeup", opts);
+  }
+
+  /**
+   * Injects a Wear OS rotary crown/bezel scroll using Android `AXIS_SCROLL` polarity
+   * (`delta > 0` scrolls up / toward top, `< 0` scrolls down / toward bottom).
+   */
+  async rotaryScroll(
+    delta: number,
+    opts?: ActionOptions,
+  ): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__rotary_scroll__" }),
+      JSON.stringify({ op: "rotary_scroll", delta }),
       opts?.timeoutMs,
     );
     return JSON.parse(raw) as ActionResponse;
