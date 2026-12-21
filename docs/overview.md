@@ -38,7 +38,9 @@ Oxium targets modern mobile OS releases where current AndroidX / Jetpack Compose
 
 | Platform | Minimum Floor | Actively Tested in CI | Device Targets & NetMock Trust |
 | :--- | :--- | :--- | :--- |
-| **Android** | **API 28** (Android 9) | API 30, 33, 34, 35, 36 | Emulators & physical USB devices via pure-Rust ADB (`app_process` UID 2000). Debug builds via `network_security_config.xml`; rooted / `userdebug` emulators (including API 34+ Conscrypt APEX) via tmpfs system CA overlay (`install_system_mitm_ca`). |
+| **Android** | **API 28** (Android 9) | API 30, 33, 34, 35, 36 *(verified on Android 18 Beta 2)* | Emulators & physical USB devices via pure-Rust ADB (`app_process` UID 2000). Debug builds via `network_security_config.xml`; rooted / `userdebug` emulators (including API 34+ Conscrypt APEX) via tmpfs system CA overlay (`install_system_mitm_ca`). |
 | **iOS** | **iOS 16** | Latest 3 major iOS versions | Simulators (`xcrun simctl` + zero-prompt `keychain add-root-cert`) & physical devices via Xcode 15+ CoreDevice (`xcrun devicectl` + `iproxy` USB tunnel + `xcodebuild test-without-building`). |
+
+> **Android 18 Beta 2 note:** Live emulator verification passed on `system-images;android-38.0-beta2;google_apis_ps16k;x86_64` (16 KB page size, reporting `ro.build.version.sdk=37`, `preview_sdk=3802`, `codename=DEV`) covering daemon bootstrap (`app_process` / `UiAutomation`), `OXUI` arena capture, screenshot PNGs, `getevent` recorder mode, `screenrecord`, reverse tunnel + proxy, `am start -W`, and the Conscrypt APEX CA overlay. Existing apps targeting Android 18 should also account for platform-level WebView `content:` URI and global keyboard navigation changes.
 
 > **Why not Android < API 28 or iOS < 16?** Pre-API 28 Android and pre-iOS 16 runtimes represent minimal active app share and lack modern emulator/simulator CI images, `UiAutomation` flags, and CoreDevice tooling. Keeping API 28 / iOS 16 as the floor lets Oxium prioritize forward compatibility with the latest Android and iOS SDKs.

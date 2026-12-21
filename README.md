@@ -163,7 +163,7 @@ oxium mcp                                     # Start stdio MCP server
 
 | Platform | Minimum | Targets & TLS trust |
 | :--- | :--- | :--- |
-| **Android** | API 28 | Emulators & USB devices (`app_process`, UID 2000). Debug `network_security_config.xml` or system CA overlay (API 34+ Conscrypt APEX). |
+| **Android** | API 28 | Emulators & USB devices (`app_process`, UID 2000), verified through Android 18 Beta 2 (`preview_sdk=3802`, 16 KB pages). Debug `network_security_config.xml` or system CA overlay (API 34+ Conscrypt APEX). |
 | **iOS** | iOS 16 | Simulators (`simctl` keychain CA trust) & physical devices (`devicectl` + `iproxy` + `xcodebuild`). |
 
 </details>
