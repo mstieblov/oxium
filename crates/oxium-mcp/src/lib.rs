@@ -879,10 +879,21 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
         "press_key" => {
             let raw_key = args["key"]
                 .as_str()
-                .ok_or_else(|| "press_key requires 'key' argument (e.g. dpad_down, dpad_center, home, stem_primary)".to_owned())?;
+                .ok_or_else(|| "press_key requires 'key' argument (e.g. dpad_down, dpad_center, home, stem_primary, wakeup)".to_owned())?;
             let key = oxium_protocol::rpc::DeviceKey::from_snake_case(raw_key)
                 .ok_or_else(|| format!("unsupported device key '{raw_key}'"))?;
-            Ok(AtomicAction::PressKey { key })
+            let duration_ms = match args["duration_ms"].as_u64() {
+                Some(ms) => Some(u32::try_from(ms).map_err(|_| "press_key 'duration_ms' must fit in u32".to_owned())?),
+                None => None,
+            };
+            Ok(AtomicAction::PressKey { key, duration_ms })
+        }
+        "focus_with_dpad" => {
+            let raw_key = args["key"].as_str().unwrap_or("dpad_down");
+            let key = oxium_protocol::rpc::DeviceKey::from_snake_case(raw_key)
+                .ok_or_else(|| format!("unsupported device key '{raw_key}'"))?;
+            let max_steps = args["max_steps"].as_u64().unwrap_or(15).min(u8::MAX as u64) as u8;
+            Ok(AtomicAction::FocusWithDpad { key, max_steps })
         }
         "rotary_scroll" => {
             let delta = args["delta"]
@@ -984,8 +995,16 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
         AtomicAction::Tap => format!("{base}.tap()"),
         AtomicAction::DoubleTap => format!("{base}.double_tap()"),
         AtomicAction::PressBack => "app.press_back()".to_owned(),
-        AtomicAction::PressKey { key } => format!("app.press_key({:?})", key.as_snake_case()),
+        AtomicAction::PressKey {
+            key,
+            duration_ms: Some(ms),
+        } => format!("app.press_key({:?}, duration_ms={ms})", key.as_snake_case()),
+        AtomicAction::PressKey { key, .. } => format!("app.press_key({:?})", key.as_snake_case()),
         AtomicAction::RotaryScroll { delta } => format!("app.rotary_scroll({delta})"),
+        AtomicAction::FocusWithDpad { key, max_steps } => format!(
+            "{base}.focus_with_dpad(key={:?}, max_steps={max_steps})",
+            key.as_snake_case()
+        ),
         AtomicAction::ScrollUntilVisible {
             max_swipes,
             dx,
@@ -1041,6 +1060,7 @@ fn is_navigation_gesture(action: &AtomicAction) -> bool {
             | AtomicAction::PressBack
             | AtomicAction::PressKey { .. }
             | AtomicAction::RotaryScroll { .. }
+            | AtomicAction::FocusWithDpad { .. }
     )
 }
 
@@ -1140,7 +1160,7 @@ fn mcp_tool_schemas() -> Vec<Value> {
                         "type": "string",
                         "enum": [
                             "tap", "double_tap", "type_text", "clear_text", "long_press", "swipe",
-                            "scroll_until_visible", "press_back", "press_key", "rotary_scroll",
+                            "scroll_until_visible", "press_back", "press_key", "rotary_scroll", "focus_with_dpad",
                             "assert_visible", "assert_not_visible",
                             "expect_visible", "expect_not_visible", "expect_enabled",
                             "expect_disabled", "expect_checked", "expect_not_checked",
@@ -1148,8 +1168,9 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "expect_match_text", "expect_have_count"
                         ]
                     },
-                    "key": { "type": "string", "description": "Device key for press_key (e.g. back, home, menu, dpad_up, dpad_down, dpad_left, dpad_right, dpad_center, enter, volume_up, volume_down, volume_mute, media_play_pause, media_next, media_previous, power, stem_primary, stem_1, stem_2, stem_3)" },
+                    "key": { "type": "string", "description": "Device key for press_key / focus_with_dpad (e.g. back, home, menu, dpad_up, dpad_down, dpad_left, dpad_right, dpad_center, enter, volume_up, volume_down, volume_mute, media_play_pause, media_next, media_previous, power, stem_primary, stem_1, stem_2, stem_3, wakeup, app_switch, search)" },
                     "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta for rotary_scroll (>0 forward/down, <0 backward/up)" },
+                    "max_steps": { "type": "integer", "description": "Maximum D-pad presses for focus_with_dpad (default 15)" },
                     "text": { "type": "string", "description": "Text to enter or assert" },
                     "pattern": { "type": "string", "description": "Regex pattern for expect_match_text" },
                     "count": { "type": "integer", "description": "Expected element count for expect_have_count" },

@@ -471,7 +471,8 @@ async fn execute_atomic_on_device(
                         req.action,
                         AtomicAction::PressBack
                             | AtomicAction::PressKey {
-                                key: oxium_protocol::rpc::DeviceKey::Back
+                                key: oxium_protocol::rpc::DeviceKey::Back,
+                                ..
                             }
                     ) {
                         let mut guard = state.lock();
@@ -691,6 +692,20 @@ fn evaluate_action_candidate(
         AtomicAction::PressBack
         | AtomicAction::PressKey { .. }
         | AtomicAction::RotaryScroll { .. } => CandidateEval::SatisfiedNoElement,
+        AtomicAction::FocusWithDpad { .. } => match matches {
+            [] => CandidateEval::Mismatch("target element not visible yet".to_owned()),
+            [idx] => {
+                if arena.nodes[*idx].is_focused() {
+                    CandidateEval::SatisfiedSingle(*idx)
+                } else {
+                    CandidateEval::Mismatch("target element is visible but not focused yet".to_owned())
+                }
+            }
+            many => CandidateEval::Mismatch(format!(
+                "ambiguous focus target: matched {} visible nodes",
+                many.len()
+            )),
+        },
         AtomicAction::AssertNotVisible
         | AtomicAction::Expect {
             condition: ExpectCondition::NotToBeVisible,

@@ -374,20 +374,57 @@ mod tests {
             DeviceKey::Stem1,
             DeviceKey::Stem2,
             DeviceKey::Stem3,
+            DeviceKey::Wakeup,
+            DeviceKey::AppSwitch,
+            DeviceKey::Search,
         ] {
             let name = key.as_snake_case();
             assert_eq!(DeviceKey::from_snake_case(name), Some(key));
-            let action = AtomicAction::PressKey { key };
+            let action = AtomicAction::PressKey {
+                key,
+                duration_ms: None,
+            };
             let json = serde_json::to_string(&action).unwrap();
             let decoded: AtomicAction = serde_json::from_str(&json).unwrap();
             assert_eq!(decoded, action);
         }
+
+        // Backward-compat JSON without `duration_ms`
+        let short_key: AtomicAction =
+            serde_json::from_str(r#"{"op":"press_key","key":"dpad_center"}"#).unwrap();
+        assert_eq!(
+            short_key,
+            AtomicAction::PressKey {
+                key: DeviceKey::DpadCenter,
+                duration_ms: None
+            }
+        );
+
+        let long_key = AtomicAction::PressKey {
+            key: DeviceKey::Home,
+            duration_ms: Some(800),
+        };
+        let long_json = serde_json::to_string(&long_key).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AtomicAction>(&long_json).unwrap(),
+            long_key
+        );
 
         let rotary = AtomicAction::RotaryScroll { delta: -2 };
         let json = serde_json::to_string(&rotary).unwrap();
         assert_eq!(json, r#"{"op":"rotary_scroll","delta":-2}"#);
         let decoded: AtomicAction = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, rotary);
+
+        let focus = AtomicAction::FocusWithDpad {
+            key: DeviceKey::DpadRight,
+            max_steps: 10,
+        };
+        let focus_json = serde_json::to_string(&focus).unwrap();
+        assert_eq!(
+            serde_json::from_str::<AtomicAction>(&focus_json).unwrap(),
+            focus
+        );
     }
 
     #[test]

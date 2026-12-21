@@ -74,6 +74,23 @@ class ElementLocator:
             timeout_ms=timeout_ms,
         )
 
+    def focus_with_dpad(
+        self,
+        key: str = "dpad_down",
+        *,
+        max_steps: int = 15,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Moves Android TV / D-pad focus with `key` up to `max_steps` times until this element is focused."""
+        return self._act(
+            {
+                "op": "focus_with_dpad",
+                "key": key,
+                "max_steps": int(max_steps),
+            },
+            timeout_ms=timeout_ms,
+        )
+
     def long_press(
         self, duration_ms: int = 600, *, timeout_ms: int | None = None
     ) -> dict[str, Any]:
@@ -174,15 +191,26 @@ class AppDriver:
         return json.loads(raw)
 
     def press_key(
-        self, key: str, *, timeout_ms: int | None = None
+        self,
+        key: str,
+        *,
+        duration_ms: int | None = None,
+        timeout_ms: int | None = None,
     ) -> dict[str, Any]:
-        """Injects a hardware/remote key (e.g. `dpad_up`, `dpad_down`, `dpad_center`, `home`, `stem_primary`)."""
+        """Injects a hardware/remote key (e.g. `dpad_up`, `dpad_down`, `dpad_center`, `home`, `stem_primary`, `wakeup`)."""
+        payload: dict[str, Any] = {"op": "press_key", "key": key}
+        if duration_ms is not None:
+            payload["duration_ms"] = int(duration_ms)
         raw = self._session.act_json(
             json.dumps({"kind": "test_id", "value": "__device_key__"}),
-            json.dumps({"op": "press_key", "key": key}),
+            json.dumps(payload),
             timeout_ms,
         )
         return json.loads(raw)
+
+    def wake_up(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        """Wakes a sleeping Android / Wear OS screen (`KEYCODE_WAKEUP`)."""
+        return self.press_key("wakeup", timeout_ms=timeout_ms)
 
     def rotary_scroll(
         self, delta: int, *, timeout_ms: int | None = None

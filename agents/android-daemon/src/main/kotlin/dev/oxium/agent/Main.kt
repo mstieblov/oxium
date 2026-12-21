@@ -335,13 +335,42 @@ object Main {
                         val colonIdx = rawLine.indexOf(':')
                         if (colonIdx <= 0) continue
                         val dev = rawLine.substring(0, colonIdx).trim()
-                        val range = axisMap[dev] ?: continue
                         val parts = rawLine.substring(colonIdx + 1).trim().split(Regex("\\s+"))
                         if (parts.size < 3) continue
 
                         val evType = parts[0]
                         val evCode = parts[1]
                         val evVal = parts[2]
+
+                        // Capture hardware remote / Wear OS keys & rotary wheel events without altering touchscreen EV_ABS handling.
+                        if (evType == "EV_KEY" && evCode != "BTN_TOUCH") {
+                            val mappedKey = mapEvdevKeyCode(evCode)
+                            if (mappedKey != null && (evVal == "UP" || evVal == "00000000")) {
+                                val actionJson = JSONObject()
+                                    .put("op", "press_key")
+                                    .put("key", mappedKey)
+                                val selectorJson = JSONObject()
+                                    .put("kind", "test_id")
+                                    .put("value", "__device_key__")
+                                emitRecordedTouchFrame(0, 0, actionJson, selectorJson)
+                            }
+                            continue
+                        }
+                        if (evType == "EV_REL" && evCode == "REL_WHEEL") {
+                            val rawDelta = evVal.toLongOrNull(16)?.toInt() ?: 0
+                            if (rawDelta != 0) {
+                                val actionJson = JSONObject()
+                                    .put("op", "rotary_scroll")
+                                    .put("delta", rawDelta.coerceIn(-32768, 32767))
+                                val selectorJson = JSONObject()
+                                    .put("kind", "test_id")
+                                    .put("value", "__rotary_scroll__")
+                                emitRecordedTouchFrame(0, 0, actionJson, selectorJson)
+                            }
+                            continue
+                        }
+
+                        val range = axisMap[dev] ?: continue
                         val st = states.getOrPut(dev) { DevTouchState(curX = range.initX, curY = range.initY) }
 
                         when (evType) {
@@ -1098,6 +1127,7 @@ object Main {
         var prevBounds: Rect? = null
         var lastMismatchReason: String? = null
         var swipesPerformed = 0
+        var dpadStepsPerformed = 0
         var busyWaitStartedMs: Long? = null
         var roiSamplePrev: IntArray? = null
         var roiSamplePrevMs = 0L
@@ -1111,7 +1141,9 @@ object Main {
                 if (swipesPerformed < maxSwipes) {
                     swipesPerformed++
                     val dx = actionObj.optInt("dx", 0).toFloat()
-                    val dy = actionObj.optInt("dy", -600).toFloat()
+                    val defaultDy = -((snap.screenHeight * 0.45f).toInt().coerceAtMost(600))
+                    val rawDy = if (actionObj.has("dy")) actionObj.optInt("dy", defaultDy) else defaultDy
+                    val dy = if (rawDy == 0 && dx == 0f) defaultDy.toFloat() else rawDy.toFloat()
                     val duration = actionObj.optLong("duration_ms", 260L)
                     val cx = (snap.screenWidth / 2).toFloat()
                     val cy = (snap.screenHeight * 0.65f)
@@ -1132,6 +1164,35 @@ object Main {
                     roiSamplePrev = null
                     Thread.sleep(45L)
                     continue
+                }
+            }
+
+            if (op == "focus_with_dpad") {
+                val targetFocused = matches.any { snap.nodes[it].isFocused }
+                if (!targetFocused) {
+                    val maxSteps = actionObj.optInt("max_steps", 15)
+                    val keyName = actionObj.optString("key", "dpad_down")
+                    val keyCode = mapDeviceKeyCode(keyName)
+                        ?: return buildActionResponseJson(
+                            ok = false,
+                            settledFrames = stableStreak,
+                            elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                            bounds = null,
+                            matchedText = null,
+                            diagnostic = "unsupported device key '$keyName'",
+                            visualSettled = null
+                        )
+                    if (dpadStepsPerformed < maxSteps) {
+                        dpadStepsPerformed++
+                        injectKeyPress(uiAuto, keyCode, 20L)
+                        stableStreak = 0
+                        prevHash = null
+                        prevBounds = null
+                        busyWaitStartedMs = null
+                        roiSamplePrev = null
+                        Thread.sleep(60L)
+                        continue
+                    }
                 }
             }
 
@@ -1187,8 +1248,13 @@ object Main {
                                     diagnostic = "unsupported device key '$keyName'",
                                     visualSettled = visualSettled
                                 )
+                            val durationMs = if (actionObj.has("duration_ms") && !actionObj.isNull("duration_ms")) {
+                                actionObj.optLong("duration_ms", 20L).coerceIn(10L, 5000L)
+                            } else {
+                                20L
+                            }
                             val preHash = snap.structuralHash
-                            injectKeyPress(uiAuto, keyCode)
+                            injectKeyPress(uiAuto, keyCode, durationMs)
                             waitPostGestureSettle(uiAuto, preHash)
                         } else if (op == "rotary_scroll") {
                             val delta = actionObj.optInt("delta", 0)
@@ -1495,6 +1561,21 @@ object Main {
             return EvalOutcome(satisfiedNoElement = true)
         }
 
+        if (op == "focus_with_dpad") {
+            return when {
+                matches.isEmpty() -> EvalOutcome(mismatchReason = "target element not visible yet")
+                matches.size == 1 -> {
+                    val node = snap.nodes[matches[0]]
+                    if (node.isFocused) {
+                        EvalOutcome(matchedNode = node)
+                    } else {
+                        EvalOutcome(mismatchReason = "target element is visible but not focused yet")
+                    }
+                }
+                else -> EvalOutcome(mismatchReason = "ambiguous focus target: matched ${matches.size} visible nodes")
+            }
+        }
+
         if (op == "assert_not_visible" || (op == "expect" && actionObj.optString("condition") == "not_to_be_visible")) {
             return if (matches.isEmpty()) {
                 EvalOutcome(satisfiedNoElement = true)
@@ -1633,7 +1714,10 @@ object Main {
             }
             "swipe" -> {
                 val dx = actionObj.optInt("dx", 0).toFloat()
-                val dy = actionObj.optInt("dy", -400).toFloat()
+                val defaultDy = -((uiAuto.rootInActiveWindow?.let {
+                    val r = Rect(); it.getBoundsInScreen(r); (r.height() * 0.45f).toInt()
+                } ?: 400).coerceAtMost(400))
+                val dy = (if (actionObj.has("dy")) actionObj.optInt("dy", defaultDy) else defaultDy).toFloat()
                 val duration = actionObj.optLong("duration_ms", 250L)
                 injectSwipe(uiAuto, cx, cy, cx + dx, cy + dy, duration)
             }
@@ -1646,6 +1730,8 @@ object Main {
                 if (!target.isFocused) {
                     injectTap(uiAuto, cx, cy)
                     Thread.sleep(75L)
+                    // Fallback for Android TV fields that ignore touchscreen taps
+                    live?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 } else {
                     live?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 }
@@ -1897,10 +1983,34 @@ object Main {
         "stem_1" -> KeyEvent.KEYCODE_STEM_1
         "stem_2" -> KeyEvent.KEYCODE_STEM_2
         "stem_3" -> KeyEvent.KEYCODE_STEM_3
+        "wakeup" -> KeyEvent.KEYCODE_WAKEUP
+        "app_switch" -> KeyEvent.KEYCODE_APP_SWITCH
+        "search" -> KeyEvent.KEYCODE_SEARCH
         else -> null
     }
 
-    private fun injectKeyPress(uiAuto: UiAutomation, keyCode: Int) {
+    private fun mapEvdevKeyCode(evCode: String): String? = when (evCode) {
+        "KEY_BACK" -> "back"
+        "KEY_HOMEPAGE", "KEY_HOME" -> "home"
+        "KEY_MENU" -> "menu"
+        "KEY_UP" -> "dpad_up"
+        "KEY_DOWN" -> "dpad_down"
+        "KEY_LEFT" -> "dpad_left"
+        "KEY_RIGHT" -> "dpad_right"
+        "KEY_DPAD_CENTER", "KEY_SELECT" -> "dpad_center"
+        "KEY_ENTER" -> "enter"
+        "KEY_VOLUMEUP" -> "volume_up"
+        "KEY_VOLUMEDOWN" -> "volume_down"
+        "KEY_MUTE" -> "volume_mute"
+        "KEY_PLAYPAUSE" -> "media_play_pause"
+        "KEY_NEXTSONG" -> "media_next"
+        "KEY_PREVIOUSSONG" -> "media_previous"
+        "KEY_POWER" -> "power"
+        "KEY_SEARCH" -> "search"
+        else -> null
+    }
+
+    private fun injectKeyPress(uiAuto: UiAutomation, keyCode: Int, durationMs: Long = 20L) {
         val now = SystemClock.uptimeMillis()
         val source = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP,
@@ -1915,7 +2025,16 @@ object Main {
             KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source
         )
         uiAuto.injectInputEvent(down, true)
-        Thread.sleep(20L)
+        if (durationMs >= 450L) {
+            Thread.sleep(durationMs.coerceAtMost(5000L))
+            val repeat = KeyEvent(
+                now, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, keyCode, 1, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_LONG_PRESS, source
+            )
+            uiAuto.injectInputEvent(repeat, true)
+        } else {
+            Thread.sleep(durationMs.coerceAtLeast(10L))
+        }
         val up = KeyEvent(
             now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, 0,
             KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source

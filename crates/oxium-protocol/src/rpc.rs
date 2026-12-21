@@ -106,6 +106,9 @@ pub enum DeviceKey {
     Stem1,
     Stem2,
     Stem3,
+    Wakeup,
+    AppSwitch,
+    Search,
 }
 
 impl DeviceKey {
@@ -131,6 +134,9 @@ impl DeviceKey {
             Self::Stem1 => "stem_1",
             Self::Stem2 => "stem_2",
             Self::Stem3 => "stem_3",
+            Self::Wakeup => "wakeup",
+            Self::AppSwitch => "app_switch",
+            Self::Search => "search",
         }
     }
 
@@ -156,6 +162,9 @@ impl DeviceKey {
             "stem_1" => Some(Self::Stem1),
             "stem_2" => Some(Self::Stem2),
             "stem_3" => Some(Self::Stem3),
+            "wakeup" => Some(Self::Wakeup),
+            "app_switch" => Some(Self::AppSwitch),
+            "search" => Some(Self::Search),
             _ => None,
         }
     }
@@ -177,9 +186,15 @@ pub enum AtomicAction {
         duration_ms: u32,
     },
     PressBack,
-    PressKey { key: DeviceKey },
+    PressKey {
+        key: DeviceKey,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u32>,
+    },
     /// Wear OS rotary crown / bezel scroll (`delta > 0` scrolls forward/down, `< 0` backward/up).
     RotaryScroll { delta: i16 },
+    /// Android TV / D-pad navigation: presses `key` up to `max_steps` times until target is focused.
+    FocusWithDpad { key: DeviceKey, max_steps: u8 },
     AssertVisible,
     AssertNotVisible,
     Expect {
