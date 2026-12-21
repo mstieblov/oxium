@@ -208,5 +208,5 @@ In addition, `expect(net).to_have_no_unmocked_requests()` (`await expect(net).to
   - Python: `net.add_passthrough_host("*.googleapis.com")`
   - TypeScript: `net.addPassthroughHost("*.googleapis.com")`
 - **Android Debug Builds:** Generate `res/xml/network_security_config.xml` + `res/raw/oxium_root_ca.pem` via `oxium android-netsec`.
-- **Android Rooted / `userdebug` Emulators (API 28–36):** Oxium automatically installs its ECDSA P-256 Root CA via a tmpfs system CA overlay (including API 34+ Conscrypt APEX).
+- **Android Rooted / `userdebug` Emulators (API 28+, verified through Android 18 Beta 2):** Oxium automatically installs its ECDSA P-256 Root CA via a tmpfs system CA overlay (including API 34+ Conscrypt APEX).
 - **iOS Simulators:** Oxium installs its Root CA zero-prompt via `xcrun simctl keychain add-root-cert`.
