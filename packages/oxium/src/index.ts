@@ -293,6 +293,10 @@ export class AppDriver {
     return this.pressKey("wakeup", opts);
   }
 
+  /**
+   * Injects a Wear OS rotary crown/bezel scroll using Android `AXIS_SCROLL` polarity
+   * (`delta > 0` scrolls up / toward top, `< 0` scrolls down / toward bottom).
+   */
   async rotaryScroll(
     delta: number,
     opts?: ActionOptions,

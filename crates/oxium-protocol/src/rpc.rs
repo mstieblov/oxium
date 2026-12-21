@@ -191,7 +191,8 @@ pub enum AtomicAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         duration_ms: Option<u32>,
     },
-    /// Wear OS rotary crown / bezel scroll (`delta > 0` scrolls forward/down, `< 0` backward/up).
+    /// Wear OS rotary crown / bezel scroll using standard Android `AXIS_SCROLL` polarity
+    /// (`delta > 0` scrolls up / toward top, `delta < 0` scrolls down / toward bottom).
     RotaryScroll { delta: i16 },
     /// Android TV / D-pad navigation: presses `key` up to `max_steps` times until target is focused.
     FocusWithDpad { key: DeviceKey, max_steps: u8 },

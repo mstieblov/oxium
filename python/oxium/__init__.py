@@ -215,7 +215,7 @@ class AppDriver:
     def rotary_scroll(
         self, delta: int, *, timeout_ms: int | None = None
     ) -> dict[str, Any]:
-        """Injects a Wear OS rotary crown/bezel scroll (`delta > 0` forward/down, `< 0` backward/up)."""
+        """Injects a Wear OS rotary crown/bezel scroll using Android `AXIS_SCROLL` polarity (`delta > 0` up / toward top, `< 0` down / toward bottom)."""
         raw = self._session.act_json(
             json.dumps({"kind": "test_id", "value": "__rotary_scroll__"}),
             json.dumps({"op": "rotary_scroll", "delta": int(delta)}),

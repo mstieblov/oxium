@@ -906,7 +906,8 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
         "scroll_until_visible" => Ok(AtomicAction::ScrollUntilVisible {
             max_swipes: args["max_swipes"].as_u64().unwrap_or(5) as u8,
             dx: args["dx"].as_i64().unwrap_or(0) as i16,
-            dy: args["dy"].as_i64().unwrap_or(-500) as i16,
+            // `0` when omitted lets the Android daemon compute a screen-relative watch/phone default.
+            dy: args["dy"].as_i64().unwrap_or(0) as i16,
             duration_ms: args["duration_ms"].as_u64().unwrap_or(250) as u32,
         }),
         "long_press" => Ok(AtomicAction::LongPress {
@@ -1169,7 +1170,7 @@ fn mcp_tool_schemas() -> Vec<Value> {
                         ]
                     },
                     "key": { "type": "string", "description": "Device key for press_key / focus_with_dpad (e.g. back, home, menu, dpad_up, dpad_down, dpad_left, dpad_right, dpad_center, enter, volume_up, volume_down, volume_mute, media_play_pause, media_next, media_previous, power, stem_primary, stem_1, stem_2, stem_3, wakeup, app_switch, search)" },
-                    "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta for rotary_scroll (>0 forward/down, <0 backward/up)" },
+                    "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta using Android AXIS_SCROLL polarity (>0 scrolls up / toward top, <0 scrolls down / toward bottom)" },
                     "max_steps": { "type": "integer", "description": "Maximum D-pad presses for focus_with_dpad (default 15)" },
                     "text": { "type": "string", "description": "Text to enter or assert" },
                     "pattern": { "type": "string", "description": "Regex pattern for expect_match_text" },
