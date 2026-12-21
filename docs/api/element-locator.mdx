@@ -192,6 +192,25 @@ Atomically swipes and waits for 3-frame quiescence up to `max_swipes` (`maxSwipe
 
 ---
 
+## `focus_with_dpad` / `focusWithDpad`
+
+Moves Android TV / D-pad focus by pressing `key` (default `"dpad_down"`) up to `max_steps` (`maxSteps`, default `15`) times until the target element is visible and focused (`isFocused`).
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.id("movie_card_3").focus_with_dpad(key="dpad_right", max_steps=10)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.id("movie_card_3").focusWithDpad("dpad_right", { maxSteps: 10 });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
 ## Visibility Helpers (Python)
 
 In Python, `ElementLocator` also provides shorthand `.assert_visible(timeout_ms=None)` and `.assert_not_visible(timeout_ms=None)`. Across both Python and TypeScript, prefer `expect(locator).to_be_visible()` / `await expect(locator).toBeVisible()` for consistency with all other assertions.

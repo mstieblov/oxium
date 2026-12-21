@@ -39,8 +39,17 @@ Oxium targets modern mobile OS releases where current AndroidX / Jetpack Compose
 | Platform | Minimum Floor | Actively Tested in CI | Device Targets & NetMock Trust |
 | :--- | :--- | :--- | :--- |
 | **Android** | **API 28** (Android 9) | API 30, 33, 34, 35, 36 *(verified on Android 18 Beta 2)* | Emulators & physical USB devices via pure-Rust ADB (`app_process` UID 2000). Debug builds via `network_security_config.xml`; rooted / `userdebug` emulators (including API 34+ Conscrypt APEX) via tmpfs system CA overlay (`install_system_mitm_ca`). |
+| **Wear OS** | **API 28** | Verified live on OnePlus Watch (`OPWWE251`, Android 14 / API 34, `466×466`) | Wireless/USB ADB (`app_process` UID 2000). Includes `rotary_scroll` (`SOURCE_ROTARY_ENCODER` / `AXIS_SCROLL`), `press_key` (`stem_primary`, `stem_1`–`3`, `wakeup`), and screen-relative swipe clamping. |
+| **Android TV** | **API 28** | Protocol & daemon unit-tested *(live TV hardware verification pending)* | Wireless/USB ADB (`app_process` UID 2000). Includes `press_key` (`dpad_*`, `enter`, `menu`, `home`, `media_*`, `volume_*`, `search`, `app_switch`, optional `duration_ms` long-press) and `focus_with_dpad`. |
 | **iOS** | **iOS 16** | Latest 3 major iOS versions | Simulators (`xcrun simctl` + zero-prompt `keychain add-root-cert`) & physical devices via Xcode 15+ CoreDevice (`xcrun devicectl` + `iproxy` USB tunnel + `xcodebuild test-without-building`). |
 
 > **Android 18 Beta 2 note:** Live emulator verification passed on `system-images;android-38.0-beta2;google_apis_ps16k;x86_64` (16 KB page size, reporting `ro.build.version.sdk=37`, `preview_sdk=3802`, `codename=DEV`) covering daemon bootstrap (`app_process` / `UiAutomation`), `OXUI` arena capture, screenshot PNGs, `getevent` recorder mode, `screenrecord`, reverse tunnel + proxy, `am start -W`, and the Conscrypt APEX CA overlay. Existing apps targeting Android 18 should also account for platform-level WebView `content:` URI and global keyboard navigation changes.
+
+> **Wear OS live hardware verification (OnePlus Watch `OPWWE251`):** Verified over wireless ADB on Android 14 (API 34, `466×466` round display, `320 dpi`) against `com.google.android.apps.wearable.settings`:
+> - Cold connect & DEX push: `4885ms` · Warm connect (content-addressed DEX cache hit): `750ms`–`893ms`
+> - `oxium_inspect_ui`: `38ms`–`47ms` · `oxium_screenshot`: `286ms` (`24,034`-byte live PNG)
+> - `press_key("wakeup")`: `ok: true` (`265ms`–`738ms`) · `press_key("stem_primary")`: `ok: true` (`511ms`) · `press_key("dpad_down", duration_ms=650)`: `ok: true` (`1245ms`)
+> - `rotary_scroll(6)` / `rotary_scroll(-6)`: verified real scrolling (`hash_changed: true` both ways, `585ms` / `309ms`). **Polarity matches standard Android `AXIS_SCROLL`:** positive `delta` scrolls **up** (toward top), negative `delta` scrolls **down** (toward bottom).
+> - `scroll_until_visible("System updates", dy=-200)` → `tap("System updates")` → `press_back()`: `ok: true` (`3131ms` / `630ms` / `414ms`), including bottom-edge tap on the round `466×466` screen and clean `pytest` / `Vitest` spec generation (`1ms`).
 
 > **Why not Android < API 28 or iOS < 16?** Pre-API 28 Android and pre-iOS 16 runtimes represent minimal active app share and lack modern emulator/simulator CI images, `UiAutomation` flags, and CoreDevice tooling. Keeping API 28 / iOS 16 as the floor lets Oxium prioritize forward compatibility with the latest Android and iOS SDKs.

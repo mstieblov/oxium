@@ -118,8 +118,20 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
         <tr>
           <td><strong>Android</strong></td>
           <td>API 28 (Android 9)</td>
-          <td>API 30, 33, 34, 35, 36</td>
+          <td>API 30, 33, 34, 35, 36 <em>(verified on Android 18 Beta 2)</em></td>
           <td>Emulators &amp; USB devices (<code>app_process</code> + API 34+ Conscrypt CA overlay)</td>
+        </tr>
+        <tr>
+          <td><strong>Wear OS</strong></td>
+          <td>API 28</td>
+          <td>Verified live on OnePlus Watch (<code>OPWWE251</code>, API 34, 466×466)</td>
+          <td>Wireless/USB ADB (<code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, watch-safe swipe clamping)</td>
+        </tr>
+        <tr>
+          <td><strong>Android TV</strong></td>
+          <td>API 28</td>
+          <td>Unit-tested <em>(live TV verification pending)</em></td>
+          <td>Wireless/USB ADB (<code>press_key</code> D-pad/remote/long-press, <code>focus_with_dpad</code>)</td>
         </tr>
         <tr>
           <td><strong>iOS</strong></td>
