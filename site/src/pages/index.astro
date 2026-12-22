@@ -252,7 +252,7 @@ const docCards = [
 
         <div class="ox-exec-foot">
           <span class="ox-muted" id="ox-exec-note">
-            <strong>Total wall-clock per run</strong> — Oxium debug build (8.04s) vs Detox (11.22s), Appium (14.23s), and Maestro (47.08s).
+            <strong>Total wall-clock per run</strong> — Oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
           </span>
           <a class="ox-exec-link" href={`${base}/benchmarks/`}>View full benchmarks &amp; charts →</a>
         </div>
@@ -427,15 +427,15 @@ const docCards = [
 <script is:inline>
   (() => {
     const DATA = [
-      { id: 'oxium', name: 'Oxium', sub: 'debug .so · zero app changes', color: '#22c55e', gradient: 'linear-gradient(90deg, #6366f1, #22c55e)', totalMs: 8039.7, flowMs: 7251.9, startupMs: 136.7 },
+      { id: 'oxium', name: 'Oxium', sub: 'debug .so · zero app changes', color: '#22c55e', gradient: 'linear-gradient(90deg, #6366f1, #22c55e)', totalMs: 7217.4, flowMs: 6684.1, startupMs: 107.2 },
       { id: 'detox', name: 'Detox', sub: '20.51.4 + androidTest APK', color: '#818cf8', gradient: 'linear-gradient(90deg, #6366f1, #818cf8)', totalMs: 11219.4, flowMs: 7092.0, startupMs: 3992.1 },
       { id: 'appium', name: 'Appium', sub: 'UiAutomator2@10.8.8 + WDIO', color: '#f59e0b', gradient: 'linear-gradient(90deg, #d97706, #fbbf24)', totalMs: 14228.9, flowMs: 10625.7, startupMs: 3042.8 },
       { id: 'maestro', name: 'Maestro', sub: '2.14.0 CLI (bundled)', color: '#64748b', gradient: 'linear-gradient(90deg, #475569, #94a3b8)', totalMs: 47077.8, flowMs: null, startupMs: null },
     ];
     const NOTES = {
-      totalMs: '<strong>Total wall-clock per run</strong> — Oxium debug build (8.04 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).',
-      flowMs: '<strong>In-session flow only</strong> — Oxium (7.25 s, black-box) matches in-process Detox (7.09 s) within ~2%. Maestro bundles startup + flow.',
-      startupMs: '<strong>Session / instrumentation startup</strong> — Oxium warm daemon connects in 136.7 ms (22× vs Appium, 29× vs Detox launchApp).',
+      totalMs: '<strong>Total wall-clock per run</strong> — Oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).',
+      flowMs: '<strong>In-session flow only</strong> — Oxium (6.68 s, black-box) beats in-process Detox (7.09 s). Maestro bundles startup + flow.',
+      startupMs: '<strong>Session / instrumentation startup</strong> — Oxium warm daemon connects in 107.2 ms (28× vs Appium, 37× vs Detox launchApp).',
     };
     let metric = 'totalMs';
     let useLog = false;

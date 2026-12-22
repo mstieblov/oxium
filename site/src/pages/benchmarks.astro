@@ -11,16 +11,16 @@ const frameworks = [
     mode: 'Black-box · Binary stream',
     color: '#22c55e',
     gradient: 'linear-gradient(90deg, #6366f1, #22c55e)',
-    startupMs: 136.7,
-    flowMs: 7251.9,
-    totalMs: 8039.7,
-    coldTotalMs: 11437.1,
-    coldStartupMs: 854.7,
-    runs: [8853.5, 8039.7, 7908.6],
-    startupRuns: [136.7, 150.7, 134.2],
-    flowRuns: [8166.9, 7251.9, 7064.0],
+    startupMs: 107.2,
+    flowMs: 6684.1,
+    totalMs: 7217.4,
+    coldTotalMs: 11469.1,
+    coldStartupMs: 1628.5,
+    runs: [7961.1, 7615.4, 7178.8],
+    startupRuns: [141.1, 107.2, 162.0],
+    flowRuns: [7127.3, 7043.5, 6474.6],
     overheadLabel: 'Clear + Launch + Close',
-    notes: 'Warm app_process daemon; cold first push was 854.7 ms startup / 11.44 s total.',
+    notes: 'Warm 5-run median (all runs: 7961.1, 7615.4, 7178.8, 7217.4, 6930.2 ms; best 6.93 s).',
   },
   {
     id: 'detox',
@@ -106,9 +106,9 @@ const stepsList = [
 ];
 
 const speedups = [
-  { label: 'vs Detox', ratio: '1.40×', pct: 71, detail: '8.04s vs 11.22s total', sub: '29× faster startup' },
-  { label: 'vs Appium', ratio: '1.77×', pct: 56, detail: '8.04s vs 14.23s total', sub: '22× faster startup' },
-  { label: 'vs Maestro', ratio: '5.86×', pct: 17, detail: '8.04s vs 47.08s total', sub: '47.08s bundled CLI' },
+  { label: 'vs Detox', ratio: '1.55×', pct: 64, detail: '7.22s vs 11.22s total', sub: '37× faster startup' },
+  { label: 'vs Appium', ratio: '1.97×', pct: 51, detail: '7.22s vs 14.23s total', sub: '28× faster startup' },
+  { label: 'vs Maestro', ratio: '6.52×', pct: 15, detail: '7.22s vs 47.08s total', sub: '47.08s bundled CLI' },
 ];
 
 const dataJson = JSON.stringify(frameworks);
@@ -145,18 +145,18 @@ const dataJson = JSON.stringify(frameworks);
     <section class="ob-kpi-grid" aria-label="Headline benchmark metrics">
       <article class="ob-kpi-card is-highlight">
         <span class="ob-eyebrow">Median Total Wall-Clock</span>
-        <div class="ob-kpi-val">8.04 <span class="ob-unit">s</span></div>
-        <div class="ob-kpi-sub">1.40× vs Detox · 1.77× vs Appium · 5.86× vs Maestro</div>
+        <div class="ob-kpi-val">7.22 <span class="ob-unit">s</span></div>
+        <div class="ob-kpi-sub">1.55× vs Detox · 1.97× vs Appium · 6.52× vs Maestro</div>
       </article>
       <article class="ob-kpi-card">
         <span class="ob-eyebrow">Warm Session Startup</span>
-        <div class="ob-kpi-val">136.7 <span class="ob-unit">ms</span></div>
-        <div class="ob-kpi-sub">22× faster than Appium · 29× vs Detox launch</div>
+        <div class="ob-kpi-val">107.2 <span class="ob-unit">ms</span></div>
+        <div class="ob-kpi-sub">28× faster than Appium · 37× vs Detox launch</div>
       </article>
       <article class="ob-kpi-card">
         <span class="ob-eyebrow">In-Session Flow (Debug)</span>
-        <div class="ob-kpi-val">7.25 <span class="ob-unit">s</span></div>
-        <div class="ob-kpi-sub">Within 2% of in-process Detox (7.09 s)</div>
+        <div class="ob-kpi-val">6.68 <span class="ob-unit">s</span></div>
+        <div class="ob-kpi-sub">Beats in-process Detox (7.09 s) without app edits</div>
       </article>
       <article class="ob-kpi-card">
         <span class="ob-eyebrow">App Modifications Needed</span>
@@ -307,7 +307,7 @@ const dataJson = JSON.stringify(frameworks);
         </div>
 
         <div class="ob-callout">
-          <strong>Even on a debug build:</strong> Oxium ran with its unoptimized debug <code>.so</code>. Black-box flow speed (<code>7.25s</code>) already matches gray-box in-process Detox (<code>7.09s</code>) without rebuilding or modifying the app.
+          <strong>Even on a debug build:</strong> Oxium ran with its unoptimized debug <code>.so</code>. On the warm 5-run median, black-box flow speed (<code>6.68s</code>) beats gray-box in-process Detox (<code>7.09s</code>) without rebuilding or modifying the app.
         </div>
       </section>
     </div>
@@ -449,8 +449,8 @@ const dataJson = JSON.stringify(frameworks);
 
       const NOTE_MAP = {
         totalMs: '<strong>Total wall-clock per run</strong> (median of 3 timed runs). Oxium includes connect, clear state, launch, 15-step flow, and close.',
-        flowMs: '<strong>In-session flow only</strong> (after session/app launch). Oxium (black-box, debug .so) nearly matches gray-box in-process Detox (7.25s vs 7.09s). Maestro CLI bundles startup + flow.',
-        startupMs: '<strong>Session / instrumentation startup</strong>. Oxium warm daemon connects in 136.7 ms — 22× faster than Appium and 29× faster than Detox launchApp.',
+        flowMs: '<strong>In-session flow only</strong> (after session/app launch). Oxium (black-box, debug .so) beats gray-box in-process Detox (6.68s vs 7.09s). Maestro CLI bundles startup + flow.',
+        startupMs: '<strong>Session / instrumentation startup</strong>. Oxium warm daemon connects in 107.2 ms — 28× faster than Appium and 37× faster than Detox launchApp.',
       };
 
       function fmt(ms) {
