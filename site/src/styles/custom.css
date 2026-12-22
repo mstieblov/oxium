@@ -16,6 +16,46 @@
   display: none;
 }
 
+/* Keep inline code readable in prose and API headings instead of oversized bold pills. */
+.sl-markdown-content :not(pre) > code {
+  font-size: 0.875em;
+  border-radius: 0.35rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  padding: 0.1em 0.35em;
+}
+
+.sl-markdown-content :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.35;
+}
+
+.sl-markdown-content :is(h1, h2, h3, h4, h5, h6) > code {
+  font-size: 0.78em;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 0.12em 0.4em;
+  border-radius: 0.35rem;
+  border: 1px solid var(--sl-color-gray-5);
+  background-color: color-mix(in srgb, var(--sl-color-gray-6) 70%, transparent);
+  color: var(--sl-color-text);
+  vertical-align: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.sl-markdown-content .sl-heading-wrapper:is(.level-h2, .level-h3, .level-h4) {
+  margin-top: 2rem;
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h3 > h3:has(> code) {
+  font-size: clamp(1.1rem, 1rem + 0.35vw, 1.3rem);
+  font-weight: 500;
+  color: var(--sl-color-gray-2);
+}
+
+.sl-markdown-content .sl-heading-wrapper.level-h2 > h2:has(> code) {
+  font-size: clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);
+  font-weight: 500;
+}
+
 .oxium-header {
   display: flex;
   align-items: center;
