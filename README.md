@@ -173,27 +173,27 @@ oxium mcp                                     # Start stdio MCP server
 <details>
 <summary><strong>Benchmarks</strong></summary>
 
-Isolated Android API 34 (`oxium_api34`, headless, animations disabled) running the exact same 15-step native app flow (`com.oxium.benchapp`) sequentially with full device daemon cleanup between tools (median of 3 timed runs).
+Isolated Android API 34 (`oxium_api34`, headless, animations disabled) running the exact same 15-step native app flow (`com.oxium.benchapp`) sequentially with full device daemon cleanup between tools (warm median: 5 runs for Oxium, 3 runs each for Detox/Appium/Maestro).
 
 ```text
 Total Wall-Clock Time per Run (lower is better)
 ────────────────────────────────────────────────────────────────────
-Oxium   (debug .so)    ████████                       8.04 s   1.00×
-Detox   (20.51.4)      ███████████                   11.22 s   1.40×
-Appium  (UiAutomator2) ██████████████                14.23 s   1.77×
-Maestro (2.14.0 CLI)   ████████████████████████████  47.08 s   5.86×
+Oxium   (debug .so)    ███████                        7.22 s   1.00×
+Detox   (20.51.4)      ███████████                   11.22 s   1.55×
+Appium  (UiAutomator2) ██████████████                14.23 s   1.97×
+Maestro (2.14.0 CLI)   ████████████████████████████  47.08 s   6.52×
 ```
 
 | Framework | Version | Startup / Launch | Flow Only | Total (Median) | vs Oxium | Raw Runs (ms) |
 | :--- | :--- | ---: | ---: | ---: | ---: | :--- |
-| **Oxium** | local repo (debug `.so`) | **136.7 ms** | 7,251.9 ms | **8,039.7 ms** | **1.00×** | `8853.5`, `8039.7`, `7908.6` |
-| **Detox** | `20.51.4` + Jest | 3,992.1 ms | **7,092.0 ms** | 11,219.4 ms | **1.40× slower** | `11219.4`, `11084.1`, `11384.3` |
-| **Appium** | `UiAutomator2@10.8.8` + WDIO | 3,042.8 ms | 10,625.7 ms | 14,228.9 ms | **1.77× slower** | `14812.1`, `14006.4`, `14228.9` |
-| **Maestro** | `2.14.0` CLI | *(bundled)* | *(bundled)* | 47,077.8 ms | **5.86× slower** | `47077.8`, `48172.0`, `46528.2` |
+| **Oxium** | local repo (debug `.so`) | **107.2 ms** | **6,684.1 ms** | **7,217.4 ms** | **1.00×** | `7961.1`, `7615.4`, `7178.8`, `7217.4`, `6930.2` |
+| **Detox** | `20.51.4` + Jest | 3,992.1 ms | 7,092.0 ms | 11,219.4 ms | **1.55× slower** | `11219.4`, `11084.1`, `11384.3` |
+| **Appium** | `UiAutomator2@10.8.8` + WDIO | 3,042.8 ms | 10,625.7 ms | 14,228.9 ms | **1.97× slower** | `14812.1`, `14006.4`, `14228.9` |
+| **Maestro** | `2.14.0` CLI | *(bundled)* | *(bundled)* | 47,077.8 ms | **6.52× slower** | `47077.8`, `48172.0`, `46528.2` |
 
-- **Startup overhead:** Oxium's warm daemon connects in **136.7 ms** — **22× faster than Appium** (`3,042.8 ms`) and **29× faster than Detox** (`3,992.1 ms`).
-- **Flow execution:** Even on a debug `.so` build, black-box **Oxium** (`7.25 s`, zero app changes) nearly matches gray-box in-process **Detox** (`7.09 s`, within ~2%) and beats **Appium** (`10.63 s`) by **1.47×**.
-- **Methodology:** Oxium cold first push was `11.44 s` (`854.7 ms` startup); Maestro cold warmup was `50.30 s`; Appium excludes local HTTP server boot; Detox full 3-run CLI suite including Jest was `35.99 s` (plus `1m 26s` Gradle build, using a 12-line `ReactNativeVersion.java` shim + `okhttp:4.12.0` strictly in `src/androidTest/`).
+- **Startup overhead:** Oxium's warm daemon connects in **107.2 ms** — **28× faster than Appium** (`3,042.8 ms`) and **37× faster than Detox** (`3,992.1 ms`).
+- **Flow execution:** Even on a debug `.so` build, black-box **Oxium** (`6.68 s`, zero app changes) beats gray-box in-process **Detox** (`7.09 s`) and beats **Appium** (`10.63 s`) by **1.59×**.
+- **Methodology:** Oxium cold warmup was `11.47 s` (`1,628.5 ms` startup; best warm run `6.93 s`); Maestro cold warmup was `50.30 s`; Appium excludes local HTTP server boot; Detox full 3-run CLI suite including Jest was `35.99 s` (plus `1m 26s` Gradle build, using a 12-line `ReactNativeVersion.java` shim + `okhttp:4.12.0` strictly in `src/androidTest/`).
 
 </details>
 
