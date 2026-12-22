@@ -151,6 +151,9 @@ pub struct AndroidAppConfig {
     pub clear_state_each_test: bool,
     #[serde(default = "default_true")]
     pub disable_animations: bool,
+    /// Runtime permissions automatically granted on session launch / after `clear_state`.
+    #[serde(default)]
+    pub permissions: Vec<String>,
 }
 
 impl Default for AndroidAppConfig {
@@ -161,6 +164,7 @@ impl Default for AndroidAppConfig {
             agent_dex_path: String::new(),
             clear_state_each_test: true,
             disable_animations: true,
+            permissions: Vec::new(),
         }
     }
 }
@@ -177,6 +181,9 @@ pub struct IosAppConfig {
     pub simulator_device: String,
     #[serde(default = "default_sim_os")]
     pub simulator_os: String,
+    /// Privacy permissions automatically granted via `simctl privacy grant` on launch / after `clear_state`.
+    #[serde(default)]
+    pub permissions: Vec<String>,
 }
 
 impl Default for IosAppConfig {
@@ -187,6 +194,7 @@ impl Default for IosAppConfig {
             xctestrun_path: String::new(),
             simulator_device: default_sim_device(),
             simulator_os: default_sim_os(),
+            permissions: Vec::new(),
         }
     }
 }

@@ -411,12 +411,31 @@ pub enum NetworkMode {
     Hermetic,
 }
 
+/// Per-device hermetic network emulation conditions applied inside `MitmProxyServer`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct NetworkConditions {
+    #[serde(default)]
+    pub offline: bool,
+    #[serde(default)]
+    pub latency_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_kbps: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_kbps: Option<u32>,
+    /// Percentage (`0..=100`) of requests dropped with HTTP `503` (deterministic cadence).
+    #[serde(default)]
+    pub packet_loss_percent: u8,
+}
+
 use crate::websocket::WsHub;
 
 /// Thread-safe, per-device isolated WireMock store + WebSocket hub + network flight recorder.
 #[derive(Clone)]
 pub struct WireMockStore {
     mode: Arc<RwLock<NetworkMode>>,
+    conditions: Arc<RwLock<NetworkConditions>>,
+    condition_seq: Arc<AtomicU64>,
     stubs: Arc<RwLock<Vec<Arc<CompiledStub>>>>,
     exchanges: Arc<RwLock<Vec<CapturedExchange>>>,
     passthrough_hosts: Arc<RwLock<Vec<String>>>,
@@ -436,6 +455,8 @@ impl WireMockStore {
     pub fn new(mode: NetworkMode) -> Self {
         Self {
             mode: Arc::new(RwLock::new(mode)),
+            conditions: Arc::new(RwLock::new(NetworkConditions::default())),
+            condition_seq: Arc::new(AtomicU64::new(0)),
             stubs: Arc::new(RwLock::new(Vec::new())),
             exchanges: Arc::new(RwLock::new(Vec::new())),
             passthrough_hosts: Arc::new(RwLock::new(Vec::new())),
@@ -444,6 +465,31 @@ impl WireMockStore {
             next_id: Arc::new(AtomicU64::new(1)),
             in_flight: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    /// Configures per-device offline mode, added latency, bandwidth caps, and packet loss.
+    pub fn set_conditions(&self, conditions: NetworkConditions) {
+        *self.conditions.write() = conditions;
+    }
+
+    pub fn conditions(&self) -> NetworkConditions {
+        self.conditions.read().clone()
+    }
+
+    pub fn clear_conditions(&self) {
+        *self.conditions.write() = NetworkConditions::default();
+    }
+
+    /// Returns `true` if this request should be dropped due to configured `packet_loss_percent`.
+    pub fn should_drop_for_packet_loss(&self, pct: u8) -> bool {
+        if pct == 0 {
+            return false;
+        }
+        if pct >= 100 {
+            return true;
+        }
+        let seq = self.condition_seq.fetch_add(1, Ordering::Relaxed);
+        ((seq * 37 + 13) % 100) < u64::from(pct)
     }
 
     /// Configures hostnames or `*.domain.tld` wildcards that bypass TLS MITM leaf-cert termination

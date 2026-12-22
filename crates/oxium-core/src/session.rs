@@ -5,10 +5,13 @@ use std::time::{Duration, Instant};
 
 use oxium_adb::{AdbClient, AdbError};
 use oxium_ios::{IosDeviceManager, IosError, SimctlVideoRecorder};
-use oxium_netmock::{CaError, MitmCa, MitmProxyServer, WireMockError, WireMockStore};
+use oxium_netmock::{
+    CaError, MitmCa, MitmProxyServer, NetworkConditions, WireMockError, WireMockStore,
+};
 use oxium_protocol::{
-    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, NetworkExpectation, PlatformKind,
-    RecordedTouchEvent, Selector, UiArenaSnapshot, render_arena_wireframe_png,
+    ActionRequest, ActionResponse, AppState, AtomicAction, DeviceHandshake, DeviceOrientation,
+    ElementInfo, NetworkExpectation, PlatformKind, RecordedTouchEvent, Selector, UiArenaSnapshot,
+    WindowLayer, render_arena_wireframe_png,
 };
 use oxium_reporter::{
     ActionStepTrace, ArtifactPolicy, CompletedTestRecord, FlightRecorder, ReporterError,
@@ -48,6 +51,10 @@ pub enum OxiumError {
     },
     #[error("network expectation failed: {0}")]
     NetworkExpectationFailed(String),
+    #[error("unsupported operation: {0}")]
+    Unsupported(String),
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 #[derive(Clone, Debug)]
@@ -433,12 +440,16 @@ impl OxiumSession {
 
     /// Cold-launches or foregrounds the target mobile application (`package` or `bundle_id`).
     pub async fn launch_app(&self, app_id: Option<&str>) -> Result<(), OxiumError> {
-        match &self.backend {
-            RuntimeBackend::Virtual(_) => Ok(()),
+        let configured_perms = match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let id = app_id.unwrap_or(&self.config.app.android.package);
+                ctrl.set_app_state(id, AppState::RunningInForeground);
+                self.config.app.android.permissions.clone()
+            }
             RuntimeBackend::Android { adb, serial, .. } => {
                 let pkg = app_id.unwrap_or(&self.config.app.android.package);
                 adb.launch_app(serial, pkg).await?;
-                Ok(())
+                self.config.app.android.permissions.clone()
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
                 if let Some(u) = udid {
@@ -446,15 +457,23 @@ impl OxiumSession {
                     let proxy_url = self.proxy.proxy_url();
                     ios.launch_app(u, bid, Some(&proxy_url)).await?;
                 }
-                Ok(())
+                self.config.app.ios.permissions.clone()
             }
+        };
+        for perm in &configured_perms {
+            let _ = self.grant_permission(perm, app_id).await;
         }
+        Ok(())
     }
 
     /// Force-stops / terminates the target mobile application.
     pub async fn terminate_app(&self, app_id: Option<&str>) -> Result<(), OxiumError> {
         match &self.backend {
-            RuntimeBackend::Virtual(_) => Ok(()),
+            RuntimeBackend::Virtual(ctrl) => {
+                let id = app_id.unwrap_or(&self.config.app.android.package);
+                ctrl.set_app_state(id, AppState::NotRunning);
+                Ok(())
+            }
             RuntimeBackend::Android { adb, serial, .. } => {
                 let pkg = app_id.unwrap_or(&self.config.app.android.package);
                 adb.terminate_app(serial, pkg).await?;
@@ -472,15 +491,16 @@ impl OxiumSession {
 
     /// Clears app storage, keychain/permissions, and resets to clean cold-launch state.
     pub async fn clear_app_state(&self, app_id: Option<&str>) -> Result<(), OxiumError> {
-        match &self.backend {
+        let configured_perms = match &self.backend {
             RuntimeBackend::Virtual(ctrl) => {
                 ctrl.reset_app_state();
-                Ok(())
+                ctrl.reset_permissions();
+                self.config.app.android.permissions.clone()
             }
             RuntimeBackend::Android { adb, serial, .. } => {
                 let pkg = app_id.unwrap_or(&self.config.app.android.package);
                 adb.clear_app_state(serial, pkg).await?;
-                Ok(())
+                self.config.app.android.permissions.clone()
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
                 if let Some(u) = udid {
@@ -489,7 +509,347 @@ impl OxiumSession {
                         .then(|| Path::new(self.config.app.ios.app_path.as_str()));
                     ios.clear_app_state(u, bid, reinstall).await?;
                 }
+                self.config.app.ios.permissions.clone()
+            }
+        };
+        for perm in &configured_perms {
+            let _ = self.grant_permission(perm, app_id).await;
+        }
+        Ok(())
+    }
+
+    /// Grants a runtime permission (`android.permission.*` or cross-platform alias like `"camera"`, `"photos"`, `"location"`, `"microphone"`, `"contacts"`, `"calendar"`, `"notifications"`).
+    pub async fn grant_permission(
+        &self,
+        permission: &str,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.grant_permission(permission);
                 Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                let normalized = normalize_permission_for_android(permission);
+                adb.grant_permission(serial, pkg, normalized).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "grant_permission requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                let normalized = normalize_permission_for_ios(permission);
+                ios.grant_permission(u, bid, normalized).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Revokes a runtime permission (supports cross-platform aliases like `"camera"`, `"location"`, `"notifications"`).
+    pub async fn revoke_permission(
+        &self,
+        permission: &str,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.revoke_permission(permission);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                let normalized = normalize_permission_for_android(permission);
+                adb.revoke_permission(serial, pkg, normalized).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "revoke_permission requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                let normalized = normalize_permission_for_ios(permission);
+                ios.revoke_permission(u, bid, normalized).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Resets runtime permissions for the app (all permissions on Android; optional specific service on iOS).
+    pub async fn reset_permissions(
+        &self,
+        app_id: Option<&str>,
+        service: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.reset_permissions();
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                adb.reset_permissions(serial, pkg).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "reset_permissions requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                ios.reset_permissions(u, bid, service).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets the device screen orientation (`portrait`, `landscape_left`, `portrait_upside_down`, `landscape_right`).
+    pub async fn set_orientation(&self, orientation: DeviceOrientation) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_orientation(orientation);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_orientation(serial, orientation.android_user_rotation())
+                    .await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "set_orientation on iOS requires daemon orientation support (Phase 3)".to_owned(),
+            )),
+        }
+    }
+
+    /// Reads the current device screen orientation.
+    pub async fn get_orientation(&self) -> Result<DeviceOrientation, OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => Ok(ctrl.get_orientation()),
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let rot = adb.get_orientation(serial).await?;
+                Ok(DeviceOrientation::from_android_user_rotation(rot)
+                    .unwrap_or(DeviceOrientation::Portrait))
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "get_orientation on iOS requires daemon orientation support (Phase 3)".to_owned(),
+            )),
+        }
+    }
+
+    /// Pushes a local host file to `remote_path` on the device (app data container path on iOS Simulator).
+    pub async fn push_file(
+        &self,
+        local_path: &Path,
+        remote_path: &str,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        let bytes = fs::read(local_path)?;
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.push_file(remote_path, bytes);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.sync_push_bytes(serial, remote_path, &bytes, 0o644)
+                    .await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported("push_file requires an iOS Simulator UDID".to_owned())
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                ios.push_file(u, bid, local_path, remote_path).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Pulls `remote_path` from the device to `local_path` on the host.
+    pub async fn pull_file(
+        &self,
+        remote_path: &str,
+        local_path: &Path,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        if let Some(parent) = local_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let data = ctrl.pull_file(remote_path).ok_or_else(|| {
+                    OxiumError::Io(std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("virtual file not found: {remote_path}"),
+                    ))
+                })?;
+                fs::write(local_path, data)?;
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let data = adb.sync_pull_bytes(serial, remote_path).await?;
+                fs::write(local_path, data)?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported("pull_file requires an iOS Simulator UDID".to_owned())
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                ios.pull_file(u, bid, remote_path, local_path).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Adds a photo/video file to the device media gallery (`MediaStore` on Android, `simctl addmedia` on iOS Simulator).
+    pub async fn add_media(
+        &self,
+        local_path: &Path,
+        remote_dir: Option<&str>,
+    ) -> Result<String, OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let name = local_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("media");
+                Ok(ctrl.add_media(&format!("/sdcard/Pictures/{name}")))
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                Ok(adb.add_media(serial, local_path, remote_dir).await?)
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported("add_media requires an iOS Simulator UDID".to_owned())
+                })?;
+                Ok(ios.add_media(u, local_path).await?)
+            }
+        }
+    }
+
+    /// Sends the app to the background and optionally re-activates it after `duration_ms`.
+    pub async fn send_to_background(
+        &self,
+        duration_ms: Option<u64>,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let id = app_id.unwrap_or(&self.config.app.android.package);
+                ctrl.set_app_state(id, AppState::RunningInBackground);
+                if let Some(ms) = duration_ms {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    ctrl.set_app_state(id, AppState::RunningInForeground);
+                }
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.send_to_background(serial).await?;
+                if let Some(ms) = duration_ms {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                    adb.launch_app(serial, pkg).await?;
+                }
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "send_to_background on iOS requires daemon home/background support (Phase 3)"
+                    .to_owned(),
+            )),
+        }
+    }
+
+    /// Brings an already-running or installed app to the foreground.
+    pub async fn activate_app(&self, app_id: Option<&str>) -> Result<(), OxiumError> {
+        self.launch_app(app_id).await
+    }
+
+    /// Uninstalls the target application.
+    pub async fn uninstall_app(&self, app_id: Option<&str>) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let id = app_id.unwrap_or(&self.config.app.android.package);
+                ctrl.uninstall_app(id);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                adb.uninstall_app(serial, pkg).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "uninstall_app requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                ios.uninstall_app(u, bid).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Returns `true` if `app_id` (or the configured app) is installed on the target device.
+    pub async fn is_app_installed(&self, app_id: Option<&str>) -> Result<bool, OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let id = app_id.unwrap_or(&self.config.app.android.package);
+                Ok(ctrl.is_app_installed(id))
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                Ok(adb.is_app_installed(serial, pkg).await?)
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "is_app_installed requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                Ok(ios.is_app_installed(u, bid).await?)
+            }
+        }
+    }
+
+    /// Returns the app's lifecycle state (`not_installed`, `not_running`, `running_in_background`, `running_in_foreground`).
+    pub async fn get_app_state(&self, app_id: Option<&str>) -> Result<AppState, OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                let id = app_id.unwrap_or(&self.config.app.android.package);
+                Ok(ctrl.get_app_state(id))
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                let state = match adb.get_app_state(serial, pkg).await? {
+                    "not_installed" => AppState::NotInstalled,
+                    "not_running" => AppState::NotRunning,
+                    "running_in_background" => AppState::RunningInBackground,
+                    _ => AppState::RunningInForeground,
+                };
+                Ok(state)
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "get_app_state requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                if !ios.is_app_installed(u, bid).await? {
+                    return Ok(AppState::NotInstalled);
+                }
+                Ok(AppState::NotRunning)
             }
         }
     }
@@ -514,6 +874,453 @@ impl OxiumSession {
                 Ok(())
             }
         }
+    }
+
+    /// Sets per-device hermetic network conditions (offline, latency, bandwidth caps, packet loss).
+    pub fn set_network_conditions(&self, conditions: NetworkConditions) {
+        self.store().set_conditions(conditions);
+    }
+
+    pub fn network_conditions(&self) -> NetworkConditions {
+        self.store().conditions()
+    }
+
+    pub fn clear_network_conditions(&self) {
+        self.store().clear_conditions();
+    }
+
+    /// Sets system appearance (`"dark"` or `"light"`).
+    pub async fn set_appearance(&self, dark: bool) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_appearance(dark);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_appearance(serial, dark).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "set_appearance requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                ios.set_appearance(u, dark).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets system font scale (e.g. `1.0`, `1.5`, `2.0`).
+    pub async fn set_font_scale(&self, scale: f32) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_font_scale(scale);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_font_scale(serial, scale).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "set_font_scale is only supported on Android and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    /// Sets device locale (e.g. `"fr-FR"`, `"en-US"`).
+    pub async fn set_locale(&self, locale: &str) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_locale(locale);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_locale(serial, locale).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "set_locale at runtime requires relaunching with -AppleLanguages on iOS".to_owned(),
+            )),
+        }
+    }
+
+    /// Sets device timezone (e.g. `"America/New_York"`, `"UTC"`).
+    pub async fn set_timezone(&self, tz: &str) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_timezone(tz);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_timezone(serial, tz).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "set_timezone is not supported by simctl on iOS Simulator".to_owned(),
+            )),
+        }
+    }
+
+    /// Sets simulated GPS coordinates (`lat`, `lon`).
+    pub async fn set_location(&self, lat: f64, lon: f64) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_location(lat, lon);
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "set_location requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                ios.set_location(u, lat, lon).await?;
+                Ok(())
+            }
+            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
+                "set_location on Android requires emulator console (`adb emu geo fix`) or mock-location app".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn clear_location(&self) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.clear_location();
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "clear_location requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                ios.clear_location(u).await?;
+                Ok(())
+            }
+            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
+                "clear_location is only supported on iOS Simulator and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    /// Sends a simulated push notification payload (iOS `simctl push`; in-memory queue on `VirtualLoopback`).
+    pub async fn send_push_notification(
+        &self,
+        payload_json: &str,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.push_notification(payload_json);
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "send_push_notification requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                ios.send_push_notification(u, bid, payload_json).await?;
+                Ok(())
+            }
+            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
+                "send_push_notification on Android requires FCM/broadcast receiver integration".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn open_notifications(&self) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(_) => Ok(()),
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.open_notifications(serial).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "open_notifications is only supported on Android and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn lock_device(&self) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_locked(true);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.lock_device(serial).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "lock_device is only supported on Android and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn unlock_device(&self) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_locked(false);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.unlock_device(serial).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "unlock_device is only supported on Android and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn set_battery(&self, level: u8, charging: bool) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_battery(level, charging);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_battery(serial, level, charging).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "set_battery is only supported on Android and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn set_connectivity(
+        &self,
+        wifi: Option<bool>,
+        cellular: Option<bool>,
+        airplane: Option<bool>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_connectivity(wifi, cellular, airplane);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.set_connectivity(serial, wifi, cellular, airplane).await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "set_connectivity is only supported on Android and VirtualLoopback".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn set_biometric_enrolled(&self, enrolled: bool) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_biometric_enrolled(enrolled);
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "set_biometric_enrolled requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                ios.set_biometric_enrolled(u, enrolled).await?;
+                Ok(())
+            }
+            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
+                "set_biometric_enrolled requires emulator fingerprint setup on Android".to_owned(),
+            )),
+        }
+    }
+
+    pub async fn biometric_match(&self, success: bool) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(_) => Ok(()),
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.biometric_match(serial, if success { 1 } else { 0 })
+                    .await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "biometric_match requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                ios.biometric_match(u, success).await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Sets the system clipboard text.
+    pub async fn set_clipboard(&self, text: &str) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.set_clipboard(text);
+                Ok(())
+            }
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "set_clipboard requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                ios.set_clipboard(u, text).await?;
+                Ok(())
+            }
+            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
+                "set_clipboard on Android requires daemon ClipboardManager handler".to_owned(),
+            )),
+        }
+    }
+
+    /// Reads the system clipboard text.
+    pub async fn get_clipboard(&self) -> Result<String, OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => Ok(ctrl.get_clipboard()),
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let u = udid.as_deref().ok_or_else(|| {
+                    OxiumError::Unsupported(
+                        "get_clipboard requires an iOS Simulator UDID".to_owned(),
+                    )
+                })?;
+                Ok(ios.get_clipboard(u).await?)
+            }
+            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
+                "get_clipboard on Android requires daemon ClipboardManager handler".to_owned(),
+            )),
+        }
+    }
+
+    /// Checks whether a software keyboard window (`WindowLayer::Keyboard`) is currently visible.
+    pub async fn is_keyboard_visible(&self) -> Result<bool, OxiumError> {
+        if let RuntimeBackend::Virtual(ctrl) = &self.backend
+            && ctrl.is_keyboard_visible()
+        {
+            return Ok(true);
+        }
+        let arena = self.capture_arena().await?;
+        Ok(arena
+            .nodes
+            .iter()
+            .any(|n| WindowLayer::from_u8(n.window_layer) == WindowLayer::Keyboard))
+    }
+
+    /// Dismisses the active software keyboard if visible.
+    pub async fn hide_keyboard(&self) -> Result<(), OxiumError> {
+        if let RuntimeBackend::Virtual(ctrl) = &self.backend {
+            ctrl.set_keyboard_visible(false);
+            return Ok(());
+        }
+        let _ = self
+            .act(
+                Selector::test_id("__keyboard__"),
+                AtomicAction::HideKeyboard,
+                Some(2_000),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Resolves `selector` against a live `UiArenaSnapshot` and returns element count, flags, text, label, and bounds.
+    pub async fn query_element(&self, selector: &Selector) -> Result<ElementInfo, OxiumError> {
+        let arena = self.capture_arena().await?;
+        let matches = selector.resolve(&arena);
+        if let Some(&idx) = matches.first() {
+            let node = &arena.nodes[idx];
+            Ok(ElementInfo {
+                count: matches.len(),
+                visible: node.is_visible(),
+                enabled: node.is_enabled(),
+                checked: node.is_checked(),
+                focused: node.is_focused(),
+                text: arena.node_text(idx).map(str::to_owned),
+                label: arena.node_label(idx).map(str::to_owned),
+                bounds: Some(node.bounds),
+            })
+        } else {
+            Ok(ElementInfo {
+                count: 0,
+                visible: false,
+                enabled: false,
+                checked: false,
+                focused: false,
+                text: None,
+                label: None,
+                bounds: None,
+            })
+        }
+    }
+
+    /// Discovers available automation contexts (`["NATIVE", ...]` plus any Android WebView CDP sockets).
+    pub async fn list_contexts(&self) -> Result<Vec<String>, OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => Ok(ctrl.contexts()),
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let mut ctx = vec!["NATIVE".to_owned()];
+                let wvs = adb.list_webview_sockets(serial).await?;
+                ctx.extend(wvs.into_iter().map(|s| format!("WEBVIEW:{s}")));
+                Ok(ctx)
+            }
+            RuntimeBackend::Ios { .. } => Ok(vec!["NATIVE".to_owned()]),
+        }
+    }
+
+    /// Switches the active automation context (e.g. `"NATIVE"` or `"WEBVIEW:..."`).
+    pub async fn switch_context(&self, context: &str) -> Result<(), OxiumError> {
+        let available = self.list_contexts().await?;
+        if !available.iter().any(|c| c == context) {
+            return Err(OxiumError::Unsupported(format!(
+                "context '{context}' not found (available: {available:?})"
+            )));
+        }
+        if let RuntimeBackend::Virtual(ctrl) = &self.backend {
+            ctrl.set_active_context(context);
+        }
+        Ok(())
+    }
+
+    /// Returns the currently active screenshot bytes and compares them against a baseline PNG path
+    /// (writes baseline on first run if missing; fails if byte difference exceeds `max_diff_ratio`).
+    pub async fn compare_screenshot_baseline(
+        &self,
+        baseline_path: &Path,
+        max_diff_ratio: f64,
+    ) -> Result<f64, OxiumError> {
+        let current = self.capture_screenshot().await?;
+        if !baseline_path.exists() {
+            if let Some(parent) = baseline_path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(baseline_path, &current)?;
+            return Ok(0.0);
+        }
+        let baseline = fs::read(baseline_path)?;
+        if baseline == current {
+            return Ok(0.0);
+        }
+        let max_len = baseline.len().max(current.len()).max(1);
+        let common = baseline.len().min(current.len());
+        let mut diff_bytes = baseline.len().abs_diff(current.len());
+        for i in 0..common {
+            if baseline[i] != current[i] {
+                diff_bytes += 1;
+            }
+        }
+        let ratio = (diff_bytes as f64) / (max_len as f64);
+        if ratio > max_diff_ratio {
+            return Err(OxiumError::NetworkExpectationFailed(format!(
+                "screenshot diff ratio {ratio:.4} exceeded threshold {max_diff_ratio:.4} for {}",
+                baseline_path.display()
+            )));
+        }
+        Ok(ratio)
     }
 
     /// Executes an atomic quiescence-gated system Back navigation (`AtomicAction::PressBack`).
@@ -1141,7 +1948,51 @@ impl OxiumSession {
 
     pub fn reset_test_scope(&self) {
         self.store().reset_test_scope();
+        self.store().clear_conditions();
         let _ = self.agent.take_recorded_touches();
+    }
+}
+
+/// Maps cross-platform permission aliases (`"camera"`, `"location"`, `"notifications"`, etc.)
+/// to Android runtime permission names while passing explicit `android.permission.*` names through unchanged.
+pub fn normalize_permission_for_android(permission: &str) -> &str {
+    match permission.trim().to_ascii_lowercase().as_str() {
+        "camera" => "android.permission.CAMERA",
+        "photos" | "media" | "media_images" => "android.permission.READ_MEDIA_IMAGES",
+        "media_video" => "android.permission.READ_MEDIA_VIDEO",
+        "storage" => "android.permission.READ_EXTERNAL_STORAGE",
+        "location" | "location_always" | "location_when_in_use" => {
+            "android.permission.ACCESS_FINE_LOCATION"
+        }
+        "microphone" | "audio" => "android.permission.RECORD_AUDIO",
+        "contacts" => "android.permission.READ_CONTACTS",
+        "calendar" => "android.permission.READ_CALENDAR",
+        "notifications" => "android.permission.POST_NOTIFICATIONS",
+        "bluetooth" => "android.permission.BLUETOOTH_CONNECT",
+        _ => permission,
+    }
+}
+
+/// Maps cross-platform aliases or `android.permission.*` names to `xcrun simctl privacy` service names.
+pub fn normalize_permission_for_ios(permission: &str) -> &str {
+    match permission.trim().to_ascii_lowercase().as_str() {
+        "camera" | "android.permission.camera" => "camera",
+        "photos"
+        | "media"
+        | "media_images"
+        | "media_video"
+        | "android.permission.read_media_images"
+        | "android.permission.read_media_video"
+        | "android.permission.read_external_storage" => "photos",
+        "location" | "android.permission.access_fine_location" => "location",
+        "location_always" | "android.permission.access_background_location" => "location-always",
+        "microphone" | "audio" | "android.permission.record_audio" => "microphone",
+        "contacts" | "android.permission.read_contacts" => "contacts",
+        "calendar" | "android.permission.read_calendar" => "calendar",
+        "reminders" => "reminders",
+        "motion" => "motion",
+        "notifications" | "android.permission.post_notifications" => "all",
+        _ => permission,
     }
 }
 
@@ -1372,5 +2223,233 @@ mod android_regression_tests {
         );
         drop(session);
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn phase1_permissions_orientation_files_and_lifecycle_roundtrip() {
+        let mut cfg = OxiumConfig::default();
+        cfg.app.android.permissions = vec!["android.permission.CAMERA".to_owned()];
+
+        let session = OxiumSession::connect(cfg, TargetDevice::VirtualLoopback)
+            .await
+            .unwrap();
+        let ctrl = session.virtual_controller().unwrap().clone();
+
+        // Configured permission auto-applies on launch and after clear_app_state
+        session.launch_app(None).await.unwrap();
+        assert!(ctrl.has_permission("android.permission.CAMERA"));
+
+        session
+            .grant_permission("android.permission.POST_NOTIFICATIONS", None)
+            .await
+            .unwrap();
+        assert!(ctrl.has_permission("android.permission.POST_NOTIFICATIONS"));
+
+        session
+            .revoke_permission("android.permission.POST_NOTIFICATIONS", None)
+            .await
+            .unwrap();
+        assert!(!ctrl.has_permission("android.permission.POST_NOTIFICATIONS"));
+
+        session.clear_app_state(None).await.unwrap();
+        assert!(ctrl.has_permission("android.permission.CAMERA"));
+
+        session.reset_permissions(None, None).await.unwrap();
+        assert!(!ctrl.has_permission("android.permission.CAMERA"));
+
+        // Orientation
+        assert_eq!(session.get_orientation().await.unwrap(), DeviceOrientation::Portrait);
+        session
+            .set_orientation(DeviceOrientation::LandscapeLeft)
+            .await
+            .unwrap();
+        assert_eq!(
+            session.get_orientation().await.unwrap(),
+            DeviceOrientation::LandscapeLeft
+        );
+
+        // File push/pull & media seeding
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "oxium-phase1-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let src = tmp_dir.join("upload.txt");
+        let dst = tmp_dir.join("downloaded.txt");
+        std::fs::write(&src, b"hello oxium").unwrap();
+        session
+            .push_file(&src, "/sdcard/Download/upload.txt", None)
+            .await
+            .unwrap();
+        session
+            .pull_file("/sdcard/Download/upload.txt", &dst, None)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"hello oxium");
+        let media_path = session.add_media(&src, None).await.unwrap();
+        assert!(media_path.ends_with("upload.txt"));
+        assert_eq!(ctrl.media_files(), vec![media_path]);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // Lifecycle
+        assert!(session.is_app_installed(None).await.unwrap());
+        assert_eq!(
+            session.get_app_state(None).await.unwrap(),
+            AppState::RunningInForeground
+        );
+        session.send_to_background(None, None).await.unwrap();
+        assert_eq!(
+            session.get_app_state(None).await.unwrap(),
+            AppState::RunningInBackground
+        );
+        session.activate_app(None).await.unwrap();
+        assert_eq!(
+            session.get_app_state(None).await.unwrap(),
+            AppState::RunningInForeground
+        );
+        session.uninstall_app(None).await.unwrap();
+        assert!(!session.is_app_installed(None).await.unwrap());
+        assert_eq!(
+            session.get_app_state(None).await.unwrap(),
+            AppState::NotInstalled
+        );
+    }
+
+    #[tokio::test]
+    async fn phases_2_3_4_env_controls_queries_network_and_contexts_roundtrip() {
+        let session = OxiumSession::connect(OxiumConfig::default(), TargetDevice::VirtualLoopback)
+            .await
+            .unwrap();
+        let ctrl = session.virtual_controller().unwrap().clone();
+
+        // Phase 2: Network conditions
+        session.set_network_conditions(NetworkConditions {
+            offline: true,
+            latency_ms: 50,
+            download_kbps: Some(500),
+            upload_kbps: Some(250),
+            packet_loss_percent: 10,
+        });
+        assert!(session.network_conditions().offline);
+        assert_eq!(session.network_conditions().latency_ms, 50);
+        session.clear_network_conditions();
+        assert!(!session.network_conditions().offline);
+
+        // Phase 2: OS Environment
+        session.set_appearance(true).await.unwrap();
+        assert!(ctrl.is_dark_mode());
+        session.set_font_scale(1.5).await.unwrap();
+        assert!((ctrl.font_scale() - 1.5).abs() < 0.01);
+        session.set_locale("fr-FR").await.unwrap();
+        assert_eq!(ctrl.locale(), "fr-FR");
+        session.set_timezone("Europe/Paris").await.unwrap();
+        assert_eq!(ctrl.timezone(), "Europe/Paris");
+        session.set_location(48.8566, 2.3522).await.unwrap();
+        assert_eq!(ctrl.location(), Some((48.8566, 2.3522)));
+        session.clear_location().await.unwrap();
+        assert_eq!(ctrl.location(), None);
+        session
+            .send_push_notification(r#"{"aps":{"alert":"Hi"}}"#, None)
+            .await
+            .unwrap();
+        assert_eq!(ctrl.notifications().len(), 1);
+        session.lock_device().await.unwrap();
+        assert!(ctrl.is_locked());
+        session.unlock_device().await.unwrap();
+        assert!(!ctrl.is_locked());
+        session.set_battery(42, false).await.unwrap();
+        assert_eq!(ctrl.battery(), (42, false));
+        session
+            .set_connectivity(Some(false), Some(true), Some(false))
+            .await
+            .unwrap();
+        assert_eq!(ctrl.connectivity(), (false, true, false));
+        session.set_biometric_enrolled(true).await.unwrap();
+        assert!(ctrl.is_biometric_enrolled());
+        session.biometric_match(true).await.unwrap();
+
+        // Phase 3: Clipboard, keyboard, element queries, screenshot baseline
+        session.set_clipboard("OTP-9942").await.unwrap();
+        assert_eq!(session.get_clipboard().await.unwrap(), "OTP-9942");
+
+        ctrl.set_keyboard_visible(true);
+        assert!(session.is_keyboard_visible().await.unwrap());
+        session.hide_keyboard().await.unwrap();
+        assert!(!session.is_keyboard_visible().await.unwrap());
+
+        let info = session
+            .query_element(&Selector::test_id("login_submit_btn"))
+            .await
+            .unwrap();
+        assert_eq!(info.count, 1);
+        assert!(info.visible);
+        assert!(info.enabled);
+        assert!(info.bounds.is_some());
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "oxium-p234-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let baseline = tmp_dir.join("login.png");
+        let diff0 = session
+            .compare_screenshot_baseline(&baseline, 0.01)
+            .await
+            .unwrap();
+        assert_eq!(diff0, 0.0);
+        let diff1 = session
+            .compare_screenshot_baseline(&baseline, 0.01)
+            .await
+            .unwrap();
+        assert_eq!(diff1, 0.0);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // Phase 4: Context discovery & switching
+        ctrl.set_webview_contexts(vec!["WEBVIEW:webview_devtools_remote_1234".to_owned()]);
+        let ctxs = session.list_contexts().await.unwrap();
+        assert_eq!(
+            ctxs,
+            vec![
+                "NATIVE".to_owned(),
+                "WEBVIEW:webview_devtools_remote_1234".to_owned()
+            ]
+        );
+        session
+            .switch_context("WEBVIEW:webview_devtools_remote_1234")
+            .await
+            .unwrap();
+        assert_eq!(ctrl.active_context(), "WEBVIEW:webview_devtools_remote_1234");
+        assert!(session.switch_context("WEBVIEW:missing").await.is_err());
+
+        // Cross-platform permission alias normalization & automatic condition reset
+        assert_eq!(
+            normalize_permission_for_android("camera"),
+            "android.permission.CAMERA"
+        );
+        assert_eq!(
+            normalize_permission_for_android("android.permission.CUSTOM"),
+            "android.permission.CUSTOM"
+        );
+        assert_eq!(
+            normalize_permission_for_ios("android.permission.CAMERA"),
+            "camera"
+        );
+        assert_eq!(
+            normalize_permission_for_ios("location_always"),
+            "location-always"
+        );
+
+        session.set_network_conditions(NetworkConditions {
+            offline: true,
+            ..Default::default()
+        });
+        assert!(session.network_conditions().offline);
+        session.reset_test_scope();
+        assert!(!session.network_conditions().offline);
     }
 }

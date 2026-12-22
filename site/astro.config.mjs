@@ -101,6 +101,7 @@ export default defineConfig({
             { label: 'Actions & UI Quiescence', slug: 'guides/actions-and-quiescence' },
             { label: 'Assertions (expect)', slug: 'guides/assertions' },
             { label: 'Network & Oxium NetMock', slug: 'guides/network-and-wiremock' },
+            { label: 'Device Controls & Scenarios', slug: 'guides/device-controls-and-scenarios' },
             { label: 'Page Object Model (POM)', slug: 'guides/page-object-model' },
             { label: 'Test Structure & Isolation', slug: 'guides/test-structure-and-isolation' },
             { label: 'Best Practices', slug: 'guides/best-practices' },

@@ -8,6 +8,11 @@ const PKG_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export interface NativeNodeSessionBinding {
   readonly deviceId: string;
+  readonly platform: string;
+  readonly osVersion: string;
+  readonly screenWidth: number;
+  readonly screenHeight: number;
+  readonly agentVersion: string;
   readonly proxyUrl: string;
   actJson(
     selectorJson: string,
@@ -30,6 +35,14 @@ export interface NativeNodeSessionBinding {
   wsClose(channelId: string): void;
   capturedWsFramesJson(): string;
   setNetworkMode(mode: NetworkMode): void;
+  setNetworkConditions(
+    offline?: boolean,
+    latencyMs?: number,
+    downloadKbps?: number,
+    uploadKbps?: number,
+    packetLossPercent?: number,
+  ): void;
+  clearNetworkConditions(): void;
   resetTestScope(): void;
   addPassthroughHost(hostPattern: string): void;
   installApp(appPath: string): Promise<void>;
@@ -37,6 +50,41 @@ export interface NativeNodeSessionBinding {
   terminateApp(appId?: string): Promise<void>;
   clearAppState(appId?: string): Promise<void>;
   openDeepLink(url: string): Promise<void>;
+  grantPermission(permission: string, appId?: string): Promise<void>;
+  revokePermission(permission: string, appId?: string): Promise<void>;
+  resetPermissions(appId?: string, service?: string): Promise<void>;
+  setOrientation(orientation: string): Promise<void>;
+  getOrientation(): Promise<string>;
+  pushFile(localPath: string, remotePath: string, appId?: string): Promise<void>;
+  pullFile(remotePath: string, localPath: string, appId?: string): Promise<void>;
+  addMedia(localPath: string, remoteDir?: string): Promise<string>;
+  sendToBackground(durationMs?: number, appId?: string): Promise<void>;
+  activateApp(appId?: string): Promise<void>;
+  uninstallApp(appId?: string): Promise<void>;
+  isAppInstalled(appId?: string): Promise<boolean>;
+  getAppState(appId?: string): Promise<string>;
+  setAppearance(mode: string): Promise<void>;
+  setFontScale(scale: number): Promise<void>;
+  setLocale(locale: string): Promise<void>;
+  setTimezone(tz: string): Promise<void>;
+  setLocation(lat: number, lon: number): Promise<void>;
+  clearLocation(): Promise<void>;
+  sendPushNotification(payloadJson: string, appId?: string): Promise<void>;
+  openNotifications(): Promise<void>;
+  lockDevice(): Promise<void>;
+  unlockDevice(): Promise<void>;
+  setBattery(level: number, charging: boolean): Promise<void>;
+  setConnectivity(wifi?: boolean, cellular?: boolean, airplane?: boolean): Promise<void>;
+  setBiometricEnrolled(enrolled: boolean): Promise<void>;
+  biometricMatch(success: boolean): Promise<void>;
+  setClipboard(text: string): Promise<void>;
+  getClipboard(): Promise<string>;
+  isKeyboardVisible(): Promise<boolean>;
+  hideKeyboard(): Promise<void>;
+  queryElementJson(selectorJson: string): Promise<string>;
+  listContexts(): Promise<string[]>;
+  switchContext(context: string): Promise<void>;
+  compareScreenshotBaseline(baselinePath: string, maxDiffRatio?: number): Promise<number>;
   beginTest(testName: string): void;
   finishTest(passed: boolean, failureMessage?: string): Promise<string | null>;
   flushSuiteReports(): string[];
@@ -117,6 +165,26 @@ export interface ActionOptions {
 
 export interface TypeTextOptions extends ActionOptions {
   clearFirst?: boolean;
+  imeAction?: "done" | "search" | "next" | "send" | "go";
+}
+
+export interface ElementInfo {
+  count: number;
+  visible: boolean;
+  enabled: boolean;
+  checked: boolean;
+  focused: boolean;
+  text?: string | null;
+  label?: string | null;
+  bounds?: { x: number; y: number; w: number; h: number } | null;
+}
+
+export interface NetworkConditionsOptions {
+  offline?: boolean;
+  latencyMs?: number;
+  downloadKbps?: number;
+  uploadKbps?: number;
+  packetLossPercent?: number;
 }
 
 export interface ScrollUntilVisibleOptions extends ActionOptions {
@@ -188,14 +256,81 @@ export class ElementLocator {
   }
 
   async typeText(text: string, opts?: TypeTextOptions): Promise<ActionResponse> {
+    const payload: Record<string, unknown> = {
+      op: "type_text",
+      text,
+      clear_first: opts?.clearFirst ?? true,
+    };
+    if (opts?.imeAction !== undefined) {
+      payload.ime_action = opts.imeAction;
+    }
+    return this._act(payload, opts?.timeoutMs);
+  }
+
+  async pinch(
+    scale: number,
+    opts?: ActionOptions & { durationMs?: number },
+  ): Promise<ActionResponse> {
     return this._act(
       {
-        op: "type_text",
-        text,
-        clear_first: opts?.clearFirst ?? true,
+        op: "pinch",
+        scale_percent: Math.max(10, Math.round(scale * 100)),
+        duration_ms: opts?.durationMs ?? 300,
       },
       opts?.timeoutMs,
     );
+  }
+
+  async dragTo(
+    target: ElementLocator,
+    opts?: ActionOptions & { durationMs?: number },
+  ): Promise<ActionResponse> {
+    return this._act(
+      {
+        op: "drag_to",
+        target: target._selector,
+        duration_ms: opts?.durationMs ?? 400,
+      },
+      opts?.timeoutMs,
+    );
+  }
+
+  async setValue(
+    value: string | number,
+    opts?: ActionOptions,
+  ): Promise<ActionResponse> {
+    return this._act({ op: "set_value", value: String(value) }, opts?.timeoutMs);
+  }
+
+  async info(): Promise<ElementInfo> {
+    const raw = await this._session.queryElementJson(
+      JSON.stringify(this._selector),
+    );
+    return JSON.parse(raw) as ElementInfo;
+  }
+
+  async text(): Promise<string | null> {
+    return (await this.info()).text ?? null;
+  }
+
+  async isVisible(): Promise<boolean> {
+    return (await this.info()).visible;
+  }
+
+  async isEnabled(): Promise<boolean> {
+    return (await this.info()).enabled;
+  }
+
+  async isChecked(): Promise<boolean> {
+    return (await this.info()).checked;
+  }
+
+  async count(): Promise<number> {
+    return (await this.info()).count;
+  }
+
+  async bounds(): Promise<{ x: number; y: number; w: number; h: number } | null> {
+    return (await this.info()).bounds ?? null;
   }
 
   async clearText(opts?: ActionOptions): Promise<ActionResponse> {
@@ -238,6 +373,215 @@ export class AppDriver {
 
   get deviceId(): string {
     return this._session.deviceId;
+  }
+
+  get platform(): string {
+    return this._session.platform;
+  }
+
+  get osVersion(): string {
+    return this._session.osVersion;
+  }
+
+  get screenWidth(): number {
+    return this._session.screenWidth;
+  }
+
+  get screenHeight(): number {
+    return this._session.screenHeight;
+  }
+
+  get agentVersion(): string {
+    return this._session.agentVersion;
+  }
+
+  async grantPermission(permission: string, appId?: string): Promise<void> {
+    await this._session.grantPermission(permission, appId);
+  }
+
+  async revokePermission(permission: string, appId?: string): Promise<void> {
+    await this._session.revokePermission(permission, appId);
+  }
+
+  async resetPermissions(opts?: { appId?: string; service?: string }): Promise<void> {
+    await this._session.resetPermissions(opts?.appId, opts?.service);
+  }
+
+  async setOrientation(orientation: string): Promise<void> {
+    await this._session.setOrientation(orientation);
+  }
+
+  async getOrientation(): Promise<string> {
+    return this._session.getOrientation();
+  }
+
+  async pushFile(localPath: string, remotePath: string, appId?: string): Promise<void> {
+    await this._session.pushFile(localPath, remotePath, appId);
+  }
+
+  async pullFile(remotePath: string, localPath: string, appId?: string): Promise<void> {
+    await this._session.pullFile(remotePath, localPath, appId);
+  }
+
+  async addMedia(localPath: string, remoteDir?: string): Promise<string> {
+    return this._session.addMedia(localPath, remoteDir);
+  }
+
+  async sendToBackground(durationMs?: number, appId?: string): Promise<void> {
+    await this._session.sendToBackground(durationMs, appId);
+  }
+
+  async activate(appId?: string): Promise<void> {
+    await this._session.activateApp(appId);
+  }
+
+  async uninstall(appId?: string): Promise<void> {
+    await this._session.uninstallApp(appId);
+  }
+
+  async isInstalled(appId?: string): Promise<boolean> {
+    return this._session.isAppInstalled(appId);
+  }
+
+  async appState(appId?: string): Promise<string> {
+    return this._session.getAppState(appId);
+  }
+
+  async setAppearance(mode: "dark" | "light"): Promise<void> {
+    await this._session.setAppearance(mode);
+  }
+
+  async setFontScale(scale: number): Promise<void> {
+    await this._session.setFontScale(scale);
+  }
+
+  async setLocale(locale: string): Promise<void> {
+    await this._session.setLocale(locale);
+  }
+
+  async setTimezone(tz: string): Promise<void> {
+    await this._session.setTimezone(tz);
+  }
+
+  async setLocation(lat: number, lon: number): Promise<void> {
+    await this._session.setLocation(lat, lon);
+  }
+
+  async clearLocation(): Promise<void> {
+    await this._session.clearLocation();
+  }
+
+  async sendPushNotification(
+    payload: string | Record<string, unknown>,
+    appId?: string,
+  ): Promise<void> {
+    const raw = typeof payload === "string" ? payload : JSON.stringify(payload);
+    await this._session.sendPushNotification(raw, appId);
+  }
+
+  async openNotifications(): Promise<void> {
+    await this._session.openNotifications();
+  }
+
+  async lock(): Promise<void> {
+    await this._session.lockDevice();
+  }
+
+  async unlock(): Promise<void> {
+    await this._session.unlockDevice();
+  }
+
+  async setBattery(level: number, charging = false): Promise<void> {
+    await this._session.setBattery(level, charging);
+  }
+
+  async setConnectivity(opts: {
+    wifi?: boolean;
+    cellular?: boolean;
+    airplane?: boolean;
+  }): Promise<void> {
+    await this._session.setConnectivity(opts.wifi, opts.cellular, opts.airplane);
+  }
+
+  async setBiometricEnrolled(enrolled: boolean): Promise<void> {
+    await this._session.setBiometricEnrolled(enrolled);
+  }
+
+  async biometricMatch(success = true): Promise<void> {
+    await this._session.biometricMatch(success);
+  }
+
+  async setClipboard(text: string): Promise<void> {
+    await this._session.setClipboard(text);
+  }
+
+  async getClipboard(): Promise<string> {
+    return this._session.getClipboard();
+  }
+
+  async isKeyboardVisible(): Promise<boolean> {
+    return this._session.isKeyboardVisible();
+  }
+
+  async hideKeyboard(): Promise<void> {
+    await this._session.hideKeyboard();
+  }
+
+  async tapAt(x: number, y: number, opts?: ActionOptions): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__coord__" }),
+      JSON.stringify({ op: "tap_at", x, y }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
+  async longPressAt(
+    x: number,
+    y: number,
+    durationMs = 600,
+    opts?: ActionOptions,
+  ): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__coord__" }),
+      JSON.stringify({ op: "long_press_at", x, y, duration_ms: durationMs }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
+  async swipeAt(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    durationMs = 300,
+    opts?: ActionOptions,
+  ): Promise<ActionResponse> {
+    const raw = await this._session.actJson(
+      JSON.stringify({ kind: "test_id", value: "__coord__" }),
+      JSON.stringify({ op: "swipe_at", x1, y1, x2, y2, duration_ms: durationMs }),
+      opts?.timeoutMs,
+    );
+    return JSON.parse(raw) as ActionResponse;
+  }
+
+  async contexts(): Promise<string[]> {
+    return this._session.listContexts();
+  }
+
+  async switchContext(context: string): Promise<void> {
+    await this._session.switchContext(context);
+  }
+
+  async toMatchScreenshot(
+    baselinePath: string,
+    opts?: { maxDiffRatio?: number },
+  ): Promise<number> {
+    return this._session.compareScreenshotBaseline(
+      baselinePath,
+      opts?.maxDiffRatio ?? 0.01,
+    );
   }
 
   async screenshot(savePath?: string): Promise<Buffer> {
@@ -518,6 +862,20 @@ export class NetworkController {
 
   setMode(mode: NetworkMode): void {
     this._session.setNetworkMode(mode);
+  }
+
+  setConditions(opts: NetworkConditionsOptions): void {
+    this._session.setNetworkConditions(
+      opts.offline,
+      opts.latencyMs,
+      opts.downloadKbps,
+      opts.uploadKbps,
+      opts.packetLossPercent,
+    );
+  }
+
+  clearConditions(): void {
+    this._session.clearNetworkConditions();
   }
 
   addPassthroughHost(hostPattern: string): void {

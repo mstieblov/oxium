@@ -1,0 +1,352 @@
+---
+title: Device Controls & Hardened Scenarios
+description: End-to-end cookbook for permissions, file uploads, orientation, geolocation, biometrics, appearance, locale, network throttling, advanced gestures, keyboard, clipboard, visual diffing, and WebView contexts.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Real mobile E2E suites go far beyond tapping buttons. This guide covers every device-level condition and hardened scenario built into Oxium, along with exact platform behavior.
+
+---
+
+## 1. Permissions Handling
+
+Oxium supports three ways to handle runtime permissions: **declarative config**, **runtime APIs**, and **in-app Allow/Deny dialogs**.
+
+### A. Pre-grant in `oxium.toml`
+
+Permissions declared under `[app.android]` or `[app.ios]` are automatically granted when `app.launch()` runs and **re-applied after `app.clear_state()`**:
+
+```toml
+[app.android]
+package = "com.example.shop"
+permissions = [
+  "android.permission.CAMERA",
+  "android.permission.POST_NOTIFICATIONS",
+  "android.permission.ACCESS_FINE_LOCATION",
+]
+
+[app.ios]
+bundle_id = "com.example.shop"
+# Uses `xcrun simctl privacy <udid> grant <service> <bundle_id>` service names
+permissions = ["camera", "photos", "location", "notifications"]
+```
+
+### B. Grant, revoke, or reset at runtime
+
+Oxium normalizes common cross-platform permission aliases automatically (`"camera"`, `"photos"`, `"location"`, `"location_always"`, `"microphone"`, `"contacts"`, `"calendar"`, `"notifications"`) to `android.permission.*` on Android and `simctl privacy` service names on iOS Simulator, while still passing explicit OS-specific names through unchanged:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    def test_camera_permission_flow(app):
+        # Cross-platform alias works on both Android and iOS Simulator:
+        app.revoke_permission("camera")
+        app.id("scan_qr_btn").tap()
+        expect(app.text("Camera access is required")).to_be_visible()
+
+        app.grant_permission("camera")
+        app.id("retry_scan_btn").tap()
+        expect(app.id("qr_viewfinder")).to_be_visible()
+
+        # Reset all permissions (or a single iOS privacy service)
+        app.reset_permissions()
+        # iOS specific service:
+        # app.reset_permissions(service="camera")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.revokePermission("camera");
+    await app.grantPermission("camera");
+    await app.resetPermissions();
+    ```
+  </TabItem>
+</Tabs>
+
+### C. Testing the native Allow / Deny dialog
+
+Because Oxium's Android micro-daemon runs as `UID 2000` (`shell`), it has cross-app visibility over system permission sheets. Leave the permission ungranted and interact with the dialog directly:
+
+```python
+def test_deny_then_allow_dialog(app):
+    app.reset_permissions()
+    app.id("enable_camera_btn").tap()
+
+    # Tap "While using the app" / "Allow" / "Don't allow"
+    app.text("While using the app").tap()
+    expect(app.id("qr_viewfinder")).to_be_visible()
+```
+
+---
+
+## 2. File Upload & Media Seeding
+
+To test avatar uploads, document attachments, KYC ID verification, or photo pickers, seed files onto the device **before** opening the picker.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    def test_avatar_upload_from_gallery(app, net):
+        stub = net.stub("POST", "/v1/profile/avatar", status=200, json_body={"ok": True})
+
+        # 1. Push image into gallery (MediaStore scan on Android, `simctl addmedia` on iOS Simulator)
+        remote_path = app.add_media("tests/fixtures/avatar.jpg")
+
+        # 2. Or push/pull arbitrary files (PDFs, JSON, receipts)
+        app.push_file("tests/fixtures/invoice.pdf", "/sdcard/Download/invoice.pdf")
+        app.pull_file("/sdcard/Download/exported.csv", "reports/exported.csv")
+
+        # 3. Drive the app's upload button and system photo/file picker
+        app.id("change_avatar_btn").tap()
+        app.text("Choose from Library").tap()
+        app.text_contains("avatar").tap()
+
+        expect(stub).to_have_been_called(times=1)
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const mediaPath = await session.addMedia("tests/fixtures/avatar.jpg");
+    await session.pushFile("tests/fixtures/invoice.pdf", "/sdcard/Download/invoice.pdf");
+    await session.pullFile("/sdcard/Download/exported.csv", "reports/exported.csv");
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## 3. Orientation & Rotation
+
+Valid values: `"portrait"`, `"landscape"` (alias for `"landscape_left"`), `"landscape_left"`, `"portrait_upside_down"`, `"landscape_right"`.
+
+```python
+def test_landscape_layout(app):
+    app.set_orientation("landscape_left")
+    assert app.get_orientation() == "landscape_left"
+    expect(app.id("chart_fullscreen")).to_be_visible()
+
+    app.set_orientation("portrait")
+```
+
+> On Android, `set_orientation` disables auto-rotation (`accelerometer_rotation 0`) and updates `user_rotation` (`0..=3`). On iOS, host-only `simctl` does not expose rotation; Oxium returns a typed `Unsupported` error until daemon-side rotation is enabled.
+
+---
+
+## 4. App Lifecycle & Device Metadata
+
+Test cold launches, background/resume state preservation, session timeouts, uninstall/reinstall flows, and conditional assertions based on device metadata.
+
+```python
+def test_background_resume_and_metadata(app):
+    # Read DeviceHandshake metadata
+    print(app.platform, app.os_version, app.screen_width, app.screen_height, app.agent_version)
+
+    assert app.is_installed() is True
+    assert app.app_state() == "running_in_foreground"
+
+    # Send to background for 1.5s, then automatically resume
+    app.send_to_background(duration_ms=1500)
+    assert app.app_state() == "running_in_foreground"
+
+    # Or stay backgrounded and inspect/resume manually
+    app.send_to_background()
+    assert app.app_state() == "running_in_background"
+    app.activate()
+
+    app.uninstall()
+    assert app.app_state() == "not_installed"
+```
+
+---
+
+## 5. Network Conditions, Offline & Throttling
+
+Network conditions are **per-device and hermetic**—they run inside each session's embedded `MitmProxyServer` and never affect parallel workers.
+
+```python
+def test_offline_and_slow_network_banner(app, net):
+    # Full offline simulation (returns HTTP 503 with x-oxium-network-condition: offline)
+    net.set_conditions(offline=True)
+    app.id("refresh_feed_btn").tap()
+    expect(app.text("You are offline")).to_be_visible()
+
+    # Slow 3G with latency and deterministic packet loss
+    net.set_conditions(
+        offline=False,
+        latency_ms=800,
+        download_kbps=400,
+        upload_kbps=150,
+        packet_loss_percent=20,
+    )
+    app.id("retry_btn").tap()
+
+    # Always restore normal conditions (also safe to leave for test teardown)
+    net.clear_conditions()
+```
+
+---
+
+## 6. Appearance, Accessibility Font Scale, Locale & Timezone
+
+```python
+def test_dark_mode_large_text_and_localization(app):
+    app.set_appearance("dark")       # "dark" | "light"
+    app.set_font_scale(1.5)          # Android accessibility text scale (0.5..=3.0)
+    app.set_locale("fr-FR")          # Android locale property + LOCALE_CHANGED broadcast
+    app.set_timezone("Europe/Paris") # Android alarm timezone
+
+    expect(app.id("checkout_btn")).to_be_visible()
+```
+
+---
+
+## 7. Geolocation / GPS Mocking
+
+```python
+def test_store_locator_paris(app):
+    app.set_location(48.8566, 2.3522)
+    app.id("find_nearby_btn").tap()
+    expect(app.text_contains("Paris")).to_be_visible()
+
+    app.clear_location()
+```
+
+---
+
+## 8. Push Notifications, Hardware, Battery, Connectivity & Biometrics
+
+```python
+def test_push_notification_and_device_states(app):
+    # Simulated APNs push notification on iOS Simulator (`simctl push`)
+    app.send_push_notification({
+        "aps": {"alert": {"title": "Order Shipped", "body": "ORD-2049 is on the way"}},
+        "order_id": "ORD-2049",
+    })
+    app.open_notifications() # Android notification shade
+
+    # Lock / unlock screen
+    app.lock()
+    app.unlock()
+
+    # Battery & connectivity overrides (Android)
+    app.set_battery(15, charging=False)
+    app.set_connectivity(wifi=False, cellular=True, airplane=False)
+
+    # Biometric enrollment & Face ID / Touch ID / fingerprint match
+    app.set_biometric_enrolled(True)
+    app.id("biometric_login_btn").tap()
+    app.biometric_match(success=True)
+    expect(app.id("dashboard_root")).to_be_visible()
+```
+
+---
+
+## 9. Element Queries, Keyboard & Clipboard
+
+### Reading element properties directly
+
+When you need values for branching, logging, or custom comparisons, query the live `UiArenaSnapshot` directly:
+
+```python
+info = app.id("balance_label").info()
+# {"count": 1, "visible": True, "enabled": True, "checked": False, "focused": False, "text": "$4,210.00", "label": ..., "bounds": {"x": ..., "y": ..., "w": ..., "h": ...}}
+
+price_text = app.id("balance_label").text()
+is_vis = app.id("promo_banner").is_visible()
+is_en = app.id("submit_btn").is_enabled()
+is_chk = app.id("remember_me").is_checked()
+row_count = app.role("list_item").count()
+rect = app.id("hero_card").bounds()
+```
+
+### Software keyboard & clipboard
+
+```python
+if app.is_keyboard_visible():
+    app.hide_keyboard()
+
+app.set_clipboard("SAVE20")
+assert app.get_clipboard() == "SAVE20"
+```
+
+---
+
+## 10. Advanced Gestures & IME Actions
+
+```python
+def test_gestures_and_ime(app):
+    # Submit straight from the soft keyboard ("done" | "search" | "next" | "send" | "go")
+    app.id("search_input").type_text("espresso", clear_first=True, ime_action="search")
+
+    # Pinch / zoom (2.0 = zoom in 200%, 0.5 = zoom out 50%)
+    app.id("map_view").pinch(2.0, duration_ms=350)
+
+    # Drag and drop between elements
+    app.id("task_card_1").drag_to(app.id("done_column"), duration_ms=450)
+
+    # Native slider / stepper / picker setter
+    app.id("volume_slider").set_value(0.75)
+
+    # Raw coordinate escape hatch for canvas / chart / map widgets
+    app.tap_at(540, 1200)
+    app.long_press_at(540, 1200, duration_ms=700)
+    app.swipe_at(200, 1200, 900, 1200, duration_ms=300)
+```
+
+---
+
+## 11. Screenshot Baseline Visual Regression
+
+```python
+# Creates the baseline PNG on first run, then compares on subsequent runs.
+# Raises AssertionError if byte diff ratio exceeds max_diff_ratio.
+diff_ratio = app.to_match_screenshot("tests/baselines/dashboard.png", max_diff_ratio=0.01)
+```
+
+---
+
+## 12. WebView / Hybrid Context Discovery
+
+```python
+contexts = app.contexts()
+# e.g. ["NATIVE", "WEBVIEW:webview_devtools_remote_14232"]
+
+webview = next((c for c in contexts if c.startswith("WEBVIEW:")), None)
+if webview:
+    app.switch_context(webview)
+    # ... interact inside webview context ...
+    app.switch_context("NATIVE")
+```
+
+> On Android, `contexts()` discovers live `@webview_devtools_remote_<pid>` Unix abstract sockets via `/proc/net/unix`.
+
+---
+
+## Platform Support Matrix
+
+| Capability | Android (ADB) | iOS Simulator (`simctl`) | VirtualLoopback |
+| :--- | :---: | :---: | :---: |
+| Permissions (`oxium.toml`, `grant`, `revoke`, `reset`) | ✅ `pm grant/revoke/reset-permissions` | ✅ `simctl privacy` | ✅ |
+| In-app Allow / Deny dialogs | ✅ UI locators (`UID 2000`) | ✅ UI locators | ✅ |
+| File push / pull (`push_file`, `pull_file`) | ✅ Pure-Rust `SYNC` | ✅ App data container | ✅ |
+| Media seeding (`add_media`) | ✅ `SYNC` + `MEDIA_SCANNER` | ✅ `simctl addmedia` | ✅ |
+| Orientation (`set_orientation`, `get_orientation`) | ✅ `user_rotation` | ⚠️ `Unsupported` (daemon pending) | ✅ |
+| App lifecycle (`send_to_background`, `activate`, `uninstall`, `is_installed`, `app_state`) | ✅ | ✅ (except `send_to_background` daemon) | ✅ |
+| Device metadata (`platform`, `os_version`, `screen_width`, `screen_height`, `agent_version`) | ✅ | ✅ | ✅ |
+| Network conditions (`offline`, `latency_ms`, bandwidth, packet loss) | ✅ NetMock proxy | ✅ NetMock proxy | ✅ |
+| Appearance (`dark` / `light`) | ✅ `cmd uimode night` | ✅ `simctl ui appearance` | ✅ |
+| Font scale / Locale / Timezone | ✅ | ⚠️ `Unsupported` at runtime | ✅ |
+| Geolocation (`set_location`, `clear_location`) | ⚠️ `Unsupported` (emu console pending) | ✅ `simctl location` | ✅ |
+| Push notifications (`send_push_notification`) | ⚠️ `Unsupported` (FCM hook pending) | ✅ `simctl push` | ✅ |
+| Notification shade (`open_notifications`) | ✅ `cmd statusbar` | ⚠️ `Unsupported` | ✅ |
+| Lock / Unlock / Battery / Connectivity | ✅ | ⚠️ `Unsupported` | ✅ |
+| Biometrics (`set_biometric_enrolled`, `biometric_match`) | ✅ `biometric_match` (`cmd fingerprint`) | ✅ `notifyutil` | ✅ |
+| Clipboard (`get_clipboard`, `set_clipboard`) | ⚠️ `Unsupported` (daemon pending) | ✅ `simctl pbcopy/pbpaste` | ✅ |
+| Keyboard (`is_keyboard_visible`, `hide_keyboard`) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ |
+| Element queries (`info`, `text`, `is_visible`, `is_enabled`, `is_checked`, `count`, `bounds`) | ✅ Live arena | ✅ Live arena | ✅ |
+| Gestures (`pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `ime_action`) | Protocol + codegen ready* | Protocol + codegen ready* | Protocol ready* |
+| Screenshot baseline (`to_match_screenshot`) | ✅ | ✅ | ✅ |
+| WebView context discovery (`contexts`, `switch_context`) | ✅ `@webview_devtools_remote_*` | `["NATIVE"]` only | ✅ |
+
+\* Wire protocol variants (`oxium-protocol`), causal recorder codegen (`oxium-recorder`), and Python/Node APIs are ready; on-device Android/iOS daemon handlers (`agents/android-daemon`, `agents/ios-daemon`) and CDP WebSocket execution are the final hardware follow-up.

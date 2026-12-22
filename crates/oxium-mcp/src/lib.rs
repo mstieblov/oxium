@@ -920,6 +920,7 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
             Ok(AtomicAction::TypeText {
                 text: text.to_owned(),
                 clear_first: args["clear_first"].as_bool().unwrap_or(true),
+                ime_action: None,
             })
         }
         "clear_text" => Ok(AtomicAction::ClearText),
@@ -1012,10 +1013,37 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
             dy,
             duration_ms,
         } => format!("{base}.scroll_until_visible(max_swipes={max_swipes}, dx={dx}, dy={dy}, duration_ms={duration_ms})"),
-        AtomicAction::TypeText { text, clear_first } => {
+        AtomicAction::TypeText { text, clear_first, .. } => {
             let py_bool = if *clear_first { "True" } else { "False" };
             format!("{base}.type_text({text:?}, clear_first={py_bool})")
         }
+        AtomicAction::Pinch {
+            scale_percent,
+            duration_ms,
+        } => format!(
+            "{base}.pinch(scale={}, duration_ms={duration_ms})",
+            (*scale_percent as f32) / 100.0
+        ),
+        AtomicAction::DragTo {
+            target,
+            duration_ms,
+        } => format!(
+            "{base}.drag_to({}, duration_ms={duration_ms})",
+            target.to_python_expr("app")
+        ),
+        AtomicAction::SetValue { value } => format!("{base}.set_value({value:?})"),
+        AtomicAction::TapAt { x, y } => format!("app.tap_at({x}, {y})"),
+        AtomicAction::LongPressAt { x, y, duration_ms } => {
+            format!("app.long_press_at({x}, {y}, duration_ms={duration_ms})")
+        }
+        AtomicAction::SwipeAt {
+            x1,
+            y1,
+            x2,
+            y2,
+            duration_ms,
+        } => format!("app.swipe_at({x1}, {y1}, {x2}, {y2}, duration_ms={duration_ms})"),
+        AtomicAction::HideKeyboard => "app.hide_keyboard()".to_owned(),
         AtomicAction::ClearText => format!("{base}.clear_text()"),
         AtomicAction::AssertVisible => format!("expect({base}).to_be_visible()"),
         AtomicAction::AssertNotVisible => format!("expect({base}).not_to_be_visible()"),

@@ -103,12 +103,75 @@ class ElementLocator:
         text: str,
         *,
         clear_first: bool = True,
+        ime_action: str | None = None,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "op": "type_text",
+            "text": text,
+            "clear_first": clear_first,
+        }
+        if ime_action is not None:
+            payload["ime_action"] = ime_action
+        return self._act(payload, timeout_ms=timeout_ms)
+
+    def pinch(
+        self,
+        scale: float,
+        *,
+        duration_ms: int = 300,
         timeout_ms: int | None = None,
     ) -> dict[str, Any]:
         return self._act(
-            {"op": "type_text", "text": text, "clear_first": clear_first},
+            {
+                "op": "pinch",
+                "scale_percent": max(10, int(round(scale * 100))),
+                "duration_ms": int(duration_ms),
+            },
             timeout_ms=timeout_ms,
         )
+
+    def drag_to(
+        self,
+        target: ElementLocator,
+        *,
+        duration_ms: int = 400,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        return self._act(
+            {
+                "op": "drag_to",
+                "target": target._selector,
+                "duration_ms": int(duration_ms),
+            },
+            timeout_ms=timeout_ms,
+        )
+
+    def set_value(
+        self, value: str | float | int, *, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        return self._act({"op": "set_value", "value": str(value)}, timeout_ms=timeout_ms)
+
+    def info(self) -> dict[str, Any]:
+        return json.loads(self._session.query_element_json(json.dumps(self._selector)))
+
+    def text(self) -> str | None:
+        return self.info().get("text")
+
+    def is_visible(self) -> bool:
+        return bool(self.info().get("visible", False))
+
+    def is_enabled(self) -> bool:
+        return bool(self.info().get("enabled", False))
+
+    def is_checked(self) -> bool:
+        return bool(self.info().get("checked", False))
+
+    def count(self) -> int:
+        return int(self.info().get("count", 0))
+
+    def bounds(self) -> dict[str, int] | None:
+        return self.info().get("bounds")
 
     def clear_text(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
         return self._act({"op": "clear_text"}, timeout_ms=timeout_ms)
@@ -157,6 +220,26 @@ class AppDriver:
     def device_id(self) -> str:
         return self._session.device_id
 
+    @property
+    def platform(self) -> str:
+        return self._session.platform
+
+    @property
+    def os_version(self) -> str:
+        return self._session.os_version
+
+    @property
+    def screen_width(self) -> int:
+        return self._session.screen_width
+
+    @property
+    def screen_height(self) -> int:
+        return self._session.screen_height
+
+    @property
+    def agent_version(self) -> str:
+        return self._session.agent_version
+
     def screenshot(self, save_path: str | None = None) -> bytes:
         """Captures a live PNG screenshot from the device (optionally saving to `save_path`)."""
         return self._session.screenshot(save_path)
@@ -180,6 +263,199 @@ class AppDriver:
     def open_deep_link(self, url: str) -> None:
         """Opens a custom URI scheme (`myapp://...`), Universal/App Link, or Expo route (`exp://.../--/...`)."""
         self._session.open_deep_link(url)
+
+    def grant_permission(self, permission: str, app_id: str | None = None) -> None:
+        """Grants a runtime permission (`android.permission.*` on Android, `simctl privacy` service on iOS)."""
+        self._session.grant_permission(permission, app_id)
+
+    def revoke_permission(self, permission: str, app_id: str | None = None) -> None:
+        """Revokes a runtime permission."""
+        self._session.revoke_permission(permission, app_id)
+
+    def reset_permissions(
+        self, app_id: str | None = None, *, service: str | None = None
+    ) -> None:
+        """Resets runtime permissions for the app (all permissions on Android; optional specific service on iOS)."""
+        self._session.reset_permissions(app_id, service)
+
+    def set_orientation(self, orientation: str) -> None:
+        """Sets device orientation (`portrait`, `landscape`, `landscape_left`, `portrait_upside_down`, `landscape_right`)."""
+        self._session.set_orientation(orientation)
+
+    def get_orientation(self) -> str:
+        """Reads the current device orientation."""
+        return self._session.get_orientation()
+
+    def push_file(
+        self, local_path: str, remote_path: str, *, app_id: str | None = None
+    ) -> None:
+        """Pushes a local file to `remote_path` on the device (or app data container on iOS Simulator)."""
+        self._session.push_file(local_path, remote_path, app_id)
+
+    def pull_file(
+        self, remote_path: str, local_path: str, *, app_id: str | None = None
+    ) -> None:
+        """Pulls `remote_path` from the device to `local_path` on the host."""
+        self._session.pull_file(remote_path, local_path, app_id)
+
+    def add_media(self, local_path: str, *, remote_dir: str | None = None) -> str:
+        """Seeds a photo/video into the device gallery (`MediaStore` on Android, `simctl addmedia` on iOS Simulator)."""
+        return self._session.add_media(local_path, remote_dir)
+
+    def send_to_background(
+        self, duration_ms: int | None = None, *, app_id: str | None = None
+    ) -> None:
+        """Sends the app to the background and optionally resumes it after `duration_ms`."""
+        self._session.send_to_background(duration_ms, app_id)
+
+    def activate(self, app_id: str | None = None) -> None:
+        """Brings an installed or backgrounded app to the foreground."""
+        self._session.activate_app(app_id)
+
+    def uninstall(self, app_id: str | None = None) -> None:
+        """Uninstalls the target app."""
+        self._session.uninstall_app(app_id)
+
+    def is_installed(self, app_id: str | None = None) -> bool:
+        """Returns `True` if `app_id` (or the configured app) is installed."""
+        return self._session.is_app_installed(app_id)
+
+    def app_state(self, app_id: str | None = None) -> str:
+        """Returns `'not_installed'`, `'not_running'`, `'running_in_background'`, or `'running_in_foreground'`."""
+        return self._session.get_app_state(app_id)
+
+    def set_appearance(self, mode: str) -> None:
+        """Sets device UI appearance (`'dark'` or `'light'`)."""
+        self._session.set_appearance(mode)
+
+    def set_font_scale(self, scale: float) -> None:
+        """Sets accessibility font scale (e.g. `1.0`, `1.5`, `2.0`)."""
+        self._session.set_font_scale(scale)
+
+    def set_locale(self, locale: str) -> None:
+        """Sets device locale (e.g. `'fr-FR'`)."""
+        self._session.set_locale(locale)
+
+    def set_timezone(self, tz: str) -> None:
+        """Sets device timezone (e.g. `'America/New_York'`)."""
+        self._session.set_timezone(tz)
+
+    def set_location(self, lat: float, lon: float) -> None:
+        """Sets simulated GPS coordinates."""
+        self._session.set_location(lat, lon)
+
+    def clear_location(self) -> None:
+        """Clears simulated GPS coordinates."""
+        self._session.clear_location()
+
+    def send_push_notification(
+        self, payload: str | dict[str, Any], *, app_id: str | None = None
+    ) -> None:
+        """Sends a simulated push notification JSON payload."""
+        raw = payload if isinstance(payload, str) else json.dumps(payload)
+        self._session.send_push_notification(raw, app_id)
+
+    def open_notifications(self) -> None:
+        """Expands the system notification shade."""
+        self._session.open_notifications()
+
+    def lock(self) -> None:
+        self._session.lock_device()
+
+    def unlock(self) -> None:
+        self._session.unlock_device()
+
+    def set_battery(self, level: int, *, charging: bool = False) -> None:
+        self._session.set_battery(int(level), charging)
+
+    def set_connectivity(
+        self,
+        *,
+        wifi: bool | None = None,
+        cellular: bool | None = None,
+        airplane: bool | None = None,
+    ) -> None:
+        self._session.set_connectivity(wifi, cellular, airplane)
+
+    def set_biometric_enrolled(self, enrolled: bool) -> None:
+        self._session.set_biometric_enrolled(enrolled)
+
+    def biometric_match(self, *, success: bool = True) -> None:
+        self._session.biometric_match(success)
+
+    def set_clipboard(self, text: str) -> None:
+        self._session.set_clipboard(text)
+
+    def get_clipboard(self) -> str:
+        return self._session.get_clipboard()
+
+    def is_keyboard_visible(self) -> bool:
+        return self._session.is_keyboard_visible()
+
+    def hide_keyboard(self) -> None:
+        self._session.hide_keyboard()
+
+    def tap_at(self, x: int, y: int, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__coord__"}),
+            json.dumps({"op": "tap_at", "x": int(x), "y": int(y)}),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def long_press_at(
+        self, x: int, y: int, *, duration_ms: int = 600, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__coord__"}),
+            json.dumps(
+                {
+                    "op": "long_press_at",
+                    "x": int(x),
+                    "y": int(y),
+                    "duration_ms": int(duration_ms),
+                }
+            ),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def swipe_at(
+        self,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        *,
+        duration_ms: int = 300,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__coord__"}),
+            json.dumps(
+                {
+                    "op": "swipe_at",
+                    "x1": int(x1),
+                    "y1": int(y1),
+                    "x2": int(x2),
+                    "y2": int(y2),
+                    "duration_ms": int(duration_ms),
+                }
+            ),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def contexts(self) -> list[str]:
+        return self._session.list_contexts()
+
+    def switch_context(self, context: str) -> None:
+        self._session.switch_context(context)
+
+    def to_match_screenshot(
+        self, baseline_path: str, *, max_diff_ratio: float = 0.01
+    ) -> float:
+        return self._session.compare_screenshot_baseline(baseline_path, max_diff_ratio)
 
     def press_back(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
         """Executes an atomic quiescence-gated system Back navigation."""
@@ -370,6 +646,22 @@ class NetworkController:
 
     def load_wiremock_dir(self, path: str) -> int:
         return self._session.load_wiremock_dir(path)
+
+    def set_conditions(
+        self,
+        *,
+        offline: bool = False,
+        latency_ms: int = 0,
+        download_kbps: int | None = None,
+        upload_kbps: int | None = None,
+        packet_loss_percent: int = 0,
+    ) -> None:
+        self._session.set_network_conditions(
+            offline, latency_ms, download_kbps, upload_kbps, packet_loss_percent
+        )
+
+    def clear_conditions(self) -> None:
+        self._session.clear_network_conditions()
 
     def stub(
         self,

@@ -89,6 +89,7 @@ mod tests {
                 AtomicAction::TypeText {
                     text: "elena@corp.com".into(),
                     clear_first: true,
+                    ime_action: None,
                 },
                 None,
             )
