@@ -812,10 +812,13 @@ html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/pyt
 .ox-bento-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   gap: 1rem;
 }
 
 .ox-bento-card {
+  margin: 0 !important;
+  height: 100%;
   padding: 1.35rem;
   border-radius: 0.85rem;
   border: 1px solid var(--sl-color-gray-5);
@@ -863,10 +866,13 @@ html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/pyt
 .ox-doc-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
   gap: 1rem;
 }
 
 .ox-doc-card {
+  margin: 0 !important;
+  height: 100%;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -923,7 +929,8 @@ html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/pyt
 }
 
 .ox-matrix {
-  width: 100%;
+  display: table !important;
+  width: 100% !important;
   margin: 0 !important;
   border-collapse: collapse;
   font-size: var(--sl-text-sm);
@@ -935,6 +942,16 @@ html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/pyt
   text-align: left;
   border-bottom: 1px solid var(--sl-color-hairline-light);
   border-inline: none !important;
+  vertical-align: middle;
+}
+
+.ox-matrix code {
+  font-size: 0.8em;
+  padding: 0.12em 0.38em;
+  border-radius: 0.3rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  background: color-mix(in srgb, var(--sl-color-gray-6) 75%, transparent);
+  white-space: nowrap;
 }
 
 .ox-matrix thead th {
