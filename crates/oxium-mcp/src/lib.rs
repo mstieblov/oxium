@@ -4,11 +4,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_netmock::{
-    NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef, WsServerCommand,
+    NetworkConditions, NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
+    WsServerCommand,
 };
 use oxium_protocol::{
-    AtomicAction, ExpectCondition, NONE_IDX, RecordedTouchEvent, Selector, UiArenaSnapshot, UiRole,
-    WindowLayer, synthesize_resilient_selector,
+    AtomicAction, DeviceOrientation, ExpectCondition, ImeAction, NONE_IDX, RecordedTouchEvent,
+    Selector, UiArenaSnapshot, UiRole, WindowLayer, synthesize_resilient_selector,
 };
 use oxium_recorder::{CausalRecorder, SpecLanguage};
 use serde::{Deserialize, Serialize};
@@ -397,6 +398,16 @@ impl OxiumMcpServer {
                     AtomicAction::RotaryScroll { .. } if args["value"].as_str().is_none() => {
                         Selector::test_id("__rotary_scroll__")
                     }
+                    AtomicAction::TapAt { .. }
+                    | AtomicAction::LongPressAt { .. }
+                    | AtomicAction::SwipeAt { .. }
+                        if args["value"].as_str().is_none() =>
+                    {
+                        Selector::test_id("__coordinate__")
+                    }
+                    AtomicAction::HideKeyboard if args["value"].as_str().is_none() => {
+                        Selector::test_id("__keyboard__")
+                    }
                     _ => parse_tool_selector(args)?,
                 };
                 let timeout_ms = args["timeout_ms"].as_u64();
@@ -711,6 +722,7 @@ impl OxiumMcpServer {
                     .as_str()
                     .ok_or_else(|| "missing 'op' parameter".to_owned())?;
                 let sess = self.ensure_session().await?;
+                let mut payload = json!({ "ok": true, "op": op });
                 match op {
                     "launch" => {
                         sess.launch_app(args["app_id"].as_str())
@@ -734,6 +746,38 @@ impl OxiumMcpServer {
                         sess.install_app(Path::new(p))
                             .await
                             .map_err(|e| e.to_string())?;
+                    }
+                    "uninstall" => {
+                        sess.uninstall_app(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "activate" => {
+                        sess.activate_app(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "send_to_background" => {
+                        sess.send_to_background(
+                            args["duration_ms"].as_u64(),
+                            args["app_id"].as_str(),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    }
+                    "is_installed" => {
+                        let installed = sess
+                            .is_app_installed(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["installed"] = json!(installed);
+                    }
+                    "app_state" => {
+                        let state = sess
+                            .get_app_state(args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["state"] = json!(state.as_snake_case());
                     }
                     "open_deep_link" => {
                         let url = args["url"]
@@ -764,7 +808,300 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&json!({ "ok": true, "op": op })).unwrap()
+                    "text": serde_json::to_string_pretty(&payload).unwrap()
+                })])
+            }
+
+            "oxium_device_control" => {
+                let op = args["op"]
+                    .as_str()
+                    .ok_or_else(|| "missing 'op' parameter".to_owned())?;
+                let sess = self.ensure_session().await?;
+                let mut payload = json!({ "ok": true, "op": op });
+                match op {
+                    "grant_permission" => {
+                        let perm = args["permission"]
+                            .as_str()
+                            .ok_or_else(|| "grant_permission requires 'permission'".to_owned())?;
+                        sess.grant_permission(perm, args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "revoke_permission" => {
+                        let perm = args["permission"]
+                            .as_str()
+                            .ok_or_else(|| "revoke_permission requires 'permission'".to_owned())?;
+                        sess.revoke_permission(perm, args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "reset_permissions" => {
+                        sess.reset_permissions(args["app_id"].as_str(), args["service"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "set_orientation" => {
+                        let raw = args["orientation"]
+                            .as_str()
+                            .ok_or_else(|| "set_orientation requires 'orientation'".to_owned())?;
+                        let ori = parse_orientation(raw)?;
+                        sess.set_orientation(ori)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "get_orientation" => {
+                        let ori = sess.get_orientation().await.map_err(|e| e.to_string())?;
+                        payload["orientation"] = json!(ori.as_snake_case());
+                    }
+                    "set_appearance" => {
+                        let dark = args["dark"]
+                            .as_bool()
+                            .ok_or_else(|| "set_appearance requires boolean 'dark'".to_owned())?;
+                        sess.set_appearance(dark)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "set_font_scale" => {
+                        let scale = args["scale"]
+                            .as_f64()
+                            .ok_or_else(|| "set_font_scale requires numeric 'scale'".to_owned())?;
+                        sess.set_font_scale(scale as f32)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "set_locale" => {
+                        let locale = args["locale"]
+                            .as_str()
+                            .ok_or_else(|| "set_locale requires 'locale'".to_owned())?;
+                        sess.set_locale(locale).await.map_err(|e| e.to_string())?;
+                    }
+                    "set_timezone" => {
+                        let tz = args["timezone"]
+                            .as_str()
+                            .ok_or_else(|| "set_timezone requires 'timezone'".to_owned())?;
+                        sess.set_timezone(tz).await.map_err(|e| e.to_string())?;
+                    }
+                    "set_location" => {
+                        let lat = args["lat"]
+                            .as_f64()
+                            .ok_or_else(|| "set_location requires numeric 'lat'".to_owned())?;
+                        let lon = args["lon"]
+                            .as_f64()
+                            .ok_or_else(|| "set_location requires numeric 'lon'".to_owned())?;
+                        sess.set_location(lat, lon)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "clear_location" => {
+                        sess.clear_location().await.map_err(|e| e.to_string())?;
+                    }
+                    "send_push_notification" => {
+                        let raw_payload = if let Some(s) = args["payload_json"].as_str() {
+                            s.to_owned()
+                        } else if let Some(v) = args.get("payload").filter(|v| !v.is_null()) {
+                            serde_json::to_string(v).map_err(|e| e.to_string())?
+                        } else {
+                            return Err(
+                                "send_push_notification requires 'payload_json' or 'payload'"
+                                    .to_owned(),
+                            );
+                        };
+                        sess.send_push_notification(&raw_payload, args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "open_notifications" => {
+                        sess.open_notifications().await.map_err(|e| e.to_string())?;
+                    }
+                    "lock" => {
+                        sess.lock_device().await.map_err(|e| e.to_string())?;
+                    }
+                    "unlock" => {
+                        sess.unlock_device().await.map_err(|e| e.to_string())?;
+                    }
+                    "set_battery" => {
+                        let level = args["level"]
+                            .as_u64()
+                            .ok_or_else(|| "set_battery requires integer 'level' (0..=100)".to_owned())?
+                            .min(100) as u8;
+                        let charging = args["charging"].as_bool().unwrap_or(false);
+                        sess.set_battery(level, charging)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "set_connectivity" => {
+                        sess.set_connectivity(
+                            args["wifi"].as_bool(),
+                            args["cellular"].as_bool(),
+                            args["airplane"].as_bool(),
+                        )
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    }
+                    "set_biometric_enrolled" => {
+                        let enrolled = args["enrolled"].as_bool().ok_or_else(|| {
+                            "set_biometric_enrolled requires boolean 'enrolled'".to_owned()
+                        })?;
+                        sess.set_biometric_enrolled(enrolled)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "biometric_match" => {
+                        let success = args["success"].as_bool().unwrap_or(true);
+                        sess.biometric_match(success)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "set_clipboard" => {
+                        let text = args["text"]
+                            .as_str()
+                            .ok_or_else(|| "set_clipboard requires 'text'".to_owned())?;
+                        sess.set_clipboard(text).await.map_err(|e| e.to_string())?;
+                    }
+                    "get_clipboard" => {
+                        let text = sess.get_clipboard().await.map_err(|e| e.to_string())?;
+                        payload["text"] = json!(text);
+                    }
+                    "is_keyboard_visible" => {
+                        let visible = sess
+                            .is_keyboard_visible()
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["visible"] = json!(visible);
+                    }
+                    "hide_keyboard" => {
+                        sess.hide_keyboard().await.map_err(|e| e.to_string())?;
+                    }
+                    "push_file" => {
+                        let local = args["local_path"]
+                            .as_str()
+                            .ok_or_else(|| "push_file requires 'local_path'".to_owned())?;
+                        let remote = args["remote_path"]
+                            .as_str()
+                            .ok_or_else(|| "push_file requires 'remote_path'".to_owned())?;
+                        sess.push_file(Path::new(local), remote, args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "pull_file" => {
+                        let remote = args["remote_path"]
+                            .as_str()
+                            .ok_or_else(|| "pull_file requires 'remote_path'".to_owned())?;
+                        let local = args["local_path"]
+                            .as_str()
+                            .ok_or_else(|| "pull_file requires 'local_path'".to_owned())?;
+                        sess.pull_file(remote, Path::new(local), args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "add_media" => {
+                        let local = args["local_path"]
+                            .as_str()
+                            .ok_or_else(|| "add_media requires 'local_path'".to_owned())?;
+                        let uri = sess
+                            .add_media(Path::new(local), args["remote_dir"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["media_uri"] = json!(uri);
+                    }
+                    "list_contexts" => {
+                        let contexts = sess.list_contexts().await.map_err(|e| e.to_string())?;
+                        payload["contexts"] = json!(contexts);
+                    }
+                    "switch_context" => {
+                        let ctx = args["context"]
+                            .as_str()
+                            .ok_or_else(|| "switch_context requires 'context'".to_owned())?;
+                        sess.switch_context(ctx).await.map_err(|e| e.to_string())?;
+                        payload["context"] = json!(ctx);
+                    }
+                    other => {
+                        return Err(format!("unsupported oxium_device_control op '{other}'"));
+                    }
+                }
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&payload).unwrap()
+                })])
+            }
+
+            "oxium_network_conditions" => {
+                let op = args["op"].as_str().unwrap_or("set");
+                let sess = self.ensure_session().await?;
+                match op {
+                    "get" => {
+                        let cond = sess.network_conditions();
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": serde_json::to_string_pretty(&cond).unwrap()
+                        })])
+                    }
+                    "clear" => {
+                        sess.clear_network_conditions();
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": serde_json::to_string_pretty(&json!({
+                                "ok": true,
+                                "op": "clear",
+                                "conditions": sess.network_conditions()
+                            })).unwrap()
+                        })])
+                    }
+                    "set" => {
+                        let cond = NetworkConditions {
+                            offline: args["offline"].as_bool().unwrap_or(false),
+                            latency_ms: args["latency_ms"].as_u64().unwrap_or(0),
+                            download_kbps: args["download_kbps"].as_u64().map(|v| v.min(u32::MAX as u64) as u32),
+                            upload_kbps: args["upload_kbps"].as_u64().map(|v| v.min(u32::MAX as u64) as u32),
+                            packet_loss_percent: args["packet_loss_percent"].as_u64().unwrap_or(0).min(100) as u8,
+                        };
+                        sess.set_network_conditions(cond.clone());
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": serde_json::to_string_pretty(&json!({
+                                "ok": true,
+                                "op": "set",
+                                "conditions": cond
+                            })).unwrap()
+                        })])
+                    }
+                    other => Err(format!(
+                        "unsupported oxium_network_conditions op '{other}' (use set, get, or clear)"
+                    )),
+                }
+            }
+
+            "oxium_query_element" => {
+                let selector = parse_tool_selector(args)?;
+                let sess = self.ensure_session().await?;
+                let info = sess
+                    .query_element(&selector)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&info).unwrap()
+                })])
+            }
+
+            "oxium_compare_screenshot" => {
+                let baseline_path = args["baseline_path"]
+                    .as_str()
+                    .ok_or_else(|| "missing 'baseline_path' parameter".to_owned())?;
+                let max_diff_ratio = args["max_diff_ratio"].as_f64().unwrap_or(0.0);
+                let sess = self.ensure_session().await?;
+                let diff_ratio = sess
+                    .compare_screenshot_baseline(Path::new(baseline_path), max_diff_ratio)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string_pretty(&json!({
+                        "ok": true,
+                        "baseline_path": baseline_path,
+                        "diff_ratio": diff_ratio,
+                        "max_diff_ratio": max_diff_ratio,
+                    })).unwrap()
                 })])
             }
 
@@ -800,7 +1137,7 @@ pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
         }
 
         let synth = synthesize_resilient_selector(arena, idx);
-        elements.push(json!({
+        let mut elem = json!({
             "node_idx": idx,
             "role": node.role_enum(),
             "recommended_selector": synth.to_python_expr("app"),
@@ -811,7 +1148,20 @@ pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
             "clickable": node.is_clickable(),
             "enabled": node.is_enabled(),
             "bounds": [node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h],
-        }));
+        });
+        if node.is_checked() {
+            elem["checked"] = json!(true);
+        }
+        if node.is_focused() {
+            elem["focused"] = json!(true);
+        }
+        if node.is_busy_loading() {
+            elem["busy_loading"] = json!(true);
+        }
+        if node.is_web_content() {
+            elem["web_content"] = json!(true);
+        }
+        elements.push(elem);
     }
 
     json!({
@@ -823,11 +1173,36 @@ pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
     })
 }
 
-fn parse_tool_selector(args: &Value) -> Result<Selector, String> {
-    let by = args["by"].as_str().unwrap_or("test_id");
-    let value = args["value"]
+fn parse_orientation(raw: &str) -> Result<DeviceOrientation, String> {
+    match raw {
+        "portrait" => Ok(DeviceOrientation::Portrait),
+        "landscape_left" => Ok(DeviceOrientation::LandscapeLeft),
+        "portrait_upside_down" => Ok(DeviceOrientation::PortraitUpsideDown),
+        "landscape_right" => Ok(DeviceOrientation::LandscapeRight),
+        other => Err(format!(
+            "unsupported orientation '{other}' (expected portrait, landscape_left, portrait_upside_down, or landscape_right)"
+        )),
+    }
+}
+
+fn parse_ime_action(raw: &str) -> Result<ImeAction, String> {
+    match raw.to_ascii_lowercase().as_str() {
+        "done" => Ok(ImeAction::Done),
+        "search" => Ok(ImeAction::Search),
+        "next" => Ok(ImeAction::Next),
+        "send" => Ok(ImeAction::Send),
+        "go" => Ok(ImeAction::Go),
+        other => Err(format!(
+            "unsupported ime_action '{other}' (expected done, search, next, send, or go)"
+        )),
+    }
+}
+
+fn parse_selector_with_prefix(args: &Value, by_key: &str, value_key: &str, role_text_key: &str) -> Result<Selector, String> {
+    let by = args[by_key].as_str().unwrap_or("test_id");
+    let value = args[value_key]
         .as_str()
-        .ok_or_else(|| "missing selector 'value' string".to_owned())?;
+        .ok_or_else(|| format!("missing selector '{value_key}' string"))?;
 
     match by {
         "id" | "test_id" => Ok(Selector::test_id(value)),
@@ -858,16 +1233,20 @@ fn parse_tool_selector(args: &Value) -> Result<Selector, String> {
                     ));
                 }
             };
-            if let Some(txt) = args["role_text"].as_str() {
+            if let Some(txt) = args[role_text_key].as_str() {
                 Ok(Selector::role(role).and(Selector::text(txt)))
             } else {
                 Ok(Selector::role(role))
             }
         }
         other => Err(format!(
-            "unsupported selector 'by': '{other}' (use test_id, text, text_contains, label, placeholder, or role)"
+            "unsupported selector '{by_key}': '{other}' (use test_id, text, text_contains, label, placeholder, or role)"
         )),
     }
+}
+
+fn parse_tool_selector(args: &Value) -> Result<Selector, String> {
+    parse_selector_with_prefix(args, "by", "value", "role_text")
 }
 
 fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
@@ -917,12 +1296,99 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
             let text = args["text"]
                 .as_str()
                 .ok_or_else(|| "type_text requires 'text' argument".to_owned())?;
+            let ime_action = match args["ime_action"].as_str() {
+                Some(raw) => Some(parse_ime_action(raw)?),
+                None => None,
+            };
             Ok(AtomicAction::TypeText {
                 text: text.to_owned(),
                 clear_first: args["clear_first"].as_bool().unwrap_or(true),
-                ime_action: None,
+                ime_action,
             })
         }
+        "pinch" => {
+            let scale = args["scale"].as_f64().unwrap_or(2.0);
+            let scale_percent = (scale * 100.0).round().clamp(1.0, 1000.0) as u16;
+            Ok(AtomicAction::Pinch {
+                scale_percent,
+                duration_ms: args["duration_ms"].as_u64().unwrap_or(300) as u32,
+            })
+        }
+        "drag_to" => {
+            let target = parse_selector_with_prefix(
+                args,
+                "target_by",
+                "target_value",
+                "target_role_text",
+            )?;
+            Ok(AtomicAction::DragTo {
+                target,
+                duration_ms: args["duration_ms"].as_u64().unwrap_or(400) as u32,
+            })
+        }
+        "set_value" => {
+            let val = args["set_value"]
+                .as_str()
+                .or_else(|| args["text"].as_str())
+                .ok_or_else(|| "set_value requires 'set_value' (or 'text') argument".to_owned())?;
+            Ok(AtomicAction::SetValue {
+                value: val.to_owned(),
+            })
+        }
+        "tap_at" => {
+            let x = args["x"]
+                .as_i64()
+                .ok_or_else(|| "tap_at requires integer 'x'".to_owned())?;
+            let y = args["y"]
+                .as_i64()
+                .ok_or_else(|| "tap_at requires integer 'y'".to_owned())?;
+            let x = i16::try_from(x).map_err(|_| "tap_at 'x' must fit in i16".to_owned())?;
+            let y = i16::try_from(y).map_err(|_| "tap_at 'y' must fit in i16".to_owned())?;
+            Ok(AtomicAction::TapAt { x, y })
+        }
+        "long_press_at" => {
+            let x = args["x"]
+                .as_i64()
+                .ok_or_else(|| "long_press_at requires integer 'x'".to_owned())?;
+            let y = args["y"]
+                .as_i64()
+                .ok_or_else(|| "long_press_at requires integer 'y'".to_owned())?;
+            let x =
+                i16::try_from(x).map_err(|_| "long_press_at 'x' must fit in i16".to_owned())?;
+            let y =
+                i16::try_from(y).map_err(|_| "long_press_at 'y' must fit in i16".to_owned())?;
+            Ok(AtomicAction::LongPressAt {
+                x,
+                y,
+                duration_ms: args["duration_ms"].as_u64().unwrap_or(600) as u32,
+            })
+        }
+        "swipe_at" => {
+            let x1 = args["x1"]
+                .as_i64()
+                .ok_or_else(|| "swipe_at requires integer 'x1'".to_owned())?;
+            let y1 = args["y1"]
+                .as_i64()
+                .ok_or_else(|| "swipe_at requires integer 'y1'".to_owned())?;
+            let x2 = args["x2"]
+                .as_i64()
+                .ok_or_else(|| "swipe_at requires integer 'x2'".to_owned())?;
+            let y2 = args["y2"]
+                .as_i64()
+                .ok_or_else(|| "swipe_at requires integer 'y2'".to_owned())?;
+            let x1 = i16::try_from(x1).map_err(|_| "swipe_at 'x1' must fit in i16".to_owned())?;
+            let y1 = i16::try_from(y1).map_err(|_| "swipe_at 'y1' must fit in i16".to_owned())?;
+            let x2 = i16::try_from(x2).map_err(|_| "swipe_at 'x2' must fit in i16".to_owned())?;
+            let y2 = i16::try_from(y2).map_err(|_| "swipe_at 'y2' must fit in i16".to_owned())?;
+            Ok(AtomicAction::SwipeAt {
+                x1,
+                y1,
+                x2,
+                y2,
+                duration_ms: args["duration_ms"].as_u64().unwrap_or(250) as u32,
+            })
+        }
+        "hide_keyboard" => Ok(AtomicAction::HideKeyboard),
         "clear_text" => Ok(AtomicAction::ClearText),
         "swipe" => Ok(AtomicAction::Swipe {
             dx: args["dx"].as_i64().unwrap_or(0) as i16,
@@ -1086,6 +1552,10 @@ fn is_navigation_gesture(action: &AtomicAction) -> bool {
             | AtomicAction::DoubleTap
             | AtomicAction::LongPress { .. }
             | AtomicAction::Swipe { .. }
+            | AtomicAction::DragTo { .. }
+            | AtomicAction::TapAt { .. }
+            | AtomicAction::LongPressAt { .. }
+            | AtomicAction::SwipeAt { .. }
             | AtomicAction::PressBack
             | AtomicAction::PressKey { .. }
             | AtomicAction::RotaryScroll { .. }
@@ -1189,7 +1659,9 @@ fn mcp_tool_schemas() -> Vec<Value> {
                         "type": "string",
                         "enum": [
                             "tap", "double_tap", "type_text", "clear_text", "long_press", "swipe",
-                            "scroll_until_visible", "press_back", "press_key", "rotary_scroll", "focus_with_dpad",
+                            "scroll_until_visible", "pinch", "drag_to", "set_value",
+                            "tap_at", "long_press_at", "swipe_at", "hide_keyboard",
+                            "press_back", "press_key", "rotary_scroll", "focus_with_dpad",
                             "assert_visible", "assert_not_visible",
                             "expect_visible", "expect_not_visible", "expect_enabled",
                             "expect_disabled", "expect_checked", "expect_not_checked",
@@ -1201,12 +1673,24 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta using Android AXIS_SCROLL polarity (>0 scrolls up / toward top, <0 scrolls down / toward bottom)" },
                     "max_steps": { "type": "integer", "description": "Maximum D-pad presses for focus_with_dpad (default 15)" },
                     "text": { "type": "string", "description": "Text to enter or assert" },
+                    "ime_action": { "type": "string", "enum": ["done", "search", "next", "send", "go"], "description": "Optional IME action submitted after type_text" },
+                    "scale": { "type": "number", "description": "Pinch zoom scale multiplier for pinch (e.g. 2.0 zoom in, 0.5 zoom out)" },
+                    "target_by": { "type": "string", "enum": ["id", "test_id", "text", "text_contains", "label", "placeholder", "role"], "description": "Destination selector strategy for drag_to" },
+                    "target_value": { "type": "string", "description": "Destination selector value for drag_to" },
+                    "target_role_text": { "type": "string", "description": "Optional destination text filter when target_by == 'role'" },
+                    "set_value": { "type": "string", "description": "Native slider/stepper/picker value string for set_value" },
+                    "x": { "type": "integer", "description": "Screen X coordinate in px for tap_at / long_press_at" },
+                    "y": { "type": "integer", "description": "Screen Y coordinate in px for tap_at / long_press_at" },
+                    "x1": { "type": "integer", "description": "Start X coordinate in px for swipe_at" },
+                    "y1": { "type": "integer", "description": "Start Y coordinate in px for swipe_at" },
+                    "x2": { "type": "integer", "description": "End X coordinate in px for swipe_at" },
+                    "y2": { "type": "integer", "description": "End Y coordinate in px for swipe_at" },
                     "pattern": { "type": "string", "description": "Regex pattern for expect_match_text" },
                     "count": { "type": "integer", "description": "Expected element count for expect_have_count" },
                     "clear_first": { "type": "boolean", "default": true },
                     "dx": { "type": "integer", "description": "Horizontal swipe delta in px for swipe / scroll_until_visible" },
                     "dy": { "type": "integer", "description": "Vertical swipe delta in px for swipe / scroll_until_visible" },
-                    "duration_ms": { "type": "integer", "description": "Gesture duration in ms for long_press / swipe / scroll_until_visible" },
+                    "duration_ms": { "type": "integer", "description": "Gesture duration in ms for long_press / swipe / scroll_until_visible / pinch / drag_to / long_press_at / swipe_at" },
                     "max_swipes": { "type": "integer", "description": "Maximum swipe iterations for scroll_until_visible" },
                     "timeout_ms": { "type": "integer" }
                 }
@@ -1277,19 +1761,114 @@ fn mcp_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "oxium_app_lifecycle",
-            "description": "Manage target mobile app lifecycle: cold-launch, terminate, clear_state, install (.apk/.app), open_deep_link (custom scheme, Universal Link, or Expo exp:// route), or press_back.",
+            "description": "Manage target mobile app lifecycle: launch, terminate, clear_state, install (.apk/.app), uninstall, activate, send_to_background, is_installed, app_state, open_deep_link, or press_back.",
             "inputSchema": {
                 "type": "object",
                 "required": ["op"],
                 "properties": {
                     "op": {
                         "type": "string",
-                        "enum": ["launch", "terminate", "clear_state", "install", "open_deep_link", "press_back"]
+                        "enum": [
+                            "launch", "terminate", "clear_state", "install", "uninstall",
+                            "activate", "send_to_background", "is_installed", "app_state",
+                            "open_deep_link", "press_back"
+                        ]
                     },
                     "app_id": { "type": "string", "description": "Optional Android package or iOS bundleId override" },
                     "app_path": { "type": "string", "description": "Path to .apk or .app when op == 'install'" },
                     "url": { "type": "string", "description": "Deep link URL when op == 'open_deep_link' (e.g. 'myapp://details' or 'exp://127.0.0.1:8081/--/dashboard')" },
+                    "duration_ms": { "type": "integer", "description": "Optional background duration before re-activating app (send_to_background)" },
                     "timeout_ms": { "type": "integer" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_device_control",
+            "description": "Control device permissions, orientation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, and WebView contexts.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["op"],
+                "properties": {
+                    "op": {
+                        "type": "string",
+                        "enum": [
+                            "grant_permission", "revoke_permission", "reset_permissions",
+                            "set_orientation", "get_orientation",
+                            "set_appearance", "set_font_scale", "set_locale", "set_timezone",
+                            "set_location", "clear_location",
+                            "send_push_notification", "open_notifications",
+                            "lock", "unlock", "set_battery", "set_connectivity",
+                            "set_biometric_enrolled", "biometric_match",
+                            "set_clipboard", "get_clipboard",
+                            "is_keyboard_visible", "hide_keyboard",
+                            "push_file", "pull_file", "add_media",
+                            "list_contexts", "switch_context"
+                        ]
+                    },
+                    "permission": { "type": "string", "description": "Permission name or alias (camera, photos, location, location_always, microphone, contacts, calendar, notifications)" },
+                    "service": { "type": "string", "description": "Optional iOS service for reset_permissions" },
+                    "app_id": { "type": "string", "description": "Optional Android package or iOS bundleId override" },
+                    "orientation": { "type": "string", "enum": ["portrait", "landscape_left", "portrait_upside_down", "landscape_right"] },
+                    "dark": { "type": "boolean", "description": "Enable dark appearance (set_appearance)" },
+                    "scale": { "type": "number", "description": "System font scale multiplier (set_font_scale)" },
+                    "locale": { "type": "string", "description": "Device locale tag, e.g. 'fr-FR' (set_locale)" },
+                    "timezone": { "type": "string", "description": "IANA timezone, e.g. 'UTC' (set_timezone)" },
+                    "lat": { "type": "number", "description": "Latitude (set_location)" },
+                    "lon": { "type": "number", "description": "Longitude (set_location)" },
+                    "payload_json": { "type": "string", "description": "Raw APNs/push JSON string (send_push_notification)" },
+                    "payload": { "description": "JSON push notification object (send_push_notification)" },
+                    "level": { "type": "integer", "description": "Battery percentage 0..=100 (set_battery)" },
+                    "charging": { "type": "boolean", "description": "Whether device is charging (set_battery)" },
+                    "wifi": { "type": "boolean", "description": "Enable/disable Wi-Fi (set_connectivity)" },
+                    "cellular": { "type": "boolean", "description": "Enable/disable cellular data (set_connectivity)" },
+                    "airplane": { "type": "boolean", "description": "Enable/disable airplane mode (set_connectivity)" },
+                    "enrolled": { "type": "boolean", "description": "Enroll/unenroll biometrics (set_biometric_enrolled)" },
+                    "success": { "type": "boolean", "description": "Simulate biometric match success/failure (biometric_match)" },
+                    "text": { "type": "string", "description": "Clipboard text (set_clipboard)" },
+                    "local_path": { "type": "string", "description": "Host file path (push_file / pull_file / add_media)" },
+                    "remote_path": { "type": "string", "description": "Device file path (push_file / pull_file)" },
+                    "remote_dir": { "type": "string", "description": "Optional device media directory (add_media)" },
+                    "context": { "type": "string", "description": "Automation context name, e.g. 'NATIVE' or 'WEBVIEW:...' (switch_context)" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_network_conditions",
+            "description": "Configure hermetic per-device network conditions (offline, latency, download/upload kbps, packet loss %) in Oxium's MITM proxy.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "op": { "type": "string", "enum": ["set", "get", "clear"], "default": "set" },
+                    "offline": { "type": "boolean", "default": false },
+                    "latency_ms": { "type": "integer", "default": 0 },
+                    "download_kbps": { "type": "integer" },
+                    "upload_kbps": { "type": "integer" },
+                    "packet_loss_percent": { "type": "integer", "default": 0 }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_query_element",
+            "description": "Query a single element against the live binary UI arena and return count, visible, enabled, checked, focused, text, label, and bounds.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["value"],
+                "properties": {
+                    "by": { "type": "string", "enum": ["id", "test_id", "text", "text_contains", "label", "placeholder", "role"], "default": "test_id" },
+                    "value": { "type": "string", "description": "Selector value to resolve" },
+                    "role_text": { "type": "string", "description": "Optional text filter when by == 'role'" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_compare_screenshot",
+            "description": "Compare a live screenshot against a baseline PNG file (writes baseline if missing; fails if byte diff ratio exceeds max_diff_ratio).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["baseline_path"],
+                "properties": {
+                    "baseline_path": { "type": "string", "description": "Path to baseline PNG file" },
+                    "max_diff_ratio": { "type": "number", "default": 0.0 }
                 }
             }
         }),
@@ -1345,14 +1924,14 @@ mod tests {
             .await
             .unwrap();
 
-        // 2. List tools -> 10 agentic tools exposed
+        // 2. List tools -> 14 agentic tools exposed
         let list = rpc(
             &mut client_w,
             &mut client_lines,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 14);
 
         // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
         let ui = rpc(
@@ -1744,6 +2323,236 @@ mod tests {
         client_w.shutdown().await.unwrap();
         drop(client_w);
         drop(client_buf);
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_v05_tools_digest_flags_and_network_conditions() {
+        // 1. Verify compact UI digest emits checked/focused/busy_loading/web_content only when true
+        let mut arena = oxium_protocol::UiArenaSnapshot::new(101, 1080, 2400, "com.shop.app");
+        let root = arena.push_node(oxium_protocol::NodeBuilder {
+            role: UiRole::Window,
+            bounds: oxium_protocol::RectI16::new(0, 0, 1080, 2400),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Checkbox,
+            flags: oxium_protocol::node_flags::VISIBLE
+                | oxium_protocol::node_flags::ENABLED
+                | oxium_protocol::node_flags::CHECKED
+                | oxium_protocol::node_flags::FOCUSED
+                | oxium_protocol::node_flags::BUSY_LOADING
+                | oxium_protocol::node_flags::WEB_CONTENT,
+            bounds: oxium_protocol::RectI16::new(10, 10, 80, 80),
+            test_id: Some("terms_checkbox"),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Button,
+            flags: oxium_protocol::node_flags::VISIBLE | oxium_protocol::node_flags::ENABLED,
+            bounds: oxium_protocol::RectI16::new(10, 120, 200, 80),
+            test_id: Some("plain_btn"),
+            ..Default::default()
+        });
+        let digest = build_compact_llm_ui_digest(&arena);
+        let elems = digest["semantic_elements"].as_array().unwrap();
+        assert_eq!(elems.len(), 2);
+        assert_eq!(elems[0]["checked"], true);
+        assert_eq!(elems[0]["focused"], true);
+        assert_eq!(elems[0]["busy_loading"], true);
+        assert_eq!(elems[0]["web_content"], true);
+        assert!(elems[1].get("checked").is_none());
+        assert!(elems[1].get("busy_loading").is_none());
+
+        // 2. Exercise new MCP tools over VirtualLoopback
+        let (client_io, server_io) = tokio::io::duplex(256 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+        let mut client_lines = BufReader::new(client_r);
+
+        let server_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(server_r), server_w)
+                .await
+                .unwrap();
+        });
+
+        async fn call(
+            w: &mut (impl AsyncWrite + Unpin),
+            r: &mut (impl AsyncBufRead + Unpin),
+            id: u64,
+            name: &str,
+            arguments: Value,
+        ) -> Value {
+            let req = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": { "name": name, "arguments": arguments }
+            });
+            let mut line = serde_json::to_vec(&req).unwrap();
+            line.push(b'\n');
+            w.write_all(&line).await.unwrap();
+            w.flush().await.unwrap();
+            let mut out = String::new();
+            r.read_line(&mut out).await.unwrap();
+            let resp: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(resp["result"]["isError"], false, "tool {name} failed: {resp}");
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+        }
+
+        let q = call(
+            &mut client_w,
+            &mut client_lines,
+            1,
+            "oxium_query_element",
+            json!({"by": "test_id", "value": "login_submit_btn"}),
+        )
+        .await;
+        assert_eq!(q["count"], 1);
+        assert_eq!(q["visible"], true);
+
+        let nc = call(
+            &mut client_w,
+            &mut client_lines,
+            2,
+            "oxium_network_conditions",
+            json!({"op": "set", "offline": false, "latency_ms": 120, "packet_loss_percent": 10}),
+        )
+        .await;
+        assert_eq!(nc["conditions"]["latency_ms"], 120);
+        assert_eq!(nc["conditions"]["packet_loss_percent"], 10);
+
+        let nc_cleared = call(
+            &mut client_w,
+            &mut client_lines,
+            3,
+            "oxium_network_conditions",
+            json!({"op": "clear"}),
+        )
+        .await;
+        assert_eq!(nc_cleared["conditions"]["latency_ms"], 0);
+
+        let perm = call(
+            &mut client_w,
+            &mut client_lines,
+            4,
+            "oxium_device_control",
+            json!({"op": "grant_permission", "permission": "camera"}),
+        )
+        .await;
+        assert_eq!(perm["ok"], true);
+
+        let ori = call(
+            &mut client_w,
+            &mut client_lines,
+            5,
+            "oxium_device_control",
+            json!({"op": "set_orientation", "orientation": "landscape_left"}),
+        )
+        .await;
+        assert_eq!(ori["ok"], true);
+
+        let get_ori = call(
+            &mut client_w,
+            &mut client_lines,
+            6,
+            "oxium_device_control",
+            json!({"op": "get_orientation"}),
+        )
+        .await;
+        assert_eq!(get_ori["orientation"], "landscape_left");
+
+        call(
+            &mut client_w,
+            &mut client_lines,
+            7,
+            "oxium_device_control",
+            json!({"op": "set_clipboard", "text": "oxium-clipboard"}),
+        )
+        .await;
+        let clip = call(
+            &mut client_w,
+            &mut client_lines,
+            8,
+            "oxium_device_control",
+            json!({"op": "get_clipboard"}),
+        )
+        .await;
+        assert_eq!(clip["text"], "oxium-clipboard");
+
+        let ctxs = call(
+            &mut client_w,
+            &mut client_lines,
+            9,
+            "oxium_device_control",
+            json!({"op": "list_contexts"}),
+        )
+        .await;
+        assert!(ctxs["contexts"].as_array().unwrap().iter().any(|c| c == "NATIVE"));
+
+        let state = call(
+            &mut client_w,
+            &mut client_lines,
+            10,
+            "oxium_app_lifecycle",
+            json!({"op": "app_state"}),
+        )
+        .await;
+        assert!(state["state"].is_string());
+
+        let inst = call(
+            &mut client_w,
+            &mut client_lines,
+            11,
+            "oxium_app_lifecycle",
+            json!({"op": "is_installed"}),
+        )
+        .await;
+        assert!(inst["installed"].is_boolean());
+
+        let tmp_baseline = std::env::temp_dir().join(format!(
+            "oxium-mcp-baseline-{}.png",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&tmp_baseline);
+        let cmp = call(
+            &mut client_w,
+            &mut client_lines,
+            12,
+            "oxium_compare_screenshot",
+            json!({"baseline_path": tmp_baseline.to_string_lossy(), "max_diff_ratio": 0.01}),
+        )
+        .await;
+        assert_eq!(cmp["diff_ratio"], 0.0);
+        let _ = std::fs::remove_file(&tmp_baseline);
+
+        // Exercise newly wired oxium_act actions (`tap_at`, `hide_keyboard`)
+        let tap_at = call(
+            &mut client_w,
+            &mut client_lines,
+            13,
+            "oxium_act",
+            json!({"action": "tap_at", "x": 100, "y": 200}),
+        )
+        .await;
+        assert_eq!(tap_at["python_dsl"], "app.tap_at(100, 200)");
+
+        let hide_kb = call(
+            &mut client_w,
+            &mut client_lines,
+            14,
+            "oxium_act",
+            json!({"action": "hide_keyboard"}),
+        )
+        .await;
+        assert_eq!(hide_kb["python_dsl"], "app.hide_keyboard()");
+
+        client_w.shutdown().await.unwrap();
+        drop(client_w);
+        drop(client_lines);
         server_task.await.unwrap();
     }
 }
