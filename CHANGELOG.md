@@ -5,6 +5,26 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-22
+
+### Added
+
+- **Permissions, Orientation, Files & App Lifecycle (`oxium-protocol`, `oxium-adb`, `oxium-ios`, `oxium-core`, Python & TypeScript SDKs):**
+  - Added `[app.android].permissions` and `[app.ios].permissions` in `oxium.toml` (auto-applied on `launch_app` and re-applied after `clear_app_state`).
+  - Added `grant_permission`, `revoke_permission`, and `reset_permissions` with cross-platform alias normalization (`camera`, `photos`, `location`, `location_always`, `microphone`, `contacts`, `calendar`, `notifications`).
+  - Added `DeviceOrientation` (`set_orientation`, `get_orientation`), `push_file`, `pull_file`, `add_media`, `send_to_background`, `activate`, `uninstall`, `is_installed`, `app_state` (`AppState`), and device metadata getters (`platform`, `os_version`, `screen_width`, `screen_height`, `agent_version`).
+- **Hermetic Per-Device Network Conditions (`oxium-netmock`):**
+  - Added `NetworkConditions` (`offline`, `latency_ms`, `download_kbps`, `upload_kbps`, `packet_loss_percent`) enforced inside `MitmProxyServer` and automatically cleared on `reset_test_scope()`.
+- **OS Environment, Hardware, Biometrics & WebView Discovery:**
+  - Added `set_appearance`, `set_font_scale`, `set_locale`, `set_timezone`, `set_location`, `clear_location`, `send_push_notification`, `open_notifications`, `lock`/`unlock`, `set_battery`, `set_connectivity`, `set_biometric_enrolled`, `biometric_match`, `list_contexts` (`@webview_devtools_remote_*`), and `switch_context`.
+- **Element Queries, Advanced Gestures, Keyboard, Clipboard & Visual Diff:**
+  - Added `query_element` (`info`, `text`, `is_visible`, `is_enabled`, `is_checked`, `count`, `bounds`), `is_keyboard_visible`, `hide_keyboard`, `get_clipboard`, `set_clipboard`, and `compare_screenshot_baseline` (`to_match_screenshot`).
+  - Added `ImeAction` and `AtomicAction` variants (`Pinch`, `DragTo`, `SetValue`, `TapAt`, `LongPressAt`, `SwipeAt`, `HideKeyboard`) with full handlers in `agents/android-daemon/src/main/kotlin/dev/oxium/agent/Main.kt` (rebuilt `oxium-agent.dex`), `agents/ios-daemon`, `oxium-recorder`, and `oxium-mcp`.
+  - Validated live on `oxium_api34` (Android 14 / API 34, `1080×2400`).
+- **Documentation & Site:**
+  - Added top-level **Device Controls & Scenarios** sidebar menu in `site/astro.config.mjs` with 8 dedicated submenu pages under `docs/device-controls/`.
+  - Documented Android emulator snapshot recovery (`-no-snapshot -gpu swiftshader_indirect`) in `docs/ci/advisors-and-troubleshooting.md` and updated `README.md` platform status (Android battle-tested on Linux, iOS pending).
+
 ## [0.4.0] - 2026-12-21
 
 ### Added
