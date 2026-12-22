@@ -210,7 +210,7 @@ def test_flight_recorder_zero_io_on_pass_and_full_bundle_on_failure(
     assert "[[ATTACHMENT|" in junit_xml
 
     html_doc = (report_dir / "index.html").read_text(encoding="utf-8")
-    assert "OXIUM // Enterprise Mobile Flight &amp; Trace Report" in html_doc
+    assert "Oxium Flight &amp; Trace Report" in html_doc
     assert "data:image/png;base64," in html_doc
 
 
