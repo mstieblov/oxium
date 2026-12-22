@@ -57,5 +57,5 @@ Once connected, ask your agent to run through a flow like this:
 
 ## What's Next
 
-- [Tools & Resources Reference](../mcp/tools-and-resources/) — Every parameter for all 10 tools and 3 resources.
+- [Tools & Resources Reference](../mcp/tools-and-resources/) — Every parameter for all 14 tools and 3 resources.
 - [Workflows & Recipes](../mcp/workflows/) — Copy-paste patterns for retry flows, WebSockets, Wear OS/TV, and self-healing tests.

@@ -70,6 +70,64 @@ const navLinks = [
     </div>
 
     {shouldRenderSearch && <div class="oxium-search-wrap"><Search /></div>}
+
+    <button
+      type="button"
+      class="oxium-mobile-toggle"
+      aria-label="Toggle navigation menu"
+      aria-expanded="false"
+      aria-controls="oxium-mobile-drawer"
+    >
+      <svg class="oxium-icon-menu" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="4" y1="6" x2="20" y2="6" />
+        <line x1="4" y1="12" x2="20" y2="12" />
+        <line x1="4" y1="18" x2="20" y2="18" />
+      </svg>
+      <svg class="oxium-icon-close" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="6" y1="6" x2="18" y2="18" />
+        <line x1="18" y1="6" x2="6" y2="18" />
+      </svg>
+    </button>
+  </div>
+
+  <div id="oxium-mobile-drawer" class="oxium-mobile-drawer" hidden>
+    <nav class="oxium-mobile-nav" aria-label="Mobile Navigation">
+      {
+        navLinks.map((item) => (
+          <a
+            class:list={[
+              'oxium-mobile-link',
+              { active: item.match.some((m) => currentPath.includes(m)) },
+            ]}
+            href={item.href}
+          >
+            {item.label}
+          </a>
+        ))
+      }
+      <a class="oxium-mobile-link oxium-mobile-llms" href={`${base}/llms.txt`}>
+        llms.txt
+      </a>
+    </nav>
+
+    <div class="oxium-mobile-meta">
+      <div class="oxium-sdk-switch oxium-mobile-sdk" role="group" aria-label="SDK Language">
+        <button type="button" class="oxium-sdk-btn" data-sdk="python" aria-pressed="true">
+          Python
+        </button>
+        <button type="button" class="oxium-sdk-btn" data-sdk="node" aria-pressed="false">
+          TypeScript
+        </button>
+      </div>
+      <a
+        class="oxium-mobile-github"
+        href="https://github.com/mstieblov/oxium"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        GitHub ↗
+      </a>
+    </div>
   </div>
 </div>
 
@@ -169,6 +227,45 @@ const navLinks = [
           syncUi(nextSdk);
         });
       });
+
+      const toggle = document.querySelector('.oxium-mobile-toggle');
+      const drawer = document.getElementById('oxium-mobile-drawer');
+      if (toggle && drawer) {
+        const setOpen = (open) => {
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+          drawer.hidden = !open;
+        };
+
+        toggle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setOpen(drawer.hidden);
+        });
+
+        drawer.querySelectorAll('a').forEach((link) => {
+          link.addEventListener('click', () => setOpen(false));
+        });
+
+        document.addEventListener('click', (e) => {
+          if (!drawer.hidden && !drawer.contains(e.target) && !toggle.contains(e.target)) {
+            setOpen(false);
+          }
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && !drawer.hidden) {
+            setOpen(false);
+            toggle.focus();
+          }
+        });
+
+        const mq = window.matchMedia('(min-width: 62.01rem)');
+        const onResize = (ev) => {
+          if (ev.matches) setOpen(false);
+        };
+        if (mq.addEventListener) {
+          mq.addEventListener('change', onResize);
+        }
+      }
     };
 
     if (document.readyState === 'loading') {

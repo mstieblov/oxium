@@ -5,6 +5,21 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-22
+
+### Added
+
+- **MCP v0.5.0 Parity Expansion (`oxium-mcp`, `docs/mcp/tools-and-resources.md`):**
+  - Expanded `oxium mcp` from 10 to 14 compact tools: added `oxium_device_control` (permissions, orientation, OS environment, notifications, lock/unlock, battery, connectivity, biometrics, clipboard, keyboard visibility, files/media, and WebView contexts), `oxium_network_conditions` (`offline`, `latency_ms`, `download_kbps`, `upload_kbps`, `packet_loss_percent`), `oxium_query_element`, and `oxium_compare_screenshot`.
+  - Extended `oxium_act` with `pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, and optional `ime_action` on `type_text`.
+  - Extended `oxium_app_lifecycle` with `uninstall`, `activate`, `send_to_background`, `is_installed`, and `app_state`.
+  - Extended `build_compact_llm_ui_digest` to emit `checked`, `focused`, `busy_loading`, and `web_content` flags when `true`.
+
+### Fixed
+
+- **Virtual Loopback No-Element Actions (`oxium-core`):**
+  - Added `TapAt`, `LongPressAt`, `SwipeAt`, and `HideKeyboard` to `CandidateEval::SatisfiedNoElement` in `VirtualDeviceController` so coordinate actions and keyboard dismissal succeed without matching a selector.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
