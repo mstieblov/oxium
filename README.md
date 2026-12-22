@@ -21,7 +21,7 @@ Android & iOS · Native & React Native · Python & TypeScript.
   <a href="https://pepy.tech/projects/oxium"><img src="https://img.shields.io/pepy/dt/oxium.svg?style=flat-square&logo=pypi&logoColor=white&label=PyPI%20downloads&color=151D32" alt="PyPI downloads" /></a>
 </p>
 
-[Install](#install) · [Example](#example) · [Comparison](#comparison) · [CLI](#cli) · [Docs](docs/overview.md) · [Changelog](CHANGELOG.md)
+[Install](#install) · [Example](#example) · [Comparison](#comparison) · [Benchmarks](#benchmarks) · [CLI](#cli) · [Docs](docs/overview.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -147,6 +147,30 @@ test("payment retry", async () => {
 | **Network mock** | External | None | None | **Embedded HTTPS / WS NetMock** |
 | **Test DSL** | Multi-client | JS / TS | YAML | **Python · TypeScript** |
 | **Failure traces** | Video / XML | Basic | Cloud | **RAM ring buffer → HTML / Perfetto / HAR** |
+
+### Benchmarks
+
+Isolated Android API 34 (`oxium_api34`, headless, animations disabled) running the exact same 15-step native app flow (`com.oxium.benchapp`) sequentially with full device daemon cleanup between tools (median of 3 timed runs).
+
+```text
+Total Wall-Clock Time per Run (lower is better)
+────────────────────────────────────────────────────────────────────
+Oxium   (debug .so)    ████████                       8.04 s   1.00×
+Detox   (20.51.4)      ███████████                   11.22 s   1.40×
+Appium  (UiAutomator2) ██████████████                14.23 s   1.77×
+Maestro (2.14.0 CLI)   ████████████████████████████  47.08 s   5.86×
+```
+
+| Framework | Version | Startup / Launch | Flow Only | Total (Median) | vs Oxium | Raw Runs (ms) |
+| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
+| **Oxium** | local repo (debug `.so`) | **136.7 ms** | 7,251.9 ms | **8,039.7 ms** | **1.00×** | `8853.5`, `8039.7`, `7908.6` |
+| **Detox** | `20.51.4` + Jest | 3,992.1 ms | **7,092.0 ms** | 11,219.4 ms | **1.40× slower** | `11219.4`, `11084.1`, `11384.3` |
+| **Appium** | `UiAutomator2@10.8.8` + WDIO | 3,042.8 ms | 10,625.7 ms | 14,228.9 ms | **1.77× slower** | `14812.1`, `14006.4`, `14228.9` |
+| **Maestro** | `2.14.0` CLI | *(bundled)* | *(bundled)* | 47,077.8 ms | **5.86× slower** | `47077.8`, `48172.0`, `46528.2` |
+
+- **Startup overhead:** Oxium's warm daemon connects in **136.7 ms** — **22× faster than Appium** (`3,042.8 ms`) and **29× faster than Detox** (`3,992.1 ms`).
+- **Flow execution:** Even on a debug `.so` build, black-box **Oxium** (`7.25 s`, zero app changes) nearly matches gray-box in-process **Detox** (`7.09 s`, within ~2%) and beats **Appium** (`10.63 s`) by **1.47×**.
+- **Methodology & full charts:** Oxium cold first push was `11.44 s` (`854.7 ms` startup); Maestro cold warmup was `50.30 s`; Appium excludes local HTTP server boot; Detox full 3-run CLI suite including Jest was `35.99 s` (plus `1m 26s` Gradle build, using a 12-line `ReactNativeVersion.java` shim + `okhttp:4.12.0` strictly in `src/androidTest/`).
 
 ### CLI
 
