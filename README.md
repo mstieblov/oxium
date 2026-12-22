@@ -170,7 +170,7 @@ oxium mcp                                     # Start stdio MCP server
 
 </details>
 
-<details open>
+<details>
 <summary><strong>Benchmarks</strong></summary>
 
 Isolated Android API 34 (`oxium_api34`, headless, animations disabled) running the exact same 15-step native app flow (`com.oxium.benchapp`) sequentially with full device daemon cleanup between tools (median of 3 timed runs).
