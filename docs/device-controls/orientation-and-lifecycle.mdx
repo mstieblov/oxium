@@ -1,0 +1,78 @@
+---
+title: Orientation, Lifecycle & Metadata
+description: Test landscape/portrait rotation, background/resume flows, uninstall/reinstall checks, and runtime device metadata.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Screen Orientation
+
+Supported values:
+- `"portrait"` (Android `user_rotation = 0`)
+- `"landscape"` / `"landscape_left"` (Android `user_rotation = 1`)
+- `"portrait_upside_down"` (Android `user_rotation = 2`)
+- `"landscape_right"` (Android `user_rotation = 3`)
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    def test_video_player_landscape(app):
+        app.set_orientation("landscape_left")
+        assert app.get_orientation() == "landscape_left"
+        expect(app.id("player_controls")).to_be_visible()
+
+        app.set_orientation("portrait")
+        assert app.get_orientation() == "portrait"
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.setOrientation("landscape_left");
+    expect(await app.getOrientation()).toBe("landscape_left");
+    await app.setOrientation("portrait");
+    ```
+  </TabItem>
+</Tabs>
+
+> On Android, `set_orientation` locks auto-rotation (`settings put system accelerometer_rotation 0`) before setting `user_rotation`.
+
+---
+
+## App Lifecycle
+
+| Method | Behavior |
+| :--- | :--- |
+| `send_to_background(duration_ms=None, app_id=None)` | Backgrounds the app; if `duration_ms` is given, sleeps and automatically brings it back to foreground. |
+| `activate(app_id=None)` | Brings an already-installed or backgrounded app to the foreground. |
+| `uninstall(app_id=None)` | Uninstalls the app. |
+| `is_installed(app_id=None)` | Returns `True`/`False`. |
+| `app_state(app_id=None)` | Returns `"not_installed"`, `"not_running"`, `"running_in_background"`, or `"running_in_foreground"`. |
+
+```python
+def test_session_survives_background(app):
+    assert app.is_installed() is True
+    assert app.app_state() == "running_in_foreground"
+
+    app.send_to_background(duration_ms=1500)
+    assert app.app_state() == "running_in_foreground"
+    expect(app.id("cart_badge")).to_have_text("3")
+
+    app.send_to_background()
+    assert app.app_state() == "running_in_background"
+    app.activate()
+```
+
+---
+
+## Device Metadata Properties
+
+Read live handshake values directly off `app`:
+
+```python
+print(app.device_id)      # e.g. "emulator-5554"
+print(app.platform)       # "android" | "ios" | "virtual_loopback"
+print(app.os_version)     # e.g. "Android 14 (API 34)"
+print(app.screen_width)   # e.g. 1080
+print(app.screen_height)  # e.g. 2400
+print(app.agent_version)  # e.g. "0.4.0"
+```

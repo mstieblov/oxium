@@ -1,0 +1,89 @@
+---
+title: Files & Media Upload Testing
+description: Seed images, videos, PDFs, and arbitrary files onto Android and iOS devices to test photo pickers, document uploads, KYC flows, and exports.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Testing avatar uploads, receipt scanning, KYC document verification, or CSV exports requires deterministic test files on the device **before** the app opens the picker.
+
+---
+
+## API Overview
+
+| Method | Android Backend | iOS Simulator Backend |
+| :--- | :--- | :--- |
+| `add_media(local_path, remote_dir=None)` | Pure-Rust ADB `SYNC SEND` to `/sdcard/Pictures/` + `MEDIA_SCANNER_SCAN_FILE` broadcast | `xcrun simctl addmedia <udid> <path>` |
+| `push_file(local_path, remote_path, app_id=None)` | Pure-Rust ADB `SYNC SEND` to exact `remote_path` | Copies file into app's sandboxed `data` container |
+| `pull_file(remote_path, local_path, app_id=None)` | Pure-Rust ADB `SYNC RECV` from `remote_path` | Copies file out of app's sandboxed `data` container |
+
+---
+
+## Scenario: Avatar Upload from Photo Picker
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    from oxium import expect
+
+    def test_avatar_upload(app, net):
+        upload_stub = net.stub(
+            "POST",
+            "/v1/profile/avatar",
+            status=200,
+            json_body={"url": "https://cdn.example.com/u/1/avatar.jpg"},
+        )
+
+        # Seed image so gallery/photo picker lists it immediately
+        app.add_media("tests/fixtures/avatar.jpg")
+
+        app.id("edit_profile_btn").tap()
+        app.id("change_avatar_btn").tap()
+        app.text("Choose from Library").tap()
+        app.text_contains("avatar").tap()
+
+        expect(upload_stub).to_have_been_called(times=1)
+        expect(app.text("Profile updated")).to_be_visible()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const uploadStub = net.stub("POST", "/v1/profile/avatar", {
+      status: 200,
+      jsonBody: { url: "https://cdn.example.com/u/1/avatar.jpg" },
+    });
+
+    await app.addMedia("tests/fixtures/avatar.jpg");
+    await app.id("edit_profile_btn").tap();
+    await app.id("change_avatar_btn").tap();
+    await app.text("Choose from Library").tap();
+    await app.textContains("avatar").tap();
+
+    await expect(uploadStub).toHaveBeenCalled({ times: 1 });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## Scenario: PDF / Document Upload & Export Verification
+
+```python
+def test_invoice_upload_and_export(app, tmp_path):
+    # Push a PDF into Android Downloads (or iOS `Documents/invoice.pdf`)
+    app.push_file("tests/fixtures/invoice.pdf", "/sdcard/Download/invoice.pdf")
+
+    app.id("attach_receipt_btn").tap()
+    app.text("invoice.pdf").tap()
+    expect(app.text("invoice.pdf attached")).to_be_visible()
+
+    # Pull back a file exported by the app and assert contents
+    dest = tmp_path / "exported.csv"
+    app.pull_file("/sdcard/Download/exported.csv", str(dest))
+    assert "total,currency" in dest.read_text()
+```
+
+### Best Practices
+- **Use unique filenames** per test or clean up pushed files if tests share a persistent device.
+- **Pair with NetMock stubs** so upload tests don't depend on live S3/CDN endpoints.
+- **Scoped storage on Android 11+:** Use `/sdcard/Pictures` for images/videos and `/sdcard/Download` for documents.

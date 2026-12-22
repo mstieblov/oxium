@@ -1,0 +1,39 @@
+---
+title: WebView & Hybrid Contexts
+description: Discover active WebView CDP sockets on Android and switch between NATIVE and WEBVIEW automation contexts.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Hybrid apps (React Native WebView, Cordova, Capacitor, Android `WebView`, Chrome Custom Tabs) expose debugging sockets alongside the native UI tree.
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    contexts = app.contexts()
+    # e.g. ["NATIVE", "WEBVIEW:webview_devtools_remote_14232"]
+
+    webview = next((c for c in contexts if c.startswith("WEBVIEW:")), None)
+    if webview:
+        app.switch_context(webview)
+        # ... interact inside webview context ...
+        app.switch_context("NATIVE")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    const contexts = await app.contexts();
+    const webview = contexts.find((c) => c.startsWith("WEBVIEW:"));
+    if (webview) {
+      await app.switchContext(webview);
+      // ... interact inside webview context ...
+      await app.switchContext("NATIVE");
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+## How discovery works
+- **Android:** Scans `/proc/net/unix` over pure-Rust ADB for `@webview_devtools_remote_<pid>` abstract sockets.
+- **iOS:** Currently returns `["NATIVE"]`.
+- **Error safety:** Calling `switch_context(...)` with a context not returned by `contexts()` fails immediately with a typed `Unsupported` error.
