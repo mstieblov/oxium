@@ -68,7 +68,7 @@ parallel_workers = "auto"
 | `oxium android-netsec --out network_security_config.xml` | Generates an Android `network_security_config.xml` trusting user/debug CAs for NetMock TLS inspection. |
 | `oxium record [--lang py\|ts] [--out ...]` | Starts an interactive causal UI + NetMock recorder that emits replayable `pytest` or `Vitest` specs and JSON stubs. |
 | `oxium report --input reports/summary.json` | Re-renders the offline HTML Trace & Frame-Scrubber Viewer (`reports/index.html`). |
-| `oxium mcp` | Starts the JSON-RPC 2.0 `stdio` MCP server for AI coding agents. |
+| `oxium mcp` | Starts the JSON-RPC 2.0 `stdio` MCP server for AI coding agents. See [MCP Overview & Setup](../agentic-mcp/). |
 
 ---
 

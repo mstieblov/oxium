@@ -10,11 +10,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   frontmatter={{
     title: 'Oxium — Mobile UI & Network Testing',
     description:
-      'Rust-powered mobile UI and network automation for Android, iOS, and React Native apps.',
+      'Fast mobile UI and network testing for Android, iOS, and React Native apps, built in Rust.',
     template: 'splash',
     hero: {
       tagline:
-        'Open-source, fast, reliable mobile UI and network testing for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
+        'Test Android, iOS, and React Native apps without slow XML dumps or flaky sleeps. Built in Rust, with Python, TypeScript, and MCP support.',
       image: {
         file: heroLogo,
         alt: 'Oxium logo',
@@ -27,8 +27,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           variant: 'primary',
         },
         {
-          text: 'API Reference',
-          link: `${base}/api/app-driver/`,
+          text: 'MCP Setup',
+          link: `${base}/agentic-mcp/`,
           variant: 'secondary',
         },
         {
@@ -50,54 +50,50 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
   </div>
 
   <CardGrid>
-    <Card title="Rust Engine & Sub-10ms Protocol" icon="rocket">
-      Runs on a single Tokio runtime with a 16-byte multiplexed stream and 48-byte{' '}
-      <code>FlatUiNode</code> arena—replacing slow WebDriver XML dumps (400–1,800ms → 2–8ms).
+    <Card title="Fast binary UI protocol" icon="rocket">
+      Reads screens as a flat 48-byte <code>FlatUiNode</code> arena over a single multiplexed
+      stream instead of XML dumps (2–8ms vs 400–1,800ms).
     </Card>
-    <Card title="Atomic Actions & UI Quiescence" icon="approve-check">
-      On-device 3-frame <code>XXH3</code> stability checks paired with external network-idle
-      detection—no <code>sleep()</code> calls or split find-and-tap roundtrips.
+    <Card title="Actions that wait properly" icon="approve-check">
+      Finds and taps inside one on-device call after 3 identical <code>XXH3</code> frames and
+      idle network traffic—no manual <code>sleep()</code> calls.
     </Card>
-    <Card title="Built-in NetMock & WebSockets" icon="setting">
-      Per-device Rust HTTPS proxy (<code>oxium-netmock</code>) for static/dynamic stubs, retry
-      sequences, and <code>ws://</code> / <code>wss://</code> mocks—isolated per parallel worker.
+    <Card title="Per-device network mocking" icon="setting">
+      Every parallel worker runs its own Rust HTTPS proxy (<code>oxium-netmock</code>) for JSON
+      stubs, retry sequences, and <code>ws://</code> / <code>wss://</code> mocks.
     </Card>
-    <Card title="Zero-I/O Flight Recorder & SDKs" icon="puzzle">
-      Passing runs write nothing to disk; failures flush Perfetto traces, redacted HAR 1.2, and
-      frame-scrubber HTML. First-class Python (<code>PyO3</code>), TypeScript, and{' '}
-      <code>oxium mcp</code>.
+    <Card title="Low-noise debugging & SDKs" icon="puzzle">
+      Passing tests write nothing to disk. Failures dump Perfetto traces, redacted HAR 1.2, and
+      screenshots. Ships with Python, TypeScript, and <code>oxium mcp</code>.
     </Card>
   </CardGrid>
 
   <section style="margin-top: 2.5rem;">
     <h2>Explore the Documentation</h2>
-    <div class="oxium-registry-strip" aria-label="Package Registries">
-    <span>Available on:</span>
-    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
-    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
-    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
-    <a href="https://www.patreon.com/cw/oxium" target="_blank" rel="noopener noreferrer">Patreon</a>
-  </div>
-
-  <CardGrid>
+    <CardGrid>
       <LinkCard
-        title="Page Object Model (POM)"
-        description="Structure large suites with typed Page Objects and reusable screen components."
-        href={`${base}/guides/page-object-model/`}
+        title="MCP & AI Agents"
+        description="Connect Claude Code, Cursor, or Antigravity to inspect live UI, stub APIs, and write verified tests."
+        href={`${base}/agentic-mcp/`}
       />
       <LinkCard
         title="Network & Oxium NetMock"
-        description="Static JSON mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
+        description="Static JSON mappings, 503 → 200 retry sequences, and live WebSocket mocks."
         href={`${base}/guides/network-and-wiremock/`}
       />
       <LinkCard
         title="CI & Advisors"
-        description="GitHub Actions workflows, device sharding, hermetic 599 diagnostics, and Perfetto traces."
+        description="GitHub Actions workflows, device sharding, 599 diagnostics, and Perfetto traces."
         href={`${base}/ci/advisors-and-troubleshooting/`}
       />
       <LinkCard
+        title="Page Object Model (POM)"
+        description="Keep larger suites readable with typed Page Objects and shared screen helpers."
+        href={`${base}/guides/page-object-model/`}
+      />
+      <LinkCard
         title="Migrating from Appium & Detox"
-        description="Map WebDriver and Detox selectors, waits, and mocks to Oxium's Rust engine."
+        description="Side-by-side mapping of selectors, waits, and network mocks from Appium or Detox."
         href={`${base}/guides/migrating-from-appium-and-detox/`}
       />
     </CardGrid>

@@ -1,24 +1,24 @@
 ---
 title: System Overview & Design Principles
-description: How Oxium runs sub-10ms UI automation and embedded NetMock HTTPS testing across Native and React Native mobile apps.
+description: How Oxium handles fast mobile UI automation and per-device HTTPS mocking for Android, iOS, and React Native apps.
 ---
 
 # System Overview & Design Principles
 
-Oxium runs mobile end-to-end automation as an **embedded Rust control loop** rather than a browser WebDriver adapter.
+Oxium puts the whole mobile test control loop in Rust instead of wrapping a browser WebDriver adapter.
 
-## Core Design Invariants
+## Core Design Rules
 
-1. **Zero Business Logic in Language Bindings:**
-   All selector matching, 3-frame `XXH3` structural quiescence detection, socket multiplexing, TLS certificate minting, NetMock stub matching, causal recording, and trace reporting live 100% in Rust crates. The Python `PyO3` (`abi3`) binding detaches the Python GIL (`py.detach`) and delegates directly to Tokio.
-2. **Flat Binary Memory Arenas (`OX` / `OXUI`):**
-   Appium's primary bottleneck is dumping nested XML strings on every query (`400–1,800ms`). Oxium serializes the entire interactive screen into contiguous 48-byte `FlatUiNode` structs and a deduplicated UTF-8 `StringPool` (`~15 KB` LZ4-compressed for 1,000 views, captured and scanned in `2–8ms`).
-3. **Agent-Side Atomic Actions & Quiescence Gates:**
-   Oxium never splits `find_element` and `tap(x, y)` across separate host roundtrips. A single `ExecuteAction` RPC waits on-device until the target element resolves uniquely and the visible hierarchy's `XXH3` hash and target bounds remain identical across `quiescence_frames` consecutive frames (default `3` frames, ~48ms at 60Hz).
-4. **Embedded Per-Device NetMock Proxy (`oxium-netmock`):**
-   Because the Rust host owns the HTTP/HTTPS `CONNECT` proxy, Oxium automatically synchronizes with in-flight network calls *outside* the app process (giving network idle awareness to unmodified release APKs and pure Swift/Kotlin apps) while isolating NetMock stubs per parallel CI device worker.
-5. **Zero-Disk-I/O Flight Recorder on Passing Runs:**
-   Pre-failure screen frames stay inside a bounded in-RAM `VecDeque` ring buffer. Passing tests under `on-failure` incur zero disk writes; failed tests flush `.png` screenshots, ring-buffer frames, Perfetto microsecond traces, redacted HAR 1.2 archives, and UI hierarchy dumps automatically.
+1. **No business logic in language bindings:**
+   Selector matching, 3-frame `XXH3` quiescence checks, socket multiplexing, TLS certificate minting, NetMock stub matching, causal recording, and trace reporting all live in Rust crates. The Python `PyO3` (`abi3`) binding releases the GIL (`py.detach`) and calls straight into Tokio.
+2. **Flat binary UI snapshots (`OX` / `OXUI`):**
+   Appium spends most of its time dumping nested XML strings on every query (`400–1,800ms`). Oxium packs the visible screen into fixed 48-byte `FlatUiNode` structs and a deduplicated UTF-8 `StringPool` (`~15 KB` LZ4-compressed for 1,000 views, captured and scanned in `2–8ms`).
+3. **Single-roundtrip atomic actions:**
+   Oxium never splits `find_element` and `tap(x, y)` into two host-to-device calls. One `ExecuteAction` RPC waits on-device until the locator matches uniquely and the screen's `XXH3` hash and target bounds stay unchanged for `quiescence_frames` consecutive frames (default `3`, ~48ms at 60Hz).
+4. **Per-device NetMock proxy (`oxium-netmock`):**
+   Because Rust owns the HTTP/HTTPS `CONNECT` proxy, Oxium sees in-flight requests from *outside* the app process. That gives network-idle awareness even to release APKs and pure Swift/Kotlin apps, and keeps NetMock stubs isolated per parallel CI worker.
+5. **No disk writes on passing runs:**
+   Pre-failure screen frames stay in a bounded in-RAM `VecDeque` ring buffer. With `on-failure` reporting, passing tests write nothing to disk. Failed tests flush `.png` screenshots, ring-buffer frames, Perfetto traces, redacted HAR 1.2 archives, and UI dumps automatically.
 
 ## Native + React Native Unification
 

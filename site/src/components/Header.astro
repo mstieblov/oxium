@@ -11,10 +11,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const currentPath = Astro.url.pathname;
 
 const navLinks = [
-  { label: 'Docs', href: `${base}/getting-started/installation/`, match: '/getting-started/' },
-  { label: 'Guides', href: `${base}/guides/locators/`, match: '/guides/' },
-  { label: 'API', href: `${base}/api/app-driver/`, match: '/api/' },
-  { label: 'Changelog', href: `${base}/changelog/`, match: '/changelog/' },
+  { label: 'Docs', href: `${base}/getting-started/installation/`, match: ['/getting-started/'] },
+  { label: 'Guides', href: `${base}/guides/locators/`, match: ['/guides/'] },
+  { label: 'MCP', href: `${base}/agentic-mcp/`, match: ['/agentic-mcp/', '/mcp/'] },
+  { label: 'API', href: `${base}/api/app-driver/`, match: ['/api/'] },
+  { label: 'Changelog', href: `${base}/changelog/`, match: ['/changelog/'] },
 ];
 ---
 
@@ -25,13 +26,19 @@ const navLinks = [
       {
         navLinks.map((item) => (
           <a
-            class:list={['oxium-nav-link', { active: currentPath.includes(item.match) }]}
+            class:list={[
+              'oxium-nav-link',
+              { active: item.match.some((m) => currentPath.includes(m)) },
+            ]}
             href={item.href}
           >
             {item.label}
           </a>
         ))
       }
+      <a class="oxium-nav-link oxium-nav-llms" href={`${base}/llms.txt`} title="Plain-text documentation index for LLMs">
+        llms.txt
+      </a>
     </nav>
   </div>
 

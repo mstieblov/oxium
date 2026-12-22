@@ -70,6 +70,12 @@
   font-weight: 600;
 }
 
+.oxium-nav-llms {
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+
 .oxium-header-right {
   display: flex;
   align-items: center;
@@ -224,7 +230,7 @@ site-search button[data-open-modal] > kbd {
   font-size: 0.7rem;
 }
 
-@media (max-width: 68rem) {
+@media (max-width: 74rem) {
   .oxium-header-left {
     gap: 0.65rem;
   }
@@ -237,11 +243,11 @@ site-search button[data-open-modal] > kbd {
     font-size: var(--sl-text-xs);
   }
   site-search button[data-open-modal] {
-    min-width: 9rem;
+    min-width: 8.5rem;
   }
 }
 
-@media (max-width: 54rem) {
+@media (max-width: 60rem) {
   .oxium-header-nav {
     display: none;
   }

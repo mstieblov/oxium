@@ -5,11 +5,11 @@ description: Cross-platform semantic locators in Oxium across React Native, Andr
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Locators are lazy, zero-logic handles (`ElementLocator`) that describe *how* to find a mobile UI element inside Oxium's binary `FlatUiNode` arena. They never cache stale coordinates—every action or `expect()` call resolves the locator fresh on-device after layout quiescence.
+Locators (`ElementLocator`) are lightweight handles that describe how to find an element inside Oxium's binary `FlatUiNode` arena. They never cache old coordinates—every action or `expect()` resolves the locator fresh on-device after the UI settles.
 
 ## Recommended Selector Priority
 
-Prefer cross-platform semantic selectors in this order so the exact same test runs on Android, iOS, and React Native:
+Pick selectors in this order so the same test works across Android, iOS, and React Native:
 
 1. **`id(...)`** — Stable test identifier (`testID`, `resource-id`, `testTag`, `accessibilityIdentifier`)
 2. **`label(...)`** — Accessibility label (`accessibilityLabel`, `contentDescription`)
@@ -74,4 +74,4 @@ Native and React Native frameworks project their semantics into the OS accessibi
 
 ## Inspecting Live Selectors with MCP
 
-Instead of guessing `testID` or `role` strings from static app code, connect your AI coding assistant to `oxium mcp` and call `oxium_inspect_ui`. It returns every visible node's pre-computed `recommended_selector` directly from the live `FlatUiNode` arena in under 5ms. See [Agentic Spec Authoring (MCP)](../../agentic-mcp/).
+Rather than guessing `testID` or `role` strings from source code, connect your AI assistant to `oxium mcp` and run `oxium_inspect_ui`. It lists every visible node with its pre-computed `recommended_selector` from the live screen in under 5ms. See [MCP Overview & Setup](../../agentic-mcp/).
