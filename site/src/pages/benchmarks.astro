@@ -1,0 +1,1279 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const frameworks = [
+  {
+    id: 'oxium',
+    name: 'Oxium',
+    subtitle: 'Local repo (debug .so)',
+    mode: 'Black-box · Binary stream',
+    color: '#22c55e',
+    gradient: 'linear-gradient(90deg, #6366f1, #22c55e)',
+    startupMs: 136.7,
+    flowMs: 7251.9,
+    totalMs: 8039.7,
+    coldTotalMs: 11437.1,
+    coldStartupMs: 854.7,
+    runs: [8853.5, 8039.7, 7908.6],
+    startupRuns: [136.7, 150.7, 134.2],
+    flowRuns: [8166.9, 7251.9, 7064.0],
+    overheadLabel: 'Clear + Launch + Close',
+    notes: 'Warm app_process daemon; cold first push was 854.7 ms startup / 11.44 s total.',
+  },
+  {
+    id: 'detox',
+    name: 'Detox',
+    subtitle: '20.51.4 + Jest',
+    mode: 'Gray-box · androidTest APK',
+    color: '#818cf8',
+    gradient: 'linear-gradient(90deg, #6366f1, #818cf8)',
+    startupMs: 3992.1,
+    flowMs: 7092.0,
+    totalMs: 11219.4,
+    coldTotalMs: null,
+    coldStartupMs: null,
+    runs: [11219.4, 11084.1, 11384.3],
+    startupRuns: [3890.3, 3992.1, 4348.9],
+    flowRuns: [7329.1, 7092.0, 7035.4],
+    overheadLabel: 'Instrumentation launch',
+    notes: 'Full 3-run CLI wall-clock including Jest was 35.99 s (excludes 1m 26s Gradle build).',
+  },
+  {
+    id: 'appium',
+    name: 'Appium',
+    subtitle: 'UiAutomator2@10.8.8 + WDIO',
+    mode: 'Black-box · W3C HTTP/JSON',
+    color: '#f59e0b',
+    gradient: 'linear-gradient(90deg, #d97706, #fbbf24)',
+    startupMs: 3042.8,
+    flowMs: 10625.7,
+    totalMs: 14228.9,
+    coldTotalMs: null,
+    coldStartupMs: null,
+    runs: [14812.1, 14006.4, 14228.9],
+    startupRuns: [3688.2, 2733.9, 3042.8],
+    flowRuns: [10625.7, 10717.5, 10618.9],
+    overheadLabel: 'Session teardown',
+    notes: 'Per-run numbers exclude local Appium HTTP server boot time.',
+  },
+  {
+    id: 'maestro',
+    name: 'Maestro',
+    subtitle: '2.14.0 CLI',
+    mode: 'Black-box · YAML runner',
+    color: '#64748b',
+    gradient: 'linear-gradient(90deg, #475569, #94a3b8)',
+    startupMs: null,
+    flowMs: null,
+    totalMs: 47077.8,
+    coldTotalMs: 50303.6,
+    coldStartupMs: null,
+    runs: [47077.8, 48172.0, 46528.2],
+    startupRuns: null,
+    flowRuns: null,
+    overheadLabel: 'Bundled CLI + flow',
+    notes: 'Maestro CLI bundles driver setup and flow execution; cold warmup was 50.30 s.',
+  },
+];
+
+const matrix = [
+  { feature: 'Execution model', oxium: 'Black-box (zero app changes)', detox: 'Gray-box (requires androidTest APK)', appium: 'Black-box (UiAutomator2 server)', maestro: 'Black-box (gRPC driver APK)' },
+  { feature: 'Wire protocol', oxium: '48-byte flat binary stream', detox: 'WebSocket JSON + Espresso', appium: 'W3C WebDriver HTTP/JSON', maestro: 'gRPC / Kotlin CLI' },
+  { feature: 'Requires Gradle rebuild?', oxium: 'No', detox: 'Yes (com.wix:detox + shim*)', appium: 'No', maestro: 'No' },
+  { feature: 'Built-in HTTPS / WS mocking', oxium: 'Yes (oxium-netmock per worker)', detox: 'External proxy needed', appium: 'External proxy needed', maestro: 'External proxy needed' },
+  { feature: 'Parallel device isolation', oxium: 'Per-worker proxy & lease', detox: 'Per-emulator worker', appium: 'Manual port/grid config', maestro: 'CLI sharding' },
+  { feature: 'Test authoring SDKs', oxium: 'Python, TypeScript, Rust, MCP', detox: 'JavaScript / TypeScript (Jest)', appium: 'Multi-language (WDIO, Python, etc.)', maestro: 'YAML flows' },
+];
+
+const stepsList = [
+  'Cold-launch com.oxium.benchapp with cleared/fresh state',
+  'Assert title_text is visible ("Oxium Bench")',
+  'Type "bench@oxium.dev" into email_input',
+  'Type "secret123" into password_input',
+  'Tap login_btn',
+  'Assert greeting_text equals "Hello, bench@oxium.dev"',
+  'Tap increment_btn 5 times',
+  'Assert counter_value equals "Count: 5"',
+  'Tap notify_switch',
+  'Tap async_btn (triggers 300ms delayed UI update)',
+  'Assert async_status equals "Loaded: OK"',
+  'Tap details_btn',
+  'Assert detail_body equals "Count value: 5"',
+  'Tap back_btn',
+  'Assert greeting_text is visible',
+];
+
+const speedups = [
+  { label: 'vs Detox', ratio: '1.40×', pct: 71, detail: '8.04s vs 11.22s total', sub: '29× faster startup' },
+  { label: 'vs Appium', ratio: '1.77×', pct: 56, detail: '8.04s vs 14.23s total', sub: '22× faster startup' },
+  { label: 'vs Maestro', ratio: '5.86×', pct: 17, detail: '8.04s vs 47.08s total', sub: '47.08s bundled CLI' },
+];
+
+const dataJson = JSON.stringify(frameworks);
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Android Benchmarks',
+    description:
+      'Isolated Android E2E benchmarks comparing Oxium, Detox, Appium (UiAutomator2), and Maestro on the same 15-step flow and emulator.',
+    template: 'splash',
+  }}
+>
+  <div class="ox-bench-page not-content" data-bench-root>
+    <!-- Hero -->
+    <section class="ob-hero">
+      <div class="ob-hero-glow" aria-hidden="true"></div>
+      <div class="ob-pill">
+        <span class="ob-dot" aria-hidden="true"></span>
+        <span>Reproducible · Isolated Android API 34 · 3 Timed Runs</span>
+      </div>
+      <h1>Oxium vs Detox vs Appium vs Maestro</h1>
+      <p class="ob-subtitle">
+        Same native Android app (<code>com.oxium.benchapp</code>), same 15-step user journey, same headless
+        <code>oxium_api34</code> emulator with animations disabled — executed strictly sequentially with full device daemon cleanup between tools.
+      </p>
+      <div class="ob-hero-actions">
+        <a class="ob-btn ob-btn-primary" href={`${base}/getting-started/installation/`}>Get Started with Oxium →</a>
+        <a class="ob-btn ob-btn-ghost" href="#methodology">View Methodology</a>
+      </div>
+    </section>
+
+    <!-- KPI Strip -->
+    <section class="ob-kpi-grid" aria-label="Headline benchmark metrics">
+      <article class="ob-kpi-card is-highlight">
+        <span class="ob-eyebrow">Median Total Wall-Clock</span>
+        <div class="ob-kpi-val">8.04 <span class="ob-unit">s</span></div>
+        <div class="ob-kpi-sub">1.40× vs Detox · 1.77× vs Appium · 5.86× vs Maestro</div>
+      </article>
+      <article class="ob-kpi-card">
+        <span class="ob-eyebrow">Warm Session Startup</span>
+        <div class="ob-kpi-val">136.7 <span class="ob-unit">ms</span></div>
+        <div class="ob-kpi-sub">22× faster than Appium · 29× vs Detox launch</div>
+      </article>
+      <article class="ob-kpi-card">
+        <span class="ob-eyebrow">In-Session Flow (Debug)</span>
+        <div class="ob-kpi-val">7.25 <span class="ob-unit">s</span></div>
+        <div class="ob-kpi-sub">Within 2% of in-process Detox (7.09 s)</div>
+      </article>
+      <article class="ob-kpi-card">
+        <span class="ob-eyebrow">App Modifications Needed</span>
+        <div class="ob-kpi-val">0</div>
+        <div class="ob-kpi-sub">No Gradle rebuild or androidTest shim</div>
+      </article>
+    </section>
+
+    <!-- Chart 1: Interactive Metric Comparison -->
+    <section class="ob-card">
+      <div class="ob-card-head">
+        <div>
+          <span class="ob-eyebrow">Head-to-Head</span>
+          <h2>Execution Time Comparison</h2>
+          <p class="ob-muted">Lower is better. Switch metrics or toggle logarithmic scale to inspect startup overhead vs full wall-clock.</p>
+        </div>
+        <div class="ob-controls">
+          <div class="ob-seg" role="tablist" aria-label="Benchmark metric">
+            <button type="button" class="ob-seg-btn is-active" data-metric="totalMs" role="tab" aria-selected="true">Total</button>
+            <button type="button" class="ob-seg-btn" data-metric="flowMs" role="tab" aria-selected="false">Flow Only</button>
+            <button type="button" class="ob-seg-btn" data-metric="startupMs" role="tab" aria-selected="false">Startup</button>
+          </div>
+          <button type="button" class="ob-toggle-btn" data-scale-toggle aria-pressed="false">Log scale</button>
+        </div>
+      </div>
+
+      <div id="ob-main-bars" class="ob-bars-wrap" aria-live="polite"></div>
+
+      <div class="ob-chart-note" id="ob-metric-note">
+        <strong>Total wall-clock per run</strong> (median of 3 timed runs). Oxium includes connect, clear state, launch, 15-step flow, and session close.
+      </div>
+    </section>
+
+    <!-- Speedup Cards + Stacked Breakdown -->
+    <div class="ob-two-col">
+      <!-- Chart 2: Stacked Phase Breakdown -->
+      <section class="ob-card">
+        <div class="ob-card-head">
+          <div>
+            <span class="ob-eyebrow">Time Breakdown</span>
+            <h2>Where the Time Goes</h2>
+            <p class="ob-muted">Startup overhead vs in-session flow vs teardown/clear state (median ms).</p>
+          </div>
+        </div>
+
+        <div class="ob-legend">
+          <span><i class="ob-swatch" style="background:#f59e0b"></i>Startup / Launch</span>
+          <span><i class="ob-swatch" style="background:#6366f1"></i>In-Session Flow</span>
+          <span><i class="ob-swatch" style="background:#475569"></i>Clear / Teardown / CLI</span>
+        </div>
+
+        <div class="ob-stacked-list">
+          {frameworks.map((fw) => {
+            const maxVal = 48000;
+            const totalPct = Math.max(4, (fw.totalMs / maxVal) * 100);
+            const isBundled = fw.startupMs === null || fw.flowMs === null;
+            const sPct = isBundled ? 0 : (fw.startupMs / fw.totalMs) * 100;
+            const fPct = isBundled ? 0 : (fw.flowMs / fw.totalMs) * 100;
+            const oPct = isBundled ? 100 : Math.max(0, 100 - sPct - fPct);
+            const overheadMs = isBundled ? fw.totalMs : Math.max(0, fw.totalMs - fw.startupMs - fw.flowMs);
+
+            return (
+              <div class="ob-stack-row">
+                <div class="ob-stack-label">
+                  <div>
+                    <strong>{fw.name}</strong>
+                    <span class="ob-stack-sub">{fw.subtitle}</span>
+                  </div>
+                  <span class="ob-mono">{(fw.totalMs / 1000).toFixed(2)}s</span>
+                </div>
+                <div class="ob-stack-track">
+                  <div class="ob-stack-bar" style={`width: ${totalPct.toFixed(1)}%`}>
+                    {sPct > 0 && (
+                      <div
+                        class="ob-seg-startup"
+                        style={`width: ${sPct.toFixed(2)}%`}
+                        title={`${fw.name} Startup: ${fw.startupMs.toFixed(1)} ms`}
+                      />
+                    )}
+                    {fPct > 0 && (
+                      <div
+                        class="ob-seg-flow"
+                        style={`width: ${fPct.toFixed(2)}%`}
+                        title={`${fw.name} Flow: ${fw.flowMs.toFixed(1)} ms`}
+                      />
+                    )}
+                    {oPct > 0.2 && (
+                      <div
+                        class="ob-seg-overhead"
+                        style={`width: ${oPct.toFixed(2)}%`}
+                        title={`${fw.name} ${fw.overheadLabel}: ${overheadMs.toFixed(1)} ms`}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div class="ob-stack-meta">
+                  {isBundled ? (
+                    <span>CLI bundles startup + flow execution</span>
+                  ) : (
+                    <>
+                      <span>Startup: <code>{fw.startupMs.toFixed(0)}ms</code></span>
+                      <span>Flow: <code>{fw.flowMs.toFixed(0)}ms</code></span>
+                      <span>Other: <code>{overheadMs.toFixed(0)}ms</code></span>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <!-- Chart 3: Speedup Multiplier Rings -->
+      <section class="ob-card">
+        <div class="ob-card-head">
+          <div>
+            <span class="ob-eyebrow">Relative Speed</span>
+            <h2>Oxium Speedup Factors</h2>
+            <p class="ob-muted">Median total time ratio — how much faster Oxium finishes the exact same flow.</p>
+          </div>
+        </div>
+
+        <div class="ob-rings-grid">
+          {speedups.map((s) => {
+            const r = 42;
+            const circ = 2 * Math.PI * r;
+            const dash = (s.pct / 100) * circ;
+            return (
+              <div class="ob-ring-card">
+                <svg viewBox="0 0 100 100" class="ob-ring-svg" aria-hidden="true">
+                  <circle cx="50" cy="50" r={r} class="ob-ring-bg" />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r={r}
+                    class="ob-ring-fg"
+                    stroke-dasharray={`${dash} ${circ}`}
+                    stroke-linecap="round"
+                  />
+                  <text x="50" y="54" text-anchor="middle" class="ob-ring-text">{s.ratio}</text>
+                </svg>
+                <strong>{s.label}</strong>
+                <span class="ob-ring-detail">{s.detail}</span>
+                <span class="ob-ring-sub">{s.sub}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div class="ob-callout">
+          <strong>Even on a debug build:</strong> Oxium ran with its unoptimized debug <code>.so</code>. Black-box flow speed (<code>7.25s</code>) already matches gray-box in-process Detox (<code>7.09s</code>) without rebuilding or modifying the app.
+        </div>
+      </section>
+    </div>
+
+    <!-- Chart 4: Per-Run Consistency SVG -->
+    <section class="ob-card">
+      <div class="ob-card-head">
+        <div>
+          <span class="ob-eyebrow">Variance &amp; Repeatability</span>
+          <h2>Individual Run Distribution (Runs 1–3)</h2>
+          <p class="ob-muted">Every raw measurement plotted directly. Low spread indicates deterministic execution without timing spikes.</p>
+        </div>
+        <div class="ob-controls">
+          <button type="button" class="ob-toggle-btn" data-cold-toggle aria-pressed="false">Show cold first run</button>
+        </div>
+      </div>
+
+      <div class="ob-svg-scroll">
+        <svg id="ob-variance-svg" viewBox="0 0 880 300" class="ob-variance-svg" role="img" aria-label="Grouped bar chart showing individual runs 1, 2, and 3 for Oxium, Detox, Appium, and Maestro"></svg>
+      </div>
+    </section>
+
+    <!-- Architecture Matrix -->
+    <section class="ob-card">
+      <div class="ob-card-head">
+        <div>
+          <span class="ob-eyebrow">Tradeoffs</span>
+          <h2>Architecture &amp; DX Comparison</h2>
+          <p class="ob-muted">Performance is only half the story — setup complexity and isolation shape real CI velocity.</p>
+        </div>
+      </div>
+
+      <div class="ob-table-wrap">
+        <table class="ob-table">
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th class="is-oxium">Oxium</th>
+              <th>Detox</th>
+              <th>Appium</th>
+              <th>Maestro</th>
+            </tr>
+          </thead>
+          <tbody>
+            {matrix.map((row) => (
+              <tr>
+                <td class="ob-td-feat">{row.feature}</td>
+                <td class="is-oxium">{row.oxium}</td>
+                <td>{row.detox}</td>
+                <td>{row.appium}</td>
+                <td>{row.maestro}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Raw Data Table -->
+    <section class="ob-card">
+      <div class="ob-card-head">
+        <div>
+          <span class="ob-eyebrow">Transparency</span>
+          <h2>Raw Measured Data</h2>
+          <p class="ob-muted">All values in milliseconds from the isolated <code>oxium-benchmarks/results/*.jsonl</code> logs.</p>
+        </div>
+      </div>
+
+      <div class="ob-table-wrap">
+        <table class="ob-table ob-table-num">
+          <thead>
+            <tr>
+              <th>Framework</th>
+              <th>Version</th>
+              <th>Startup (median)</th>
+              <th>Flow (median)</th>
+              <th>Total (median)</th>
+              <th>Run 1</th>
+              <th>Run 2</th>
+              <th>Run 3</th>
+            </tr>
+          </thead>
+          <tbody>
+            {frameworks.map((fw) => (
+              <tr>
+                <td>
+                  <div class="ob-fw-cell">
+                    <span class="ob-fw-dot" style={`background:${fw.color}`}></span>
+                    <strong>{fw.name}</strong>
+                  </div>
+                </td>
+                <td class="ob-muted-cell">{fw.subtitle}</td>
+                <td class="ob-mono">{fw.startupMs !== null ? `${fw.startupMs.toFixed(1)} ms` : '—'}</td>
+                <td class="ob-mono">{fw.flowMs !== null ? `${fw.flowMs.toFixed(1)} ms` : '—'}</td>
+                <td class="ob-mono"><strong>{fw.totalMs.toFixed(1)} ms</strong></td>
+                <td class="ob-mono">{fw.runs[0].toFixed(1)}</td>
+                <td class="ob-mono">{fw.runs[1].toFixed(1)}</td>
+                <td class="ob-mono">{fw.runs[2].toFixed(1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Methodology -->
+    <section class="ob-two-col" id="methodology">
+      <section class="ob-card">
+        <span class="ob-eyebrow">Environment &amp; Isolation</span>
+        <h3>Test Rig Specifications</h3>
+        <ul class="ob-spec-list">
+          <li><strong>Host:</strong> Linux x86_64 with KVM, OpenJDK <code>21.0.13.1</code>, Node <code>v26.13.1</code></li>
+          <li><strong>Emulator:</strong> <code>oxium_api34</code> (<code>google_apis/x86_64</code>, API 34, headless, 2048 MB RAM)</li>
+          <li><strong>Animations:</strong> All 3 global animation scales set to <code>0</code></li>
+          <li><strong>App:</strong> <code>com.oxium.benchapp</code> (3 screens, counter, switch, 300ms async delay)</li>
+          <li><strong>Device Isolation:</strong> Sequential execution with leftover daemon teardown (<code>app_process</code>, <code>io.appium.*</code>, <code>dev.mobile.maestro*</code>) between tools</li>
+          <li><strong>*Detox Shim Note:</strong> Detox <code>20.51.4</code> statically reads <code>ReactNativeVersion.VERSION</code> even on non-RN apps, so a 12-line shim + <code>okhttp:4.12.0</code> were added strictly inside <code>src/androidTest/</code>. App source remained identical.</li>
+        </ul>
+      </section>
+
+      <section class="ob-card">
+        <span class="ob-eyebrow">Identical Workload</span>
+        <h3>15-Step User Journey</h3>
+        <ol class="ob-steps-list">
+          {stepsList.map((step) => (
+            <li>{step}</li>
+          ))}
+        </ol>
+      </section>
+    </section>
+  </div>
+
+  <script is:inline define:vars={{ dataJson }}>
+    (() => {
+      const DATA = JSON.parse(dataJson);
+      let activeMetric = 'totalMs';
+      let useLog = false;
+      let showCold = false;
+
+      const NOTE_MAP = {
+        totalMs: '<strong>Total wall-clock per run</strong> (median of 3 timed runs). Oxium includes connect, clear state, launch, 15-step flow, and close.',
+        flowMs: '<strong>In-session flow only</strong> (after session/app launch). Oxium (black-box, debug .so) nearly matches gray-box in-process Detox (7.25s vs 7.09s). Maestro CLI bundles startup + flow.',
+        startupMs: '<strong>Session / instrumentation startup</strong>. Oxium warm daemon connects in 136.7 ms — 22× faster than Appium and 29× faster than Detox launchApp.',
+      };
+
+      function fmt(ms) {
+        if (ms == null) return 'N/A (bundled)';
+        if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
+        return `${ms.toFixed(1)} ms`;
+      }
+
+      function renderMainBars() {
+        const container = document.getElementById('ob-main-bars');
+        const noteEl = document.getElementById('ob-metric-note');
+        if (!container) return;
+        if (noteEl) noteEl.innerHTML = NOTE_MAP[activeMetric] || '';
+
+        const validVals = DATA.map((d) => d[activeMetric]).filter((v) => typeof v === 'number');
+        const maxVal = Math.max(...validVals);
+        const minVal = Math.min(...validVals);
+        const logMax = Math.log10(maxVal + 10);
+        const logMin = Math.log10(Math.max(10, minVal * 0.6));
+
+        const sorted = [...DATA].sort((a, b) => {
+          const av = a[activeMetric];
+          const bv = b[activeMetric];
+          if (av == null && bv == null) return 0;
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          return av - bv;
+        });
+
+        const fastest = sorted.find((d) => typeof d[activeMetric] === 'number');
+        const baseVal = fastest ? fastest[activeMetric] : 1;
+
+        container.innerHTML = sorted
+          .map((fw) => {
+            const val = fw[activeMetric];
+            if (val == null) {
+              return `
+                <div class="ob-bar-item is-na">
+                  <div class="ob-bar-meta">
+                    <div class="ob-bar-title">
+                      <span class="ob-fw-dot" style="background:${fw.color}"></span>
+                      <strong>${fw.name}</strong>
+                      <span class="ob-bar-sub">${fw.mode}</span>
+                    </div>
+                    <span class="ob-mono ob-na-text">Bundled in CLI</span>
+                  </div>
+                  <div class="ob-bar-track"><div class="ob-bar-na"></div></div>
+                </div>
+              `;
+            }
+            let pct;
+            if (useLog) {
+              pct = Math.max(4, ((Math.log10(val + 10) - logMin) / (logMax - logMin)) * 100);
+            } else {
+              pct = Math.max(2.5, (val / maxVal) * 100);
+            }
+            const mult = val / baseVal;
+            const multLabel = Math.abs(mult - 1) < 0.005 ? 'Fastest' : `${mult.toFixed(2)}×`;
+            const isOx = fw.id === 'oxium';
+            return `
+              <div class="ob-bar-item ${isOx ? 'is-oxium' : ''}">
+                <div class="ob-bar-meta">
+                  <div class="ob-bar-title">
+                    <span class="ob-fw-dot" style="background:${fw.color}"></span>
+                    <strong>${fw.name}</strong>
+                    <span class="ob-bar-sub">${fw.subtitle}</span>
+                  </div>
+                  <div class="ob-bar-values">
+                    <span class="ob-mult-badge ${Math.abs(mult - 1) < 0.005 ? 'is-best' : ''}">${multLabel}</span>
+                    <span class="ob-mono ob-bar-num">${fmt(val)}</span>
+                  </div>
+                </div>
+                <div class="ob-bar-track">
+                  <div class="ob-bar-fill" style="width:${pct.toFixed(2)}%; background:${fw.gradient}"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      function renderVarianceSvg() {
+        const svg = document.getElementById('ob-variance-svg');
+        if (!svg) return;
+
+        const W = 880;
+        const H = 300;
+        const pad = { top: 28, right: 24, bottom: 52, left: 60 };
+        const plotW = W - pad.left - pad.right;
+        const plotH = H - pad.top - pad.bottom;
+
+        const maxVal = showCold ? 54000 : 52000;
+        const ticks = [0, 10000, 20000, 30000, 40000, 50000];
+        const y = (v) => pad.top + plotH - (v / maxVal) * plotH;
+
+        const parts = [];
+
+        // Gridlines
+        for (const t of ticks) {
+          const yy = y(t);
+          parts.push(`<line x1="${pad.left}" y1="${yy}" x2="${W - pad.right}" y2="${yy}" class="ob-grid-line" />`);
+          parts.push(`<text x="${pad.left - 10}" y="${yy + 4}" text-anchor="end" class="ob-axis-text">${t === 0 ? '0s' : `${t / 1000}s`}</text>`);
+        }
+
+        const groupW = plotW / DATA.length;
+        const barW = showCold ? 26 : 34;
+        const gap = 8;
+
+        DATA.forEach((fw, gi) => {
+          const series = showCold && fw.coldTotalMs != null
+            ? [{ label: 'Cold', val: fw.coldTotalMs, cold: true }, ...fw.runs.map((v, idx) => ({ label: `R${idx + 1}`, val: v, cold: false }))]
+            : fw.runs.map((v, idx) => ({ label: `R${idx + 1}`, val: v, cold: false }));
+
+          const totalGroupBarsW = series.length * barW + (series.length - 1) * gap;
+          const startX = pad.left + gi * groupW + (groupW - totalGroupBarsW) / 2;
+
+          series.forEach((pt, bi) => {
+            const x = startX + bi * (barW + gap);
+            const yy = y(pt.val);
+            const h = Math.max(2, pad.top + plotH - yy);
+            const opacity = pt.cold ? 0.42 : (bi === 0 ? 0.78 : bi === 1 ? 0.92 : 1);
+            const dash = pt.cold ? 'stroke-dasharray="4 3"' : '';
+            parts.push(`<rect x="${x}" y="${yy}" width="${barW}" height="${h}" rx="5" fill="${fw.color}" fill-opacity="${opacity}" ${pt.cold ? `stroke="${fw.color}" stroke-width="1.5" ${dash}` : ''}>
+              <title>${fw.name} ${pt.label}: ${(pt.val / 1000).toFixed(2)}s (${pt.val.toFixed(1)} ms)</title>
+            </rect>`);
+            parts.push(`<text x="${x + barW / 2}" y="${yy - 6}" text-anchor="middle" class="ob-val-text">${(pt.val / 1000).toFixed(1)}s</text>`);
+            parts.push(`<text x="${x + barW / 2}" y="${pad.top + plotH + 16}" text-anchor="middle" class="ob-sub-text">${pt.label}</text>`);
+          });
+
+          const cx = pad.left + gi * groupW + groupW / 2;
+          parts.push(`<text x="${cx}" y="${H - 12}" text-anchor="middle" class="ob-group-label">${fw.name}</text>`);
+        });
+
+        svg.innerHTML = parts.join('');
+      }
+
+      document.querySelectorAll('.ob-seg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeMetric = btn.getAttribute('data-metric') || 'totalMs';
+          document.querySelectorAll('.ob-seg-btn').forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          renderMainBars();
+        });
+      });
+
+      const scaleBtn = document.querySelector('[data-scale-toggle]');
+      if (scaleBtn) {
+        scaleBtn.addEventListener('click', () => {
+          useLog = !useLog;
+          scaleBtn.classList.toggle('is-active', useLog);
+          scaleBtn.setAttribute('aria-pressed', useLog ? 'true' : 'false');
+          renderMainBars();
+        });
+      }
+
+      const coldBtn = document.querySelector('[data-cold-toggle]');
+      if (coldBtn) {
+        coldBtn.addEventListener('click', () => {
+          showCold = !showCold;
+          coldBtn.classList.toggle('is-active', showCold);
+          coldBtn.setAttribute('aria-pressed', showCold ? 'true' : 'false');
+          renderVarianceSvg();
+        });
+      }
+
+      renderMainBars();
+      renderVarianceSvg();
+    })();
+  </script>
+</StarlightPage>
+
+<style>
+  .ox-bench-page {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 0 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .ob-hero {
+    position: relative;
+    text-align: center;
+    padding: clamp(2.5rem, 6vw, 4rem) 1rem 1.5rem;
+  }
+
+  .ob-hero-glow {
+    position: absolute;
+    inset: -3rem -10% 0;
+    pointer-events: none;
+    background:
+      radial-gradient(58% 60% at 50% 0%, color-mix(in srgb, var(--sl-accent) 24%, transparent), transparent 72%),
+      radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--sl-color-gray-4) 22%, transparent) 1px, transparent 0);
+    background-size: 100% 100%, 24px 24px;
+    mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+    z-index: -1;
+  }
+
+  .ob-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--sl-accent) 42%, var(--sl-color-gray-5));
+    background: color-mix(in srgb, var(--sl-accent) 12%, transparent);
+    color: var(--sl-color-text);
+    font-size: 0.74rem;
+    font-weight: 600;
+    margin-bottom: 1.1rem;
+  }
+
+  .ob-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 999px;
+    background: #22c55e;
+    box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 25%, transparent);
+  }
+
+  .ob-hero h1 {
+    margin: 0 auto 0.9rem;
+    font-size: clamp(2rem, 1.4rem + 2.4vw, 3.2rem);
+    letter-spacing: -0.035em;
+    line-height: 1.08;
+    max-width: 18ch;
+  }
+
+  .ob-subtitle {
+    margin: 0 auto;
+    max-width: 66ch;
+    color: var(--sl-color-gray-2);
+    font-size: clamp(0.95rem, 0.9rem + 0.25vw, 1.08rem);
+    line-height: 1.6;
+  }
+
+  .ob-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+
+  .ob-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.65rem 1.2rem;
+    border-radius: 999px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .ob-btn:hover {
+    transform: translateY(-1px);
+  }
+
+  .ob-btn-primary {
+    background: linear-gradient(135deg, var(--sl-accent), #818cf8);
+    color: #fff;
+    box-shadow: 0 4px 18px color-mix(in srgb, var(--sl-accent) 35%, transparent);
+  }
+
+  .ob-btn-ghost {
+    border: 1px solid var(--sl-color-gray-5);
+    color: var(--sl-color-text);
+    background: color-mix(in srgb, var(--sl-color-gray-6) 55%, transparent);
+  }
+
+  .ob-btn-ghost:hover {
+    border-color: var(--sl-accent);
+  }
+
+  /* KPI Strip */
+  .ob-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .ob-kpi-card {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.95rem;
+    padding: 1.2rem 1.3rem;
+    background: color-mix(in srgb, var(--sl-color-gray-6) 45%, var(--sl-color-black));
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .ob-kpi-card.is-highlight {
+    border-color: color-mix(in srgb, #22c55e 45%, var(--sl-color-gray-5));
+    background:
+      linear-gradient(160deg, color-mix(in srgb, #22c55e 10%, transparent), transparent 60%),
+      color-mix(in srgb, var(--sl-color-gray-6) 45%, var(--sl-color-black));
+  }
+
+  .ob-eyebrow {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sl-accent);
+  }
+
+  .ob-kpi-val {
+    font-size: 1.95rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--sl-color-text);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+
+  .ob-unit {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--sl-color-gray-3);
+  }
+
+  .ob-kpi-sub {
+    font-size: 0.78rem;
+    color: var(--sl-color-gray-3);
+    line-height: 1.4;
+  }
+
+  /* Cards */
+  .ob-card {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 1rem;
+    padding: 1.45rem 1.5rem;
+    background: color-mix(in srgb, var(--sl-color-gray-6) 42%, var(--sl-color-black));
+  }
+
+  .ob-card h2,
+  .ob-card h3 {
+    margin: 0.25rem 0 0;
+    letter-spacing: -0.02em;
+  }
+
+  .ob-card h2 {
+    font-size: 1.35rem;
+  }
+
+  .ob-card h3 {
+    font-size: 1.15rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .ob-muted {
+    margin: 0.3rem 0 0;
+    color: var(--sl-color-gray-3);
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+
+  .ob-mono {
+    font-family: var(--sl-font-mono);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ob-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .ob-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .ob-seg {
+    display: inline-flex;
+    padding: 0.2rem;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-gray-5);
+    background: var(--sl-color-black);
+    gap: 0.15rem;
+  }
+
+  .ob-seg-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sl-color-gray-3);
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 0.38rem 0.78rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .ob-seg-btn:hover {
+    color: var(--sl-color-text);
+  }
+
+  .ob-seg-btn.is-active {
+    background: var(--sl-accent);
+    color: #fff;
+  }
+
+  .ob-toggle-btn {
+    appearance: none;
+    border: 1px solid var(--sl-color-gray-5);
+    background: var(--sl-color-black);
+    color: var(--sl-color-gray-2);
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 0.42rem 0.82rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .ob-toggle-btn:hover {
+    border-color: var(--sl-accent);
+    color: var(--sl-color-text);
+  }
+
+  .ob-toggle-btn.is-active {
+    border-color: var(--sl-accent);
+    background: color-mix(in srgb, var(--sl-accent) 20%, transparent);
+    color: var(--sl-color-text);
+  }
+
+  /* Dynamic Bars (global since injected via innerHTML) */
+  .ob-bars-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 1.05rem;
+  }
+
+  :global(.ob-bar-item) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  :global(.ob-bar-meta) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  :global(.ob-bar-title) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.94rem;
+    color: var(--sl-color-text);
+  }
+
+  :global(.ob-fw-dot) {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  :global(.ob-bar-sub) {
+    font-size: 0.78rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  :global(.ob-bar-values) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  :global(.ob-mult-badge) {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sl-color-gray-5) 55%, transparent);
+    color: var(--sl-color-gray-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :global(.ob-mult-badge.is-best) {
+    background: color-mix(in srgb, #22c55e 20%, transparent);
+    color: #22c55e;
+    border: 1px solid color-mix(in srgb, #22c55e 40%, transparent);
+  }
+
+  :global(.ob-bar-num) {
+    font-weight: 700;
+    color: var(--sl-color-text);
+    min-width: 5.2rem;
+    text-align: right;
+  }
+
+  :global(.ob-na-text) {
+    color: var(--sl-color-gray-3);
+    font-size: 0.78rem;
+  }
+
+  :global(.ob-bar-track) {
+    height: 0.9rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sl-color-gray-5) 45%, transparent);
+    overflow: hidden;
+  }
+
+  :global(.ob-bar-fill) {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :global(.ob-bar-na) {
+    height: 100%;
+    width: 100%;
+    background: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 8px,
+      color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent) 8px,
+      color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent) 16px
+    );
+  }
+
+  .ob-chart-note {
+    margin-top: 1.2rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--sl-color-hairline-light);
+    font-size: 0.82rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  /* Two col */
+  .ob-two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
+
+  /* Stacked Breakdown */
+  .ob-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.9rem;
+    font-size: 0.78rem;
+    color: var(--sl-color-gray-2);
+    margin-bottom: 1.1rem;
+  }
+
+  .ob-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .ob-swatch {
+    display: inline-block;
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 3px;
+  }
+
+  .ob-stacked-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .ob-stack-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+  }
+
+  .ob-stack-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.88rem;
+  }
+
+  .ob-stack-sub {
+    margin-left: 0.45rem;
+    font-size: 0.74rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  .ob-stack-track {
+    height: 1.05rem;
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--sl-color-gray-5) 38%, transparent);
+    overflow: hidden;
+  }
+
+  .ob-stack-bar {
+    height: 100%;
+    display: flex;
+    border-radius: 0.4rem;
+    overflow: hidden;
+  }
+
+  .ob-seg-startup { background: #f59e0b; height: 100%; }
+  .ob-seg-flow { background: #6366f1; height: 100%; }
+  .ob-seg-overhead { background: #475569; height: 100%; }
+
+  .ob-stack-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    font-size: 0.72rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  /* Speedup Rings */
+  .ob-rings-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1.15rem;
+  }
+
+  .ob-ring-card {
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 0.85rem;
+    padding: 0.9rem 0.6rem;
+    text-align: center;
+    background: color-mix(in srgb, var(--sl-color-black) 45%, transparent);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+  }
+
+  .ob-ring-svg {
+    width: 84px;
+    height: 84px;
+    transform: rotate(-90deg);
+    margin-bottom: 0.25rem;
+  }
+
+  .ob-ring-bg {
+    fill: none;
+    stroke: color-mix(in srgb, var(--sl-color-gray-5) 55%, transparent);
+    stroke-width: 8;
+  }
+
+  .ob-ring-fg {
+    fill: none;
+    stroke: #22c55e;
+    stroke-width: 8;
+  }
+
+  .ob-ring-text {
+    transform: rotate(90deg);
+    transform-origin: 50% 50%;
+    fill: var(--sl-color-text);
+    font-size: 18px;
+    font-weight: 800;
+    font-family: var(--sl-font-mono);
+  }
+
+  .ob-ring-detail {
+    font-size: 0.72rem;
+    color: var(--sl-color-gray-2);
+  }
+
+  .ob-ring-sub {
+    font-size: 0.68rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  .ob-callout {
+    border-radius: 0.7rem;
+    border: 1px solid color-mix(in srgb, #22c55e 30%, var(--sl-color-gray-5));
+    background: color-mix(in srgb, #22c55e 8%, transparent);
+    padding: 0.8rem 0.95rem;
+    font-size: 0.82rem;
+    color: var(--sl-color-gray-2);
+    line-height: 1.5;
+  }
+
+  /* Variance SVG */
+  .ob-svg-scroll {
+    overflow-x: auto;
+  }
+
+  .ob-variance-svg {
+    width: 100%;
+    min-width: 620px;
+    height: auto;
+    display: block;
+  }
+
+  :global(.ob-grid-line) {
+    stroke: color-mix(in srgb, var(--sl-color-gray-5) 55%, transparent);
+    stroke-width: 1;
+    stroke-dasharray: 3 4;
+  }
+
+  :global(.ob-axis-text) {
+    fill: var(--sl-color-gray-3);
+    font-size: 11px;
+    font-family: var(--sl-font-mono);
+  }
+
+  :global(.ob-val-text) {
+    fill: var(--sl-color-gray-2);
+    font-size: 10px;
+    font-family: var(--sl-font-mono);
+    font-weight: 600;
+  }
+
+  :global(.ob-sub-text) {
+    fill: var(--sl-color-gray-3);
+    font-size: 10px;
+    font-family: var(--sl-font-mono);
+  }
+
+  :global(.ob-group-label) {
+    fill: var(--sl-color-text);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  /* Tables */
+  .ob-table-wrap {
+    overflow-x: auto;
+  }
+
+  .ob-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    min-width: 640px;
+  }
+
+  .ob-table th,
+  .ob-table td {
+    text-align: left;
+    padding: 0.72rem 0.85rem;
+    border-bottom: 1px solid var(--sl-color-hairline-light);
+    vertical-align: middle;
+  }
+
+  .ob-table th {
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--sl-color-gray-3);
+    font-weight: 700;
+  }
+
+  .ob-table th.is-oxium,
+  .ob-table td.is-oxium {
+    background: color-mix(in srgb, #22c55e 8%, transparent);
+    color: var(--sl-color-text);
+    font-weight: 600;
+  }
+
+  .ob-td-feat {
+    font-weight: 600;
+    color: var(--sl-color-text);
+  }
+
+  .ob-fw-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .ob-muted-cell {
+    color: var(--sl-color-gray-3);
+    font-size: 0.8rem;
+  }
+
+  /* Spec & Steps */
+  .ob-spec-list,
+  .ob-steps-list {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.48rem;
+    font-size: 0.86rem;
+    color: var(--sl-color-gray-2);
+    line-height: 1.5;
+  }
+
+  .ob-steps-list {
+    columns: 1;
+    gap: 0.34rem;
+    font-size: 0.84rem;
+  }
+
+  @media (max-width: 60rem) {
+    .ob-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ob-two-col {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 38rem) {
+    .ob-kpi-grid,
+    .ob-rings-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
