@@ -229,6 +229,36 @@ const docCards = [
       </div>
     </section>
 
+    <!-- Execution Time Comparison widget -->
+    <section class="ox-section ox-exec-bench" aria-label="Execution time comparison">
+      <div class="ox-panel ox-exec-card">
+        <div class="ox-exec-head">
+          <div>
+            <span class="ox-eyebrow">Head-to-Head · Android API 34</span>
+            <h2>Execution Time Comparison</h2>
+            <p class="ox-muted">Same 15-step native app flow, median of 3 isolated runs. Lower is better.</p>
+          </div>
+          <div class="ox-exec-controls">
+            <div class="ox-exec-seg" role="tablist" aria-label="Benchmark metric">
+              <button type="button" class="ox-exec-seg-btn is-active" data-exec-metric="totalMs" role="tab" aria-selected="true">Total</button>
+              <button type="button" class="ox-exec-seg-btn" data-exec-metric="flowMs" role="tab" aria-selected="false">Flow Only</button>
+              <button type="button" class="ox-exec-seg-btn" data-exec-metric="startupMs" role="tab" aria-selected="false">Startup</button>
+            </div>
+            <button type="button" class="ox-exec-toggle" data-exec-log aria-pressed="false">Log scale</button>
+          </div>
+        </div>
+
+        <div id="ox-exec-bars" class="ox-exec-bars" aria-live="polite"></div>
+
+        <div class="ox-exec-foot">
+          <span class="ox-muted" id="ox-exec-note">
+            <strong>Total wall-clock per run</strong> — Oxium debug build (8.04s) vs Detox (11.22s), Appium (14.23s), and Maestro (47.08s).
+          </span>
+          <a class="ox-exec-link" href={`${base}/benchmarks/`}>View full benchmarks &amp; charts →</a>
+        </div>
+      </div>
+    </section>
+
     <!-- Feature bento grid -->
     <section class="ox-section">
       <div class="ox-bento-grid">
@@ -393,3 +423,322 @@ const docCards = [
     }
   })();
 </script>
+
+<script is:inline>
+  (() => {
+    const DATA = [
+      { id: 'oxium', name: 'Oxium', sub: 'debug .so · zero app changes', color: '#22c55e', gradient: 'linear-gradient(90deg, #6366f1, #22c55e)', totalMs: 8039.7, flowMs: 7251.9, startupMs: 136.7 },
+      { id: 'detox', name: 'Detox', sub: '20.51.4 + androidTest APK', color: '#818cf8', gradient: 'linear-gradient(90deg, #6366f1, #818cf8)', totalMs: 11219.4, flowMs: 7092.0, startupMs: 3992.1 },
+      { id: 'appium', name: 'Appium', sub: 'UiAutomator2@10.8.8 + WDIO', color: '#f59e0b', gradient: 'linear-gradient(90deg, #d97706, #fbbf24)', totalMs: 14228.9, flowMs: 10625.7, startupMs: 3042.8 },
+      { id: 'maestro', name: 'Maestro', sub: '2.14.0 CLI (bundled)', color: '#64748b', gradient: 'linear-gradient(90deg, #475569, #94a3b8)', totalMs: 47077.8, flowMs: null, startupMs: null },
+    ];
+    const NOTES = {
+      totalMs: '<strong>Total wall-clock per run</strong> — Oxium debug build (8.04 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).',
+      flowMs: '<strong>In-session flow only</strong> — Oxium (7.25 s, black-box) matches in-process Detox (7.09 s) within ~2%. Maestro bundles startup + flow.',
+      startupMs: '<strong>Session / instrumentation startup</strong> — Oxium warm daemon connects in 136.7 ms (22× vs Appium, 29× vs Detox launchApp).',
+    };
+    let metric = 'totalMs';
+    let useLog = false;
+
+    const fmt = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(1)} ms`);
+
+    const render = () => {
+      const wrap = document.getElementById('ox-exec-bars');
+      const note = document.getElementById('ox-exec-note');
+      if (!wrap) return;
+      if (note) note.innerHTML = NOTES[metric] || '';
+
+      const vals = DATA.map((d) => d[metric]).filter((v) => typeof v === 'number');
+      const maxV = Math.max(...vals);
+      const minV = Math.min(...vals);
+      const logMax = Math.log10(maxV + 10);
+      const logMin = Math.log10(Math.max(10, minV * 0.6));
+
+      const sorted = [...DATA].sort((a, b) => {
+        if (a[metric] == null && b[metric] == null) return 0;
+        if (a[metric] == null) return 1;
+        if (b[metric] == null) return -1;
+        return a[metric] - b[metric];
+      });
+      const baseV = sorted.find((d) => typeof d[metric] === 'number')?.[metric] ?? 1;
+
+      wrap.innerHTML = sorted
+        .map((fw) => {
+          const v = fw[metric];
+          if (v == null) {
+            return `
+              <div class="ox-exec-row">
+                <div class="ox-exec-meta">
+                  <span class="ox-exec-name"><i class="ox-exec-dot" style="background:${fw.color}"></i><strong>${fw.name}</strong><span class="ox-exec-sub">${fw.sub}</span></span>
+                  <span class="ox-mono ox-exec-na">Bundled in CLI</span>
+                </div>
+                <div class="ox-exec-track"><div class="ox-exec-na-bar"></div></div>
+              </div>`;
+          }
+          const pct = useLog
+            ? Math.max(4, ((Math.log10(v + 10) - logMin) / (logMax - logMin)) * 100)
+            : Math.max(2.5, (v / maxV) * 100);
+          const mult = v / baseV;
+          const isBest = Math.abs(mult - 1) < 0.005;
+          return `
+            <div class="ox-exec-row">
+              <div class="ox-exec-meta">
+                <span class="ox-exec-name"><i class="ox-exec-dot" style="background:${fw.color}"></i><strong>${fw.name}</strong><span class="ox-exec-sub">${fw.sub}</span></span>
+                <span class="ox-exec-right">
+                  <span class="ox-exec-badge ${isBest ? 'is-best' : ''}">${isBest ? 'Fastest' : `${mult.toFixed(2)}×`}</span>
+                  <span class="ox-mono ox-exec-val">${fmt(v)}</span>
+                </span>
+              </div>
+              <div class="ox-exec-track"><div class="ox-exec-fill" style="width:${pct.toFixed(2)}%; background:${fw.gradient}"></div></div>
+            </div>`;
+        })
+        .join('');
+    };
+
+    const boot = () => {
+      document.querySelectorAll('[data-exec-metric]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          metric = btn.getAttribute('data-exec-metric') || 'totalMs';
+          document.querySelectorAll('[data-exec-metric]').forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          render();
+        });
+      });
+      const logBtn = document.querySelector('[data-exec-log]');
+      if (logBtn) {
+        logBtn.addEventListener('click', () => {
+          useLog = !useLog;
+          logBtn.classList.toggle('is-active', useLog);
+          logBtn.setAttribute('aria-pressed', useLog ? 'true' : 'false');
+          render();
+        });
+      }
+      render();
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot);
+    } else {
+      boot();
+    }
+  })();
+</script>
+
+<style>
+  .ox-exec-bench {
+    margin-bottom: 1.5rem;
+  }
+
+  .ox-exec-card {
+    padding: 1.4rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+  }
+
+  .ox-exec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .ox-exec-head h2 {
+    margin: 0.25rem 0 0;
+    font-size: 1.3rem;
+    letter-spacing: -0.02em;
+  }
+
+  .ox-exec-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .ox-exec-seg {
+    display: inline-flex;
+    padding: 0.2rem;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-gray-5);
+    background: var(--sl-color-black);
+    gap: 0.15rem;
+  }
+
+  .ox-exec-seg-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--sl-color-gray-3);
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.34rem 0.72rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .ox-exec-seg-btn:hover {
+    color: var(--sl-color-text);
+  }
+
+  .ox-exec-seg-btn.is-active {
+    background: var(--sl-accent);
+    color: #fff;
+  }
+
+  .ox-exec-toggle {
+    appearance: none;
+    border: 1px solid var(--sl-color-gray-5);
+    background: var(--sl-color-black);
+    color: var(--sl-color-gray-2);
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.38rem 0.76rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 150ms ease;
+  }
+
+  .ox-exec-toggle:hover {
+    border-color: var(--sl-accent);
+    color: var(--sl-color-text);
+  }
+
+  .ox-exec-toggle.is-active {
+    border-color: var(--sl-accent);
+    background: color-mix(in srgb, var(--sl-accent) 20%, transparent);
+    color: var(--sl-color-text);
+  }
+
+  .ox-exec-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  :global(.ox-exec-row) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+  }
+
+  :global(.ox-exec-meta) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  :global(.ox-exec-name) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.9rem;
+    color: var(--sl-color-text);
+  }
+
+  :global(.ox-exec-dot) {
+    display: inline-block;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  :global(.ox-exec-sub) {
+    font-size: 0.76rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  :global(.ox-exec-right) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  :global(.ox-exec-badge) {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sl-color-gray-5) 55%, transparent);
+    color: var(--sl-color-gray-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  :global(.ox-exec-badge.is-best) {
+    background: color-mix(in srgb, #22c55e 20%, transparent);
+    color: #22c55e;
+    border: 1px solid color-mix(in srgb, #22c55e 40%, transparent);
+  }
+
+  :global(.ox-exec-val) {
+    font-weight: 700;
+    min-width: 4.8rem;
+    text-align: right;
+    color: var(--sl-color-text);
+  }
+
+  :global(.ox-exec-na) {
+    font-size: 0.76rem;
+    color: var(--sl-color-gray-3);
+  }
+
+  :global(.ox-exec-track) {
+    height: 0.8rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--sl-color-gray-5) 45%, transparent);
+    overflow: hidden;
+  }
+
+  :global(.ox-exec-fill) {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :global(.ox-exec-na-bar) {
+    height: 100%;
+    width: 100%;
+    background: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 8px,
+      color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent) 8px,
+      color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent) 16px
+    );
+  }
+
+  .ox-exec-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--sl-color-hairline-light);
+  }
+
+  .ox-exec-foot .ox-muted {
+    margin: 0;
+    font-size: 0.8rem;
+  }
+
+  .ox-exec-link {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--sl-accent);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .ox-exec-link:hover {
+    text-decoration: underline;
+  }
+</style>
