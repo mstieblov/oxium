@@ -9,16 +9,41 @@ const require = createRequire(import.meta.url);
 const starlightComponentsEntry = require.resolve('@astrojs/starlight/components');
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const changelogRaw = readFileSync(resolve(__dirname, '../CHANGELOG.md'), 'utf-8');
-const changelogVersions = [...changelogRaw.matchAll(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/gm)].map(
+const changelogEntries = [...changelogRaw.matchAll(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/gm)].map(
   (m, idx) => {
     const version = m[1].trim();
     const tag = version.startsWith('v') ? version : `v${version}`;
+    const seriesMatch = tag.match(/^(v\d+\.\d+)\.\d+/);
     return {
       label: tag,
       link: `/changelog/${tag}/`,
+      series: seriesMatch ? `${seriesMatch[1]}.x` : 'Other',
       ...(idx === 0 ? { badge: { text: 'Latest', variant: 'tip' } } : {}),
     };
   },
+);
+
+const latestChangelog = changelogEntries.slice(0, 1).map(({ label, link, badge }) => ({
+  label,
+  link,
+  ...(badge ? { badge } : {}),
+}));
+
+const olderBySeries = new Map();
+for (const entry of changelogEntries.slice(1)) {
+  const bucket = olderBySeries.get(entry.series) ?? [];
+  bucket.push({ label: entry.label, link: entry.link });
+  olderBySeries.set(entry.series, bucket);
+}
+
+const olderChangelogItems = [...olderBySeries.entries()].map(([series, items]) =>
+  items.length > 1
+    ? {
+        label: series,
+        collapsed: true,
+        items,
+      }
+    : items[0],
 );
 
 const vercelHost =
@@ -211,7 +236,16 @@ export default defineConfig({
           label: 'Changelog',
           items: [
             { label: 'All Releases', link: '/changelog/' },
-            ...changelogVersions,
+            ...latestChangelog,
+            ...(olderChangelogItems.length > 0
+              ? [
+                  {
+                    label: 'Older Releases',
+                    collapsed: true,
+                    items: olderChangelogItems,
+                  },
+                ]
+              : []),
           ],
         },
       ],
