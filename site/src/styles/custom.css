@@ -794,6 +794,54 @@ html[data-oxium-sdk='node'] .sidebar-content ul.top-level > li:has(a[href*='/pyt
   color: #f78c6c;
 }
 
+/* Light-mode palette for code preview card */
+:root[data-theme='light'] .ox-code-panel {
+  background: #f8fafc;
+  border-color: var(--sl-color-gray-5);
+}
+
+:root[data-theme='light'] .ox-code-head {
+  background: #f1f5f9;
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme='light'] .ox-code-dots span {
+  background: rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme='light'] .ox-code-tab {
+  color: #475569;
+}
+
+:root[data-theme='light'] .ox-code-tab:hover {
+  color: #0f172a;
+}
+
+:root[data-theme='light'] .ox-code-tab.is-active {
+  background: rgba(79, 70, 229, 0.12);
+  color: #3730a3;
+}
+
+:root[data-theme='light'] .ox-code-pre {
+  color: #1e293b;
+}
+
+:root[data-theme='light'] .ox-code-pre .tok-kw {
+  color: #7c3aed;
+}
+
+:root[data-theme='light'] .ox-code-pre .tok-fn {
+  color: #2563eb;
+}
+
+:root[data-theme='light'] .ox-code-pre .tok-str {
+  color: #0f766e;
+}
+
+:root[data-theme='light'] .ox-code-pre .tok-num {
+  color: #c2410c;
+}
+
 /* Sections & grids */
 .ox-section {
   margin-top: 3.5rem;

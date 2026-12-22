@@ -103,6 +103,18 @@ export default defineConfig({
             title: 'LLM documentation index',
           },
         },
+        {
+          tag: 'script',
+          content: `(() => {
+            try {
+              const key = 'starlight-theme';
+              if (!localStorage.getItem(key)) {
+                localStorage.setItem(key, 'dark');
+                document.documentElement.dataset.theme = 'dark';
+              }
+            } catch {}
+          })();`,
+        },
       ],
       components: {
         Header: './src/components/Header.astro',
