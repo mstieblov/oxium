@@ -148,7 +148,30 @@ test("payment retry", async () => {
 | **Test DSL** | Multi-client | JS / TS | YAML | **Python · TypeScript** |
 | **Failure traces** | Video / XML | Basic | Cloud | **RAM ring buffer → HTML / Perfetto / HAR** |
 
-### Benchmarks
+### CLI
+
+```sh
+oxium doctor                                  # Check ADB, simctl, Root CA
+oxium run -v                                  # Run pytest (or --runner vitest)
+oxium record --demo --lang py --out test.py   # Record UI + HTTP → specs & mocks
+oxium android-netsec --res-dir app/src/debug/res
+oxium mcp                                     # Start stdio MCP server
+```
+
+<details>
+<summary><strong>Supported platforms</strong></summary>
+
+| Platform | Minimum | Targets & TLS trust |
+| :--- | :--- | :--- |
+| **Android** | API 28 | **Battle-tested on Linux** — emulators & USB devices (`app_process`, UID 2000), verified through Android 18 Beta 2 (`preview_sdk=3802`, 16 KB pages). Debug `network_security_config.xml` or system CA overlay (API 34+ Conscrypt APEX). |
+| **Wear OS** | API 28 | Android watches via USB/wireless ADB — verified live on OnePlus Watch (`OPWWE251`, Android 14 / API 34, `466×466`). Supports `rotary_scroll`, `press_key` (`stem_primary`, `stem_1`–`3`, `wakeup`), and screen-relative swipe clamping. |
+| **Android TV** | API 28 | Android TV / Google TV devices & emulators — supports `press_key` (D-pad, remote, media, `search`, `app_switch`, long-press) and `focus_with_dpad`. *(Live TV hardware verification pending.)* |
+| **iOS** | iOS 16 | Simulators (`simctl` keychain CA trust) & physical devices (`devicectl` + `iproxy` + `xcodebuild`). *(Live macOS / iOS verification pending.)* |
+
+</details>
+
+<details open>
+<summary><strong>Benchmarks</strong></summary>
 
 Isolated Android API 34 (`oxium_api34`, headless, animations disabled) running the exact same 15-step native app flow (`com.oxium.benchapp`) sequentially with full device daemon cleanup between tools (median of 3 timed runs).
 
@@ -170,27 +193,7 @@ Maestro (2.14.0 CLI)   ███████████████████
 
 - **Startup overhead:** Oxium's warm daemon connects in **136.7 ms** — **22× faster than Appium** (`3,042.8 ms`) and **29× faster than Detox** (`3,992.1 ms`).
 - **Flow execution:** Even on a debug `.so` build, black-box **Oxium** (`7.25 s`, zero app changes) nearly matches gray-box in-process **Detox** (`7.09 s`, within ~2%) and beats **Appium** (`10.63 s`) by **1.47×**.
-- **Methodology & full charts:** Oxium cold first push was `11.44 s` (`854.7 ms` startup); Maestro cold warmup was `50.30 s`; Appium excludes local HTTP server boot; Detox full 3-run CLI suite including Jest was `35.99 s` (plus `1m 26s` Gradle build, using a 12-line `ReactNativeVersion.java` shim + `okhttp:4.12.0` strictly in `src/androidTest/`).
-
-### CLI
-
-```sh
-oxium doctor                                  # Check ADB, simctl, Root CA
-oxium run -v                                  # Run pytest (or --runner vitest)
-oxium record --demo --lang py --out test.py   # Record UI + HTTP → specs & mocks
-oxium android-netsec --res-dir app/src/debug/res
-oxium mcp                                     # Start stdio MCP server
-```
-
-<details>
-<summary><strong>Supported platforms</strong></summary>
-
-| Platform | Minimum | Targets & TLS trust |
-| :--- | :--- | :--- |
-| **Android** | API 28 | **Battle-tested on Linux** — emulators & USB devices (`app_process`, UID 2000), verified through Android 18 Beta 2 (`preview_sdk=3802`, 16 KB pages). Debug `network_security_config.xml` or system CA overlay (API 34+ Conscrypt APEX). |
-| **Wear OS** | API 28 | Android watches via USB/wireless ADB — verified live on OnePlus Watch (`OPWWE251`, Android 14 / API 34, `466×466`). Supports `rotary_scroll`, `press_key` (`stem_primary`, `stem_1`–`3`, `wakeup`), and screen-relative swipe clamping. |
-| **Android TV** | API 28 | Android TV / Google TV devices & emulators — supports `press_key` (D-pad, remote, media, `search`, `app_switch`, long-press) and `focus_with_dpad`. *(Live TV hardware verification pending.)* |
-| **iOS** | iOS 16 | Simulators (`simctl` keychain CA trust) & physical devices (`devicectl` + `iproxy` + `xcodebuild`). *(Live macOS / iOS verification pending.)* |
+- **Methodology:** Oxium cold first push was `11.44 s` (`854.7 ms` startup); Maestro cold warmup was `50.30 s`; Appium excludes local HTTP server boot; Detox full 3-run CLI suite including Jest was `35.99 s` (plus `1m 26s` Gradle build, using a 12-line `ReactNativeVersion.java` shim + `okhttp:4.12.0` strictly in `src/androidTest/`).
 
 </details>
 
