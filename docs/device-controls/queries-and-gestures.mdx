@@ -1,0 +1,71 @@
+---
+title: Queries, Gestures, Clipboard & Visual Diff
+description: Read live element properties, execute pinch/drag/set_value/coordinate gestures, trigger IME actions, manage keyboard & clipboard, and compare screenshot baselines.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Arena-Backed Element Queries
+
+Read live properties directly from `UiArenaSnapshot` without brittle string parsing:
+
+```python
+info = app.id("balance_label").info()
+# {
+#   "count": 1, "visible": True, "enabled": True, "checked": False,
+#   "focused": False, "text": "$4,210.00", "label": ...,
+#   "bounds": {"x": 80, "y": 420, "w": 320, "h": 64}
+# }
+
+assert app.id("balance_label").text() == "$4,210.00"
+assert app.id("submit_btn").is_enabled() is True
+assert app.id("remember_me").is_checked() is False
+assert app.role("list_item").count() >= 3
+rect = app.id("hero_card").bounds()
+```
+
+---
+
+## Advanced Gestures & IME Actions
+
+Both the Android `app_process` micro-daemon (`Main.kt`) and iOS XCTest daemon (`OxiumDaemonServer.swift`) support these actions natively:
+
+```python
+# Submit directly from soft keyboard ("done" | "search" | "next" | "send" | "go")
+app.id("search_input").type_text("espresso", clear_first=True, ime_action="search")
+
+# Multi-touch pinch / zoom (2.0 = zoom in, 0.5 = zoom out)
+app.id("map_view").pinch(2.0, duration_ms=350)
+
+# Drag & drop between two elements
+app.id("task_card_1").drag_to(app.id("done_column"), duration_ms=450)
+
+# Native slider / stepper / picker setter
+app.id("volume_slider").set_value(0.75)
+
+# Raw coordinate escape hatch for canvas, maps, and charts
+app.tap_at(540, 1200)
+app.long_press_at(540, 1200, duration_ms=700)
+app.swipe_at(200, 1200, 900, 1200, duration_ms=300)
+```
+
+---
+
+## Software Keyboard & Clipboard
+
+```python
+if app.is_keyboard_visible():
+    app.hide_keyboard()
+
+app.set_clipboard("SAVE20")
+assert app.get_clipboard() == "SAVE20"
+```
+
+---
+
+## Screenshot Baseline Visual Diff
+
+```python
+# Creates the baseline PNG on first run, then fails with AssertionError if diff exceeds threshold
+diff_ratio = app.to_match_screenshot("tests/baselines/dashboard.png", max_diff_ratio=0.01)
+```

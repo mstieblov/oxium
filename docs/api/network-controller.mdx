@@ -17,6 +17,31 @@ Returns the isolated loopback proxy URL bound for this session (e.g., `http://12
 
 Switches the proxy mode at runtime: `"passthrough"`, `"hybrid"`, or `"hermetic"`.
 
+### `set_conditions(...)` / `setNetworkConditions(...)`
+
+Applies per-device hermetic network emulation inside `MitmProxyServer`:
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    net.set_conditions(
+        offline=False,
+        latency_ms=400,
+        download_kbps=500,
+        upload_kbps=250,
+        packet_loss_percent=10,
+    )
+    net.clear_conditions()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    session.setNetworkConditions(false, 400, 500, 250, 10);
+    session.clearNetworkConditions();
+    ```
+  </TabItem>
+</Tabs>
+
 ### `add_passthrough_host(host_pattern)` / `addPassthroughHost(hostPattern)`
 
 Bypasses TLS interception via raw TCP splicing for cert-pinned domains (exact hostname or wildcard `*.domain.tld`).

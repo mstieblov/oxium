@@ -163,10 +163,10 @@ oxium mcp                                     # Start stdio MCP server
 
 | Platform | Minimum | Targets & TLS trust |
 | :--- | :--- | :--- |
-| **Android** | API 28 | Emulators & USB devices (`app_process`, UID 2000), verified through Android 18 Beta 2 (`preview_sdk=3802`, 16 KB pages). Debug `network_security_config.xml` or system CA overlay (API 34+ Conscrypt APEX). |
+| **Android** | API 28 | **Battle-tested on Linux** — emulators & USB devices (`app_process`, UID 2000), verified through Android 18 Beta 2 (`preview_sdk=3802`, 16 KB pages). Debug `network_security_config.xml` or system CA overlay (API 34+ Conscrypt APEX). |
 | **Wear OS** | API 28 | Android watches via USB/wireless ADB — verified live on OnePlus Watch (`OPWWE251`, Android 14 / API 34, `466×466`). Supports `rotary_scroll`, `press_key` (`stem_primary`, `stem_1`–`3`, `wakeup`), and screen-relative swipe clamping. |
 | **Android TV** | API 28 | Android TV / Google TV devices & emulators — supports `press_key` (D-pad, remote, media, `search`, `app_switch`, long-press) and `focus_with_dpad`. *(Live TV hardware verification pending.)* |
-| **iOS** | iOS 16 | Simulators (`simctl` keychain CA trust) & physical devices (`devicectl` + `iproxy` + `xcodebuild`). |
+| **iOS** | iOS 16 | Simulators (`simctl` keychain CA trust) & physical devices (`devicectl` + `iproxy` + `xcodebuild`). *(Live macOS / iOS verification pending.)* |
 
 </details>
 

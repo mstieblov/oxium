@@ -528,6 +528,333 @@ impl AdbClient {
         Ok(())
     }
 
+    /// Grants a runtime Android permission (`pm grant <package> <permission>`).
+    pub async fn grant_permission(
+        &self,
+        serial: &str,
+        package: &str,
+        permission: &str,
+    ) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let clean_perm = sanitize_shell_token(permission);
+        let out = self
+            .shell(serial, &format!("pm grant '{clean_pkg}' '{clean_perm}'"))
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.contains("Exception") || trimmed.contains("Failure") || trimmed.contains("Error") {
+            return Err(AdbError::Fail(format!(
+                "pm grant failed for {clean_pkg} {clean_perm}: {trimmed}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Revokes a runtime Android permission (`pm revoke <package> <permission>`).
+    pub async fn revoke_permission(
+        &self,
+        serial: &str,
+        package: &str,
+        permission: &str,
+    ) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let clean_perm = sanitize_shell_token(permission);
+        let out = self
+            .shell(serial, &format!("pm revoke '{clean_pkg}' '{clean_perm}'"))
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.contains("Exception") || trimmed.contains("Failure") || trimmed.contains("Error") {
+            return Err(AdbError::Fail(format!(
+                "pm revoke failed for {clean_pkg} {clean_perm}: {trimmed}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Resets all runtime permissions for `package` (`pm reset-permissions -p <package>`).
+    pub async fn reset_permissions(&self, serial: &str, package: &str) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let out = self
+            .shell(
+                serial,
+                &format!("pm reset-permissions -p '{clean_pkg}' 2>&1 || true"),
+            )
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.contains("SecurityException") {
+            return Err(AdbError::Fail(format!(
+                "pm reset-permissions failed for {clean_pkg}: {trimmed}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Locks auto-rotation off and sets `settings put system user_rotation` (`0..=3`).
+    pub async fn set_orientation(&self, serial: &str, user_rotation: u8) -> Result<(), AdbError> {
+        let rot = user_rotation.min(3);
+        let _ = self
+            .shell(
+                serial,
+                &format!(
+                    "settings put system accelerometer_rotation 0 && settings put system user_rotation {rot}"
+                ),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Reads the current `user_rotation` setting (`0..=3`), defaulting to `0` if unset.
+    pub async fn get_orientation(&self, serial: &str) -> Result<u8, AdbError> {
+        let out = self
+            .shell(serial, "settings get system user_rotation")
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.is_empty() || trimmed == "null" {
+            return Ok(0);
+        }
+        trimmed.parse::<u8>().map(|v| v.min(3)).map_err(|_| {
+            AdbError::Protocol(format!("invalid user_rotation response '{trimmed}'"))
+        })
+    }
+
+    /// Pushes a media file (image/video) onto `/sdcard/Pictures/` (or `remote_dir`) via `SYNC SEND`
+    /// and notifies Android's MediaStore so gallery/photo pickers see it immediately.
+    pub async fn add_media(
+        &self,
+        serial: &str,
+        local_path: &Path,
+        remote_dir: Option<&str>,
+    ) -> Result<String, AdbError> {
+        let bytes = fs::read(local_path)?;
+        let file_name = local_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| AdbError::Protocol("media path has no valid UTF-8 filename".to_owned()))?;
+        let clean_name = sanitize_shell_token(file_name);
+        let dir = remote_dir
+            .filter(|d| !d.is_empty())
+            .unwrap_or("/sdcard/Pictures");
+        let clean_dir = dir.trim_end_matches('/');
+        let remote_path = format!("{clean_dir}/{clean_name}");
+        self.sync_push_bytes(serial, &remote_path, &bytes, 0o644)
+            .await?;
+        let _ = self
+            .shell(
+                serial,
+                &format!(
+                    "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://{remote_path}' >/dev/null 2>&1 || true"
+                ),
+            )
+            .await?;
+        Ok(remote_path)
+    }
+
+    /// Uninstalls `package` (`pm uninstall <package>`).
+    pub async fn uninstall_app(&self, serial: &str, package: &str) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let out = self
+            .shell(serial, &format!("pm uninstall '{clean_pkg}'"))
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.contains("Failure") && !trimmed.contains("DELETE_FAILED_INTERNAL_ERROR") {
+            return Err(AdbError::Fail(format!(
+                "pm uninstall failed for {clean_pkg}: {trimmed}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Returns `true` if `package` is installed on the device.
+    pub async fn is_app_installed(&self, serial: &str, package: &str) -> Result<bool, AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let out = self
+            .shell(serial, &format!("pm list packages '{clean_pkg}'"))
+            .await?;
+        let needle = format!("package:{clean_pkg}");
+        Ok(out.lines().any(|line| line.trim() == needle))
+    }
+
+    /// Presses the Home key (`KEYCODE_HOME`) to send the active app to the background.
+    pub async fn send_to_background(&self, serial: &str) -> Result<(), AdbError> {
+        let _ = self.shell(serial, "input keyevent 3").await?;
+        Ok(())
+    }
+
+    /// Inspects installation, process, and foreground activity status for `package`.
+    /// Returns `"not_installed"`, `"not_running"`, `"running_in_background"`, or `"running_in_foreground"`.
+    pub async fn get_app_state(
+        &self,
+        serial: &str,
+        package: &str,
+    ) -> Result<&'static str, AdbError> {
+        if !self.is_app_installed(serial, package).await? {
+            return Ok("not_installed");
+        }
+        let clean_pkg = sanitize_shell_token(package);
+        let pid_out = self
+            .shell(serial, &format!("pidof '{clean_pkg}' 2>/dev/null || true"))
+            .await?;
+        if pid_out.trim().is_empty() {
+            return Ok("not_running");
+        }
+        let act_out = self
+            .shell(
+                serial,
+                "dumpsys activity activities 2>/dev/null | grep -E 'topResumedActivity|mResumedActivity' | head -n 4 || true",
+            )
+            .await?;
+        if act_out.contains(&format!("{clean_pkg}/")) || act_out.contains(&clean_pkg) {
+            Ok("running_in_foreground")
+        } else {
+            Ok("running_in_background")
+        }
+    }
+
+    /// Sets system dark/light UI mode (`cmd uimode night yes|no`).
+    pub async fn set_appearance(&self, serial: &str, dark: bool) -> Result<(), AdbError> {
+        let mode = if dark { "yes" } else { "no" };
+        let _ = self
+            .shell(serial, &format!("cmd uimode night {mode}"))
+            .await?;
+        Ok(())
+    }
+
+    /// Sets system accessibility font scale (e.g. `1.0`, `1.3`, `2.0`).
+    pub async fn set_font_scale(&self, serial: &str, scale: f32) -> Result<(), AdbError> {
+        let clamped = scale.clamp(0.5, 3.0);
+        let _ = self
+            .shell(
+                serial,
+                &format!("settings put system font_scale {clamped:.2}"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Sets device locale (`persist.sys.locale`) and broadcasts `LOCALE_CHANGED` (best-effort on userdebug/emulators).
+    pub async fn set_locale(&self, serial: &str, locale: &str) -> Result<(), AdbError> {
+        let clean = sanitize_shell_token(locale);
+        let _ = self
+            .shell(
+                serial,
+                &format!(
+                    "setprop persist.sys.locale '{clean}' && am broadcast -a android.intent.action.LOCALE_CHANGED >/dev/null 2>&1 || true"
+                ),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Sets device timezone (`cmd alarm set-timezone` / `persist.sys.timezone`).
+    pub async fn set_timezone(&self, serial: &str, tz: &str) -> Result<(), AdbError> {
+        let clean = sanitize_shell_token(tz);
+        let _ = self
+            .shell(
+                serial,
+                &format!("cmd alarm set-timezone '{clean}' || setprop persist.sys.timezone '{clean}'"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Expands the Android notification shade (`cmd statusbar expand-notifications`).
+    pub async fn open_notifications(&self, serial: &str) -> Result<(), AdbError> {
+        let _ = self
+            .shell(serial, "cmd statusbar expand-notifications")
+            .await?;
+        Ok(())
+    }
+
+    /// Locks the screen (`KEYCODE_SLEEP`).
+    pub async fn lock_device(&self, serial: &str) -> Result<(), AdbError> {
+        let _ = self.shell(serial, "input keyevent 223").await?;
+        Ok(())
+    }
+
+    /// Wakes and dismisses the keyguard (`KEYCODE_WAKEUP` + `wm dismiss-keyguard`).
+    pub async fn unlock_device(&self, serial: &str) -> Result<(), AdbError> {
+        let _ = self
+            .shell(serial, "input keyevent 224 && wm dismiss-keyguard")
+            .await?;
+        Ok(())
+    }
+
+    /// Overrides battery percentage (`0..=100`) and charging state via `dumpsys battery`.
+    pub async fn set_battery(
+        &self,
+        serial: &str,
+        level: u8,
+        charging: bool,
+    ) -> Result<(), AdbError> {
+        let lvl = level.min(100);
+        let status = if charging { 2 } else { 3 };
+        let ac = if charging { 1 } else { 0 };
+        let _ = self
+            .shell(
+                serial,
+                &format!(
+                    "dumpsys battery set level {lvl} && dumpsys battery set status {status} && dumpsys battery set ac {ac}"
+                ),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Toggles Wi-Fi, cellular data, and airplane mode on Android.
+    pub async fn set_connectivity(
+        &self,
+        serial: &str,
+        wifi: Option<bool>,
+        cellular: Option<bool>,
+        airplane: Option<bool>,
+    ) -> Result<(), AdbError> {
+        if let Some(ap) = airplane {
+            let val = if ap { 1 } else { 0 };
+            let bool_str = if ap { "true" } else { "false" };
+            let _ = self
+                .shell(
+                    serial,
+                    &format!(
+                        "settings put global airplane_mode_on {val} && am broadcast -a android.intent.action.AIRPLANE_MODE --ez state {bool_str} >/dev/null 2>&1 || true"
+                    ),
+                )
+                .await?;
+        }
+        if let Some(w) = wifi {
+            let verb = if w { "enable" } else { "disable" };
+            let _ = self.shell(serial, &format!("svc wifi {verb}")).await?;
+        }
+        if let Some(c) = cellular {
+            let verb = if c { "enable" } else { "disable" };
+            let _ = self.shell(serial, &format!("svc data {verb}")).await?;
+        }
+        Ok(())
+    }
+
+    /// Simulates a fingerprint biometric touch on Android (`cmd fingerprint` / `emu` fallback).
+    pub async fn biometric_match(&self, serial: &str, finger_id: u32) -> Result<(), AdbError> {
+        let _ = self
+            .shell(serial, &format!("cmd fingerprint touch {finger_id} 2>&1 || true"))
+            .await?;
+        Ok(())
+    }
+
+    /// Lists active Android WebView CDP Unix abstract sockets (`@webview_devtools_remote_<pid>`).
+    pub async fn list_webview_sockets(&self, serial: &str) -> Result<Vec<String>, AdbError> {
+        let out = self
+            .shell(serial, "cat /proc/net/unix 2>/dev/null || true")
+            .await?;
+        let mut sockets = Vec::new();
+        for line in out.lines() {
+            if let Some(idx) = line.find("@webview_devtools_remote_") {
+                let name = line[idx + 1..].trim().to_owned();
+                if !name.is_empty() && !sockets.contains(&name) {
+                    sockets.push(name);
+                }
+            }
+        }
+        Ok(sockets)
+    }
+
     /// Starts hardware-accelerated Android `screenrecord` into `remote_mp4_path` in the background.
     pub async fn start_screen_recording(
         &self,

@@ -81,6 +81,79 @@ pub enum NetworkExpectation {
     },
 }
 
+/// Device screen orientation shared across config, runtime RPCs, and language bindings.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeviceOrientation {
+    #[default]
+    Portrait,
+    LandscapeLeft,
+    PortraitUpsideDown,
+    LandscapeRight,
+}
+
+impl DeviceOrientation {
+    pub fn as_snake_case(self) -> &'static str {
+        match self {
+            Self::Portrait => "portrait",
+            Self::LandscapeLeft => "landscape_left",
+            Self::PortraitUpsideDown => "portrait_upside_down",
+            Self::LandscapeRight => "landscape_right",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "portrait" => Some(Self::Portrait),
+            "landscape" | "landscape_left" => Some(Self::LandscapeLeft),
+            "portrait_upside_down" | "reverse_portrait" => Some(Self::PortraitUpsideDown),
+            "landscape_right" | "reverse_landscape" => Some(Self::LandscapeRight),
+            _ => None,
+        }
+    }
+
+    /// Android `settings put system user_rotation` value (`0..=3`).
+    pub fn android_user_rotation(self) -> u8 {
+        match self {
+            Self::Portrait => 0,
+            Self::LandscapeLeft => 1,
+            Self::PortraitUpsideDown => 2,
+            Self::LandscapeRight => 3,
+        }
+    }
+
+    pub fn from_android_user_rotation(val: u8) -> Option<Self> {
+        match val {
+            0 => Some(Self::Portrait),
+            1 => Some(Self::LandscapeLeft),
+            2 => Some(Self::PortraitUpsideDown),
+            3 => Some(Self::LandscapeRight),
+            _ => None,
+        }
+    }
+}
+
+/// Application lifecycle state reported by `OxiumSession::get_app_state`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppState {
+    NotInstalled,
+    NotRunning,
+    RunningInBackground,
+    RunningInForeground,
+}
+
+impl AppState {
+    pub fn as_snake_case(self) -> &'static str {
+        match self {
+            Self::NotInstalled => "not_installed",
+            Self::NotRunning => "not_running",
+            Self::RunningInBackground => "running_in_background",
+            Self::RunningInForeground => "running_in_foreground",
+        }
+    }
+}
+
 /// Cross-platform hardware / remote / Wear OS keys for TV, watch, and phone navigation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -170,13 +243,42 @@ impl DeviceKey {
     }
 }
 
+/// Optional soft-keyboard IME action triggered after `TypeText`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImeAction {
+    Done,
+    Search,
+    Next,
+    Send,
+    Go,
+}
+
+/// Snapshot metadata returned by arena-backed element queries (`text`, `bounds`, `is_visible`, etc.).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ElementInfo {
+    pub count: usize,
+    pub visible: bool,
+    pub enabled: bool,
+    pub checked: bool,
+    pub focused: bool,
+    pub text: Option<String>,
+    pub label: Option<String>,
+    pub bounds: Option<RectI16>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum AtomicAction {
     Tap,
     DoubleTap,
     LongPress { duration_ms: u32 },
-    TypeText { text: String, clear_first: bool },
+    TypeText {
+        text: String,
+        clear_first: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ime_action: Option<ImeAction>,
+    },
     ClearText,
     Swipe { dx: i16, dy: i16, duration_ms: u32 },
     ScrollUntilVisible {
@@ -185,6 +287,38 @@ pub enum AtomicAction {
         dy: i16,
         duration_ms: u32,
     },
+    /// Two-finger pinch/zoom centered on the matched element (`scale_percent`: 100 = 1.0x, 200 = 2.0x, 50 = 0.5x).
+    Pinch {
+        scale_percent: u16,
+        duration_ms: u32,
+    },
+    /// Drag the matched element to `target` selector.
+    DragTo {
+        target: Selector,
+        duration_ms: u32,
+    },
+    /// Set a slider, stepper, or picker value natively (e.g. `"0.75"`, `"2026-12-22"`).
+    SetValue {
+        value: String,
+    },
+    /// Raw coordinate tap escape hatch for canvas / map / chart surfaces.
+    TapAt {
+        x: i16,
+        y: i16,
+    },
+    LongPressAt {
+        x: i16,
+        y: i16,
+        duration_ms: u32,
+    },
+    SwipeAt {
+        x1: i16,
+        y1: i16,
+        x2: i16,
+        y2: i16,
+        duration_ms: u32,
+    },
+    HideKeyboard,
     PressBack,
     PressKey {
         key: DeviceKey,

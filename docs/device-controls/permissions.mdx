@@ -1,0 +1,118 @@
+---
+title: Permissions Handling
+description: Configure, grant, revoke, reset, and interactively test Android and iOS runtime permissions with cross-platform aliases.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Oxium supports three complementary ways to handle mobile runtime permissions depending on what your test needs to verify:
+
+1. **Declarative pre-grant in `oxium.toml`** (for fast tests that shouldn't stop on permission prompts).
+2. **Runtime `grant_permission` / `revoke_permission` / `reset_permissions`** (for testing denied vs. granted state transitions).
+3. **Interactive Allow / Deny dialogs** (for testing the actual OS prompt UI).
+
+---
+
+## 1. Pre-grant in `oxium.toml`
+
+Permissions declared under `[app.android]` or `[app.ios]` are automatically granted when `app.launch()` runs and **re-applied after `app.clear_state()`**:
+
+```toml
+[app.android]
+package = "com.example.shop"
+permissions = [
+  "camera",
+  "notifications",
+  "location",
+]
+
+[app.ios]
+bundle_id = "com.example.shop"
+permissions = ["camera", "photos", "location"]
+```
+
+You can also pass raw OS-specific names (`android.permission.CAMERA`, `location-always`, etc.)—Oxium passes explicit names through unchanged.
+
+---
+
+## 2. Cross-Platform Alias Matrix
+
+| Alias | Android (`pm grant`/`revoke`) | iOS Simulator (`simctl privacy`) |
+| :--- | :--- | :--- |
+| `"camera"` | `android.permission.CAMERA` | `camera` |
+| `"photos"` / `"media"` | `android.permission.READ_MEDIA_IMAGES` | `photos` |
+| `"media_video"` | `android.permission.READ_MEDIA_VIDEO` | `photos` |
+| `"storage"` | `android.permission.READ_EXTERNAL_STORAGE` | `photos` |
+| `"location"` / `"location_when_in_use"` | `android.permission.ACCESS_FINE_LOCATION` | `location` |
+| `"location_always"` | `android.permission.ACCESS_FINE_LOCATION` | `location-always` |
+| `"microphone"` / `"audio"` | `android.permission.RECORD_AUDIO` | `microphone` |
+| `"contacts"` | `android.permission.READ_CONTACTS` | `contacts` |
+| `"calendar"` | `android.permission.READ_CALENDAR` | `calendar` |
+| `"notifications"` | `android.permission.POST_NOTIFICATIONS` | `all` |
+
+---
+
+## 3. Runtime Grant, Revoke & Reset
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    from oxium import expect
+
+    def test_camera_permission_recovery(app):
+        app.revoke_permission("camera")
+        app.id("scan_qr_btn").tap()
+        expect(app.text("Camera access is required")).to_be_visible()
+
+        app.grant_permission("camera")
+        app.id("retry_scan_btn").tap()
+        expect(app.id("qr_viewfinder")).to_be_visible()
+
+        # Reset all permissions for the app
+        app.reset_permissions()
+
+        # On iOS Simulator, reset a single privacy service
+        app.reset_permissions(service="camera")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    import { expect } from "oxium";
+
+    await app.revokePermission("camera");
+    await app.id("scan_qr_btn").tap();
+    await expect(app.text("Camera access is required")).toBeVisible();
+
+    await app.grantPermission("camera");
+    await app.id("retry_scan_btn").tap();
+    await expect(app.id("qr_viewfinder")).toBeVisible();
+
+    await app.resetPermissions();
+    await app.resetPermissions({ service: "camera" });
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## 4. Testing In-App Allow / Deny Dialogs
+
+Because Oxium's Android micro-daemon runs as `UID 2000` (`shell`), it has cross-app visibility over system permission sheets—even on release APKs without re-signing.
+
+```python
+def test_deny_then_allow_system_dialog(app):
+    app.reset_permissions()
+    app.id("enable_camera_btn").tap()
+
+    # Android 11+ system dialog buttons
+    app.text("Don't allow").tap()
+    expect(app.text("Enable camera in Settings")).to_be_visible()
+
+    app.id("enable_camera_btn").tap()
+    app.text("While using the app").tap()
+    expect(app.id("qr_viewfinder")).to_be_visible()
+```
+
+### Troubleshooting
+- **Android `SecurityException` or `Unknown permission`:** Only *dangerous* runtime permissions declared in the app's `AndroidManifest.xml` can be granted/revoked with `pm grant`/`pm revoke`.
+- **iOS `simctl privacy`:** Requires a booted Simulator UDID; physical devices require user/MDM prompts.

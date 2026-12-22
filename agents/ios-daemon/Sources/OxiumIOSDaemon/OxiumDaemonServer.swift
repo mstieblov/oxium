@@ -634,6 +634,49 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     }
                     if op == "press_back" {
                         performIosBack(screenWidth: Double(snap.screenWidth), screenHeight: Double(snap.screenHeight))
+                    } else if op == "hide_keyboard" {
+                        #if canImport(XCTest) && os(iOS)
+                        onMainThreadSync {
+                            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+                            if app.keyboards.count > 0 {
+                                let done = app.keyboards.buttons["Done"]
+                                let ret = app.keyboards.buttons["return"]
+                                if done.exists { done.tap() } else if ret.exists { ret.tap() }
+                            }
+                        }
+                        #endif
+                    } else if op == "tap_at" {
+                        #if canImport(XCTest) && os(iOS)
+                        let x = Double((actionObj["x"] as? Int) ?? 0)
+                        let y = Double((actionObj["y"] as? Int) ?? 0)
+                        onMainThreadSync {
+                            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+                            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap()
+                        }
+                        #endif
+                    } else if op == "long_press_at" {
+                        #if canImport(XCTest) && os(iOS)
+                        let x = Double((actionObj["x"] as? Int) ?? 0)
+                        let y = Double((actionObj["y"] as? Int) ?? 0)
+                        let dur = Double((actionObj["duration_ms"] as? Int) ?? 600) / 1000.0
+                        onMainThreadSync {
+                            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+                            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).press(forDuration: max(0.1, dur))
+                        }
+                        #endif
+                    } else if op == "swipe_at" {
+                        #if canImport(XCTest) && os(iOS)
+                        let x1 = Double((actionObj["x1"] as? Int) ?? 0)
+                        let y1 = Double((actionObj["y1"] as? Int) ?? 0)
+                        let x2 = Double((actionObj["x2"] as? Int) ?? 0)
+                        let y2 = Double((actionObj["y2"] as? Int) ?? 0)
+                        onMainThreadSync {
+                            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+                            let origin = app.coordinate(withNormalizedOffset: .zero)
+                            origin.withOffset(CGVector(dx: x1, dy: y1))
+                                .press(forDuration: 0.02, thenDragTo: origin.withOffset(CGVector(dx: x2, dy: y2)))
+                        }
+                        #endif
                     }
                     let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
                     return try encodeActionResponse(ok: true, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: nil, visualSettled: visualSettled)
@@ -979,7 +1022,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         actionObj: [String: Any]
     ) -> (satisfiedNoElement: Bool, matchedNode: CapturedIosNode?, mismatchReason: String?) {
         let op = (actionObj["op"] as? String) ?? "tap"
-        if op == "press_back" { return (true, nil, nil) }
+        if op == "press_back" || op == "hide_keyboard" || op == "tap_at" || op == "long_press_at" || op == "swipe_at" { return (true, nil, nil) }
         if op == "assert_not_visible" || (op == "expect" && (actionObj["condition"] as? String) == "not_to_be_visible") {
             return matches.isEmpty ? (true, nil, nil) : (false, nil, "expected element not to be visible")
         }
@@ -1041,6 +1084,21 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                 let dy = Double((actionObj["dy"] as? Int) ?? -320)
                 let dst = origin.withOffset(CGVector(dx: cx + dx, dy: cy + dy))
                 pt.press(forDuration: 0.02, thenDragTo: dst)
+            case "pinch":
+                let scalePct = Double((actionObj["scale_percent"] as? Int) ?? 150)
+                let scale = max(0.1, min(5.0, scalePct / 100.0))
+                let el = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", target.testId ?? "")).firstMatch
+                if el.exists {
+                    el.pinch(withScale: CGFloat(scale), velocity: scale >= 1.0 ? 1.0 : -1.0)
+                }
+            case "set_value":
+                let valStr = (actionObj["value"] as? String) ?? ""
+                if let pos = Double(valStr) {
+                    let slider = app.sliders.firstMatch
+                    if slider.exists {
+                        slider.adjust(toNormalizedSliderPosition: CGFloat(max(0.0, min(1.0, pos))))
+                    }
+                }
             case "type_text":
                 let text = (actionObj["text"] as? String) ?? ""
                 let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
@@ -1054,6 +1112,9 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     pt.tap()
                 }
                 app.typeText(text)
+                if let ime = actionObj["ime_action"] as? String, !ime.isEmpty {
+                    app.typeText("\n")
+                }
             case "clear_text":
                 if let existing = target.editableValue, !existing.isEmpty {
                     let tailX = min(cx + Double(target.w) * 0.4, Double(target.x + target.w) - 4.0)

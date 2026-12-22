@@ -1,0 +1,62 @@
+---
+title: Appearance, Locale & Geolocation
+description: Test dark/light mode, accessibility font scaling, locale/timezone overrides, and simulated GPS coordinates.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Appearance (Dark / Light Mode)
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    app.set_appearance("dark")
+    expect(app.id("home_screen")).to_be_visible()
+    app.set_appearance("light")
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.setAppearance("dark");
+    await app.setAppearance("light");
+    ```
+  </TabItem>
+</Tabs>
+
+- **Android:** `cmd uimode night yes|no`
+- **iOS Simulator:** `xcrun simctl ui <udid> appearance dark|light`
+
+---
+
+## Accessibility Font Scale (Android)
+
+```python
+app.set_font_scale(1.5) # Clamped to 0.5..=3.0
+expect(app.id("checkout_btn")).to_be_visible()
+app.set_font_scale(1.0)
+```
+
+---
+
+## Locale & Timezone (Android)
+
+```python
+app.set_locale("fr-FR")           # Sets persist.sys.locale + broadcasts LOCALE_CHANGED
+app.set_timezone("Europe/Paris")  # Sets cmd alarm set-timezone / persist.sys.timezone
+```
+
+---
+
+## Geolocation / GPS Mocking
+
+```python
+def test_store_locator_paris(app):
+    app.set_location(48.8566, 2.3522)
+    app.id("find_nearby_btn").tap()
+    expect(app.text_contains("Paris")).to_be_visible()
+
+    app.clear_location()
+```
+
+- **iOS Simulator:** `xcrun simctl location <udid> set <lat>,<lon>` and `clear`.
+- **Android:** Returns typed `Unsupported` when emulator console (`adb emu geo fix`) isn't attached.

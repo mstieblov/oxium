@@ -1,0 +1,71 @@
+---
+title: Network Conditions & Throttling
+description: Simulate offline mode, latency spikes, upload/download bandwidth limits, and packet loss per device inside Oxium NetMock.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Network conditions are applied **per device inside each session's embedded `MitmProxyServer`**. That means Test A on Worker 1 can go offline or run on 3G latency without affecting Test B on Worker 2.
+
+Conditions are automatically reset when `reset_test_scope()` runs between tests.
+
+---
+
+## Parameters
+
+| Option (Python / TS) | Type | Description |
+| :--- | :--- | :--- |
+| `offline` | `bool` | Immediately returns HTTP `503` with header `x-oxium-network-condition: offline`. |
+| `latency_ms` / `latencyMs` | `int` | Adds fixed latency before returning a stubbed or upstream response. |
+| `download_kbps` / `downloadKbps` | `int \| None` | Paces response body delivery according to download bandwidth. |
+| `upload_kbps` / `uploadKbps` | `int \| None` | Paces request body delivery according to upload bandwidth. |
+| `packet_loss_percent` / `packetLossPercent` | `0..=100` | Deterministically drops requests with HTTP `503` (`x-oxium-network-condition: packet_loss`). |
+
+---
+
+## Examples
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    from oxium import expect
+
+    def test_offline_and_slow_3g(app, net):
+        # 1. Full offline banner
+        net.set_conditions(offline=True)
+        app.id("refresh_btn").tap()
+        expect(app.text("You are offline")).to_be_visible()
+
+        # 2. Slow 3G with packet loss
+        net.set_conditions(
+            offline=False,
+            latency_ms=600,
+            download_kbps=400,
+            upload_kbps=150,
+            packet_loss_percent=20,
+        )
+        app.id("retry_btn").tap()
+
+        # 3. Restore normal speed
+        net.clear_conditions()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    net.setConditions({ offline: true });
+    await app.id("refresh_btn").tap();
+    await expect(app.text("You are offline")).toBeVisible();
+
+    net.setConditions({
+      offline: false,
+      latencyMs: 600,
+      downloadKbps: 400,
+      uploadKbps: 150,
+      packetLossPercent: 20,
+    });
+    await app.id("retry_btn").tap();
+
+    net.clearConditions();
+    ```
+  </TabItem>
+</Tabs>

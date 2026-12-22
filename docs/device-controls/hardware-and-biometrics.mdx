@@ -1,0 +1,78 @@
+---
+title: Hardware, Power & Biometrics
+description: Test push notifications, notification shade, lock/unlock, battery levels, Wi-Fi/cellular/airplane connectivity, and biometric prompts.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Push Notifications
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python">
+    ```python
+    # Simulated APNs payload on iOS Simulator (`xcrun simctl push`)
+    app.send_push_notification({
+        "aps": {
+            "alert": {"title": "Order Shipped", "body": "ORD-2049 is on the way"},
+            "badge": 1,
+        },
+        "order_id": "ORD-2049",
+    })
+
+    # Expand notification shade on Android (`cmd statusbar expand-notifications`)
+    app.open_notifications()
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    ```ts
+    await app.sendPushNotification({
+      aps: { alert: { title: "Order Shipped", body: "ORD-2049 is on the way" } },
+      order_id: "ORD-2049",
+    });
+    await app.openNotifications();
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## Lock & Unlock Screen (Android)
+
+```python
+app.lock()    # KEYCODE_SLEEP (223)
+app.unlock()  # KEYCODE_WAKEUP (224) + wm dismiss-keyguard
+```
+
+---
+
+## Battery & Connectivity Overrides (Android)
+
+```python
+# Low-battery warning test
+app.set_battery(15, charging=False)
+
+# Toggle radios individually
+app.set_connectivity(wifi=False, cellular=True, airplane=False)
+app.set_connectivity(airplane=True)
+app.set_connectivity(airplane=False, wifi=True, cellular=True)
+```
+
+---
+
+## Biometrics (Face ID / Touch ID / Fingerprint)
+
+```python
+def test_biometric_login(app):
+    app.set_biometric_enrolled(True)
+    app.id("biometric_login_btn").tap()
+
+    # Simulate failed match first, then successful match
+    app.biometric_match(success=False)
+    expect(app.text_contains("Try again")).to_be_visible()
+
+    app.biometric_match(success=True)
+    expect(app.id("dashboard_root")).to_be_visible()
+```
+
+- **iOS Simulator:** Dispatches `com.apple.BiometricKit` notifications via `simctl spawn <udid> notifyutil`.
+- **Android:** Invokes `cmd fingerprint touch <id>` via ADB shell.

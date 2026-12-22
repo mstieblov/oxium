@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -8,10 +9,11 @@ use http::Request;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use oxium_protocol::{
-    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, ExpectCondition, NodeBuilder,
-    Opcode, PlatformKind, QuiescenceMode, ROI_LUMA_CELLS, RecordedTouchEvent, RectI16, Selector,
-    UiArenaSnapshot, UiRole, WireFrame, compute_roi_bounds, flags, is_roi_luma_settled,
-    node_flags, read_frame, render_arena_wireframe_png, synthesize_resilient_selector, write_frame,
+    ActionRequest, ActionResponse, AppState, AtomicAction, DeviceHandshake, DeviceOrientation,
+    ExpectCondition, NodeBuilder, Opcode, PlatformKind, QuiescenceMode, ROI_LUMA_CELLS,
+    RecordedTouchEvent, RectI16, Selector, UiArenaSnapshot, UiRole, WireFrame, compute_roi_bounds,
+    flags, is_roi_luma_settled, node_flags, read_frame, render_arena_wireframe_png,
+    synthesize_resilient_selector, write_frame,
 };
 use parking_lot::Mutex;
 use regex::Regex;
@@ -129,13 +131,284 @@ where
     }
 }
 
+#[derive(Clone, Debug)]
+struct VirtualEnvState {
+    permissions: HashSet<String>,
+    orientation: DeviceOrientation,
+    files: HashMap<String, Vec<u8>>,
+    media: Vec<String>,
+    installed_apps: HashSet<String>,
+    app_states: HashMap<String, AppState>,
+    appearance_dark: bool,
+    font_scale: f32,
+    locale: String,
+    timezone: String,
+    location: Option<(f64, f64)>,
+    clipboard: String,
+    keyboard_visible: bool,
+    biometric_enrolled: bool,
+    battery_level: u8,
+    battery_charging: bool,
+    wifi_enabled: bool,
+    cellular_enabled: bool,
+    airplane_mode: bool,
+    locked: bool,
+    notifications: Vec<String>,
+    active_context: String,
+    webview_contexts: Vec<String>,
+}
+
+impl Default for VirtualEnvState {
+    fn default() -> Self {
+        let mut installed_apps = HashSet::new();
+        installed_apps.insert("com.example.shop".to_owned());
+        let mut app_states = HashMap::new();
+        app_states.insert("com.example.shop".to_owned(), AppState::RunningInForeground);
+        Self {
+            permissions: HashSet::new(),
+            orientation: DeviceOrientation::Portrait,
+            files: HashMap::new(),
+            media: Vec::new(),
+            installed_apps,
+            app_states,
+            appearance_dark: false,
+            font_scale: 1.0,
+            locale: "en-US".to_owned(),
+            timezone: "UTC".to_owned(),
+            location: None,
+            clipboard: String::new(),
+            keyboard_visible: false,
+            biometric_enrolled: false,
+            battery_level: 100,
+            battery_charging: true,
+            wifi_enabled: true,
+            cellular_enabled: true,
+            airplane_mode: false,
+            locked: false,
+            notifications: Vec::new(),
+            active_context: "NATIVE".to_owned(),
+            webview_contexts: Vec::new(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct VirtualDeviceController {
     state: Arc<Mutex<VirtualScreen>>,
+    env: Arc<Mutex<VirtualEnvState>>,
     touch_tx: mpsc::UnboundedSender<(i16, i16, AtomicAction)>,
 }
 
 impl VirtualDeviceController {
+    pub fn grant_permission(&self, permission: &str) {
+        self.env.lock().permissions.insert(permission.to_owned());
+    }
+
+    pub fn revoke_permission(&self, permission: &str) {
+        self.env.lock().permissions.remove(permission);
+    }
+
+    pub fn reset_permissions(&self) {
+        self.env.lock().permissions.clear();
+    }
+
+    pub fn has_permission(&self, permission: &str) -> bool {
+        self.env.lock().permissions.contains(permission)
+    }
+
+    pub fn set_orientation(&self, orientation: DeviceOrientation) {
+        self.env.lock().orientation = orientation;
+    }
+
+    pub fn get_orientation(&self) -> DeviceOrientation {
+        self.env.lock().orientation
+    }
+
+    pub fn push_file(&self, remote_path: &str, bytes: Vec<u8>) {
+        self.env.lock().files.insert(remote_path.to_owned(), bytes);
+    }
+
+    pub fn pull_file(&self, remote_path: &str) -> Option<Vec<u8>> {
+        self.env.lock().files.get(remote_path).cloned()
+    }
+
+    pub fn add_media(&self, path: &str) -> String {
+        let mut guard = self.env.lock();
+        guard.media.push(path.to_owned());
+        path.to_owned()
+    }
+
+    pub fn media_files(&self) -> Vec<String> {
+        self.env.lock().media.clone()
+    }
+
+    pub fn install_app(&self, app_id: &str) {
+        let mut guard = self.env.lock();
+        guard.installed_apps.insert(app_id.to_owned());
+        guard.app_states.insert(app_id.to_owned(), AppState::NotRunning);
+    }
+
+    pub fn uninstall_app(&self, app_id: &str) {
+        let mut guard = self.env.lock();
+        guard.installed_apps.remove(app_id);
+        guard.app_states.insert(app_id.to_owned(), AppState::NotInstalled);
+    }
+
+    pub fn is_app_installed(&self, app_id: &str) -> bool {
+        self.env.lock().installed_apps.contains(app_id)
+    }
+
+    pub fn set_app_state(&self, app_id: &str, state: AppState) {
+        let mut guard = self.env.lock();
+        if state != AppState::NotInstalled {
+            guard.installed_apps.insert(app_id.to_owned());
+        }
+        guard.app_states.insert(app_id.to_owned(), state);
+    }
+
+    pub fn get_app_state(&self, app_id: &str) -> AppState {
+        let guard = self.env.lock();
+        if !guard.installed_apps.contains(app_id) {
+            return AppState::NotInstalled;
+        }
+        guard
+            .app_states
+            .get(app_id)
+            .copied()
+            .unwrap_or(AppState::NotRunning)
+    }
+
+    pub fn set_appearance(&self, dark: bool) {
+        self.env.lock().appearance_dark = dark;
+    }
+
+    pub fn is_dark_mode(&self) -> bool {
+        self.env.lock().appearance_dark
+    }
+
+    pub fn set_font_scale(&self, scale: f32) {
+        self.env.lock().font_scale = scale.clamp(0.5, 3.0);
+    }
+
+    pub fn font_scale(&self) -> f32 {
+        self.env.lock().font_scale
+    }
+
+    pub fn set_locale(&self, locale: &str) {
+        self.env.lock().locale = locale.to_owned();
+    }
+
+    pub fn locale(&self) -> String {
+        self.env.lock().locale.clone()
+    }
+
+    pub fn set_timezone(&self, tz: &str) {
+        self.env.lock().timezone = tz.to_owned();
+    }
+
+    pub fn timezone(&self) -> String {
+        self.env.lock().timezone.clone()
+    }
+
+    pub fn set_location(&self, lat: f64, lon: f64) {
+        self.env.lock().location = Some((lat, lon));
+    }
+
+    pub fn clear_location(&self) {
+        self.env.lock().location = None;
+    }
+
+    pub fn location(&self) -> Option<(f64, f64)> {
+        self.env.lock().location
+    }
+
+    pub fn set_clipboard(&self, text: &str) {
+        self.env.lock().clipboard = text.to_owned();
+    }
+
+    pub fn get_clipboard(&self) -> String {
+        self.env.lock().clipboard.clone()
+    }
+
+    pub fn set_keyboard_visible(&self, visible: bool) {
+        self.env.lock().keyboard_visible = visible;
+    }
+
+    pub fn is_keyboard_visible(&self) -> bool {
+        self.env.lock().keyboard_visible
+    }
+
+    pub fn set_biometric_enrolled(&self, enrolled: bool) {
+        self.env.lock().biometric_enrolled = enrolled;
+    }
+
+    pub fn is_biometric_enrolled(&self) -> bool {
+        self.env.lock().biometric_enrolled
+    }
+
+    pub fn set_battery(&self, level: u8, charging: bool) {
+        let mut g = self.env.lock();
+        g.battery_level = level.min(100);
+        g.battery_charging = charging;
+    }
+
+    pub fn battery(&self) -> (u8, bool) {
+        let g = self.env.lock();
+        (g.battery_level, g.battery_charging)
+    }
+
+    pub fn set_connectivity(&self, wifi: Option<bool>, cellular: Option<bool>, airplane: Option<bool>) {
+        let mut g = self.env.lock();
+        if let Some(w) = wifi {
+            g.wifi_enabled = w;
+        }
+        if let Some(c) = cellular {
+            g.cellular_enabled = c;
+        }
+        if let Some(a) = airplane {
+            g.airplane_mode = a;
+        }
+    }
+
+    pub fn connectivity(&self) -> (bool, bool, bool) {
+        let g = self.env.lock();
+        (g.wifi_enabled, g.cellular_enabled, g.airplane_mode)
+    }
+
+    pub fn set_locked(&self, locked: bool) {
+        self.env.lock().locked = locked;
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.env.lock().locked
+    }
+
+    pub fn push_notification(&self, payload_json: &str) {
+        self.env.lock().notifications.push(payload_json.to_owned());
+    }
+
+    pub fn notifications(&self) -> Vec<String> {
+        self.env.lock().notifications.clone()
+    }
+
+    pub fn set_webview_contexts(&self, contexts: Vec<String>) {
+        self.env.lock().webview_contexts = contexts;
+    }
+
+    pub fn contexts(&self) -> Vec<String> {
+        let mut out = vec!["NATIVE".to_owned()];
+        out.extend(self.env.lock().webview_contexts.iter().cloned());
+        out
+    }
+
+    pub fn set_active_context(&self, ctx: &str) {
+        self.env.lock().active_context = ctx.to_owned();
+    }
+
+    pub fn active_context(&self) -> String {
+        self.env.lock().active_context.clone()
+    }
+
     /// Simulates a human tester interacting directly with the screen during `oxium record`.
     pub async fn simulate_human_gesture(&self, x: i16, y: i16, action: AtomicAction) {
         let _ = self.touch_tx.send((x, y, action));
@@ -211,6 +484,7 @@ where
         anim_offset_y: 16, // Starts mid-transition to exercise the 3-frame XXH3 quiescence loop!
         error_banner: None,
     }));
+    let env = Arc::new(Mutex::new(VirtualEnvState::default()));
     let sim = Arc::new(Mutex::new(VisualQuiescenceSim::default()));
     let (touch_tx, mut touch_rx) = mpsc::unbounded_channel::<(i16, i16, AtomicAction)>();
 
@@ -327,7 +601,7 @@ where
         }
     });
 
-    VirtualDeviceController { state, touch_tx }
+    VirtualDeviceController { state, env, touch_tx }
 }
 
 /// Deterministic on-device state machine implementing Tier 1 (structural hash, occlusion check,
@@ -835,7 +1109,7 @@ async fn apply_interaction(
 ) {
     let tid = arena.node_test_id(idx).unwrap_or("");
     match action {
-        AtomicAction::TypeText { text, clear_first } => {
+        AtomicAction::TypeText { text, clear_first, .. } => {
             let mut guard = state.lock();
             if let VirtualScreen::Login { email, .. } = &mut *guard
                 && tid.ends_with("email_input")
@@ -1353,6 +1627,7 @@ mod tests {
             action: AtomicAction::TypeText {
                 text: "blocked@example.com".into(),
                 clear_first: true,
+                ime_action: None,
             },
             timeout_ms: 120,
             quiescence_frames: 2,

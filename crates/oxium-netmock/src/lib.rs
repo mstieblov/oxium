@@ -9,8 +9,9 @@ pub use websocket::{
     CapturedWsFrame, WsDirection, WsHub, WsMockChannel, WsServerCommand, compute_ws_accept_key,
 };
 pub use wiremock::{
-    CapturedExchange, IncomingRequestView, NetworkMode, ResolvedMockResponse, ValueMatcher,
-    WireMockError, WireMockMapping, WireMockRequestPattern, WireMockResponseDef, WireMockStore,
+    CapturedExchange, IncomingRequestView, NetworkConditions, NetworkMode, ResolvedMockResponse,
+    ValueMatcher, WireMockError, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
+    WireMockStore,
 };
 
 #[cfg(test)]

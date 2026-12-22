@@ -110,6 +110,20 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Device Controls & Scenarios',
+          items: [
+            { label: 'Overview & Support Matrix', slug: 'guides/device-controls-and-scenarios' },
+            { label: 'Permissions Handling', slug: 'device-controls/permissions' },
+            { label: 'Files & Media Upload', slug: 'device-controls/files-and-media' },
+            { label: 'Orientation, Lifecycle & Metadata', slug: 'device-controls/orientation-and-lifecycle' },
+            { label: 'Network Conditions & Throttling', slug: 'device-controls/network-conditions' },
+            { label: 'Appearance, Locale & Geolocation', slug: 'device-controls/environment' },
+            { label: 'Hardware, Power & Biometrics', slug: 'device-controls/hardware-and-biometrics' },
+            { label: 'Queries, Gestures, Clipboard & Visual Diff', slug: 'device-controls/queries-and-gestures' },
+            { label: 'WebView & Hybrid Contexts', slug: 'device-controls/webview' },
+          ],
+        },
+        {
           label: 'CI & Advisors',
           items: [
             { label: 'GitHub Actions CI', slug: 'ci/github-actions' },

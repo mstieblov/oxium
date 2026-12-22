@@ -406,6 +406,35 @@ async fn dispatch_http_exchange(
         .map(|c| c.to_bytes())
         .unwrap_or_default();
 
+    let cond = store.conditions();
+    if cond.offline {
+        let body = r#"{"error":"oxium_network_offline","message":"simulated offline mode active"}"#;
+        return Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .header("content-type", "application/json")
+            .header("x-oxium-network-condition", "offline")
+            .body(Full::new(Bytes::from_static(body.as_bytes())))
+            .unwrap();
+    }
+    if store.should_drop_for_packet_loss(cond.packet_loss_percent) {
+        let body = r#"{"error":"oxium_packet_loss","message":"simulated packet loss"}"#;
+        return Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .header("content-type", "application/json")
+            .header("x-oxium-network-condition", "packet_loss")
+            .body(Full::new(Bytes::from_static(body.as_bytes())))
+            .unwrap();
+    }
+    let mut throttle_ms = cond.latency_ms;
+    if let Some(up_kbps) = cond.upload_kbps.filter(|&k| k > 0) {
+        let bytes_per_ms = (u64::from(up_kbps) * 1000 / 8).max(1) / 1000;
+        let denom = bytes_per_ms.max(1);
+        throttle_ms = throttle_ms.saturating_add((req_body_bytes.len() as u64) / denom);
+    }
+    if throttle_ms > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(throttle_ms)).await;
+    }
+
     let mode = store.mode();
     if mode != NetworkMode::Passthrough {
         let view = IncomingRequestView {
@@ -419,6 +448,14 @@ async fn dispatch_http_exchange(
         if let Some(mock) = store.match_request(&view) {
             if mock.delay_ms > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(mock.delay_ms)).await;
+            }
+            if let Some(down_kbps) = cond.download_kbps.filter(|&k| k > 0) {
+                let bytes_per_ms = (u64::from(down_kbps) * 1000 / 8) / 1000;
+                let denom = bytes_per_ms.max(1);
+                let dl_ms = (mock.body.len() as u64) / denom;
+                if dl_ms > 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(dl_ms)).await;
+                }
             }
 
             let mut builder = Response::builder().status(mock.status);

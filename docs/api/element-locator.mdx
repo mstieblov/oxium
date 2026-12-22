@@ -214,3 +214,24 @@ Moves Android TV / D-pad focus by pressing `key` (default `"dpad_down"`) up to `
 ## Visibility Helpers (Python)
 
 In Python, `ElementLocator` also provides shorthand `.assert_visible(timeout_ms=None)` and `.assert_not_visible(timeout_ms=None)`. Across both Python and TypeScript, prefer `expect(locator).to_be_visible()` / `await expect(locator).toBeVisible()` for consistency with all other assertions.
+
+---
+
+## Element Queries & Advanced Gestures
+
+### Element Queries (Arena-backed)
+
+- `info()` — Returns `{count, visible, enabled, checked, focused, text, label, bounds}` from a live `UiArenaSnapshot` (in Node: `session.queryElementJson(selectorJson)`).
+- `text() -> str | None`
+- `is_visible() -> bool`
+- `is_enabled() -> bool`
+- `is_checked() -> bool`
+- `count() -> int`
+- `bounds() -> dict[str, int] | None`
+
+### Advanced Gestures & Inputs
+
+- `type_text(text, *, clear_first=True, ime_action=None, timeout_ms=None)` — Optional `ime_action`: `"done"`, `"search"`, `"next"`, `"send"`, `"go"`.
+- `pinch(scale, *, duration_ms=300, timeout_ms=None)` — Two-finger pinch/zoom (`2.0` = zoom in 200%, `0.5` = zoom out 50%).
+- `drag_to(target, *, duration_ms=400, timeout_ms=None)` — Drag from this element to `target`.
+- `set_value(value, *, timeout_ms=None)` — Set slider, stepper, or picker value.

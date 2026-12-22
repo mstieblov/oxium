@@ -359,6 +359,7 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                         AtomicAction::TypeText {
                             text: "sdet@enterprise.io".into(),
                             clear_first: true,
+                            ime_action: None,
                         },
                     )
                     .await;

@@ -13,9 +13,9 @@ pub use frame::{
     WireFrame, flags, read_frame, write_frame,
 };
 pub use rpc::{
-    ActionRequest, ActionResponse, AtomicAction, DeviceHandshake, ExpectCondition,
-    NetworkExpectation, PlatformKind, QuiescenceMode, RecordedTouchEvent,
-    default_visual_settle_cap_ms,
+    ActionRequest, ActionResponse, AppState, AtomicAction, DeviceHandshake, DeviceKey,
+    DeviceOrientation, ElementInfo, ExpectCondition, ImeAction, NetworkExpectation, PlatformKind,
+    QuiescenceMode, RecordedTouchEvent, default_visual_settle_cap_ms,
 };
 pub use selector::{Selector, synthesize_resilient_selector};
 pub use screenshot::render_arena_wireframe_png;

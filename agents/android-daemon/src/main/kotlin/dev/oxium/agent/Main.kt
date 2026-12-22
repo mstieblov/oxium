@@ -1261,6 +1261,34 @@ object Main {
                             val preHash = snap.structuralHash
                             injectRotaryScroll(uiAuto, delta.toFloat())
                             waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "hide_keyboard") {
+                            if (hasVisibleImeWindow(uiAuto)) {
+                                val preHash = snap.structuralHash
+                                uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                                waitPostGestureSettle(uiAuto, preHash)
+                            }
+                        } else if (op == "tap_at") {
+                            val x = actionObj.optInt("x", 0).toFloat()
+                            val y = actionObj.optInt("y", 0).toFloat()
+                            val preHash = snap.structuralHash
+                            injectTap(uiAuto, x, y)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "long_press_at") {
+                            val x = actionObj.optInt("x", 0).toFloat()
+                            val y = actionObj.optInt("y", 0).toFloat()
+                            val duration = actionObj.optLong("duration_ms", 600L)
+                            val preHash = snap.structuralHash
+                            injectHold(uiAuto, x, y, duration)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "swipe_at") {
+                            val x1 = actionObj.optInt("x1", 0).toFloat()
+                            val y1 = actionObj.optInt("y1", 0).toFloat()
+                            val x2 = actionObj.optInt("x2", 0).toFloat()
+                            val y2 = actionObj.optInt("y2", 0).toFloat()
+                            val duration = actionObj.optLong("duration_ms", 300L)
+                            val preHash = snap.structuralHash
+                            injectSwipe(uiAuto, x1, y1, x2, y2, duration)
+                            waitPostGestureSettle(uiAuto, preHash)
                         }
                         return buildActionResponseJson(
                             ok = true,
@@ -1557,7 +1585,8 @@ object Main {
         actionObj: JSONObject
     ): EvalOutcome {
         val op = actionObj.getString("op")
-        if (op == "press_back" || op == "press_key" || op == "rotary_scroll") {
+        if (op == "press_back" || op == "press_key" || op == "rotary_scroll" ||
+            op == "hide_keyboard" || op == "tap_at" || op == "long_press_at" || op == "swipe_at") {
             return EvalOutcome(satisfiedNoElement = true)
         }
 
@@ -1721,6 +1750,47 @@ object Main {
                 val duration = actionObj.optLong("duration_ms", 250L)
                 injectSwipe(uiAuto, cx, cy, cx + dx, cy + dy, duration)
             }
+            "pinch" -> {
+                val scalePct = actionObj.optInt("scale_percent", 150).coerceIn(10, 500)
+                val duration = actionObj.optLong("duration_ms", 300L).coerceIn(80L, 3000L)
+                val span = (minOf(target.bounds.width(), target.bounds.height()) * 0.3f).coerceIn(60f, 320f)
+                val scale = scalePct / 100f
+                injectPinch(uiAuto, cx, cy, span, (span * scale).coerceIn(20f, 600f), duration)
+            }
+            "drag_to" -> {
+                val dstSelector = actionObj.optJSONObject("target")
+                val duration = actionObj.optLong("duration_ms", 400L).coerceIn(120L, 4000L)
+                if (dstSelector != null) {
+                    val snap = captureLiveSnapshot(uiAuto, retainRefs = false)
+                    val dstMatches = resolveSelector(snap, dstSelector)
+                    val dstIdx = dstMatches.firstOrNull()
+                        ?: throw IllegalStateException("drag_to target selector did not match any visible element")
+                    val dstNode = snap.nodes[dstIdx]
+                    injectSwipe(uiAuto, cx, cy, dstNode.bounds.centerX().toFloat(), dstNode.bounds.centerY().toFloat(), duration)
+                }
+            }
+            "set_value" -> {
+                val valueStr = actionObj.optString("value", "")
+                val live = target.liveRef
+                val floatVal = valueStr.toFloatOrNull()
+                if (live != null && floatVal != null && Build.VERSION.SDK_INT >= 24) {
+                    val args = Bundle().apply {
+                        putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, floatVal)
+                    }
+                    val ok = live.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
+                    if (!ok) {
+                        val txtArgs = Bundle().apply {
+                            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, valueStr)
+                        }
+                        live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, txtArgs)
+                    }
+                } else if (live != null) {
+                    val txtArgs = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, valueStr)
+                    }
+                    live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, txtArgs)
+                }
+            }
             "type_text" -> {
                 val text = actionObj.getString("text")
                 val clearFirst = actionObj.optBoolean("clear_first", true)
@@ -1763,11 +1833,25 @@ object Main {
                     }
                     live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
-                // Dismiss soft keyboard if `type_text` opened it so bottom tabs & submit buttons are never occluded
-                Thread.sleep(45L)
-                if (!hadImeBefore && hasVisibleImeWindow(uiAuto)) {
-                    uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                // Trigger optional IME action (done / search / next / send / go) before dismissing keyboard
+                val imeAction = actionObj.optString("ime_action", "").takeIf { !actionObj.isNull("ime_action") && it.isNotEmpty() }
+                if (imeAction != null) {
+                    val sentIme = if (Build.VERSION.SDK_INT >= 30 && live != null) {
+                        live.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    } else {
+                        false
+                    }
+                    if (!sentIme) {
+                        injectKeyPress(uiAuto, KeyEvent.KEYCODE_ENTER, 20L)
+                    }
                     Thread.sleep(60L)
+                } else {
+                    // Dismiss soft keyboard if `type_text` opened it so bottom tabs & submit buttons are never occluded
+                    Thread.sleep(45L)
+                    if (!hadImeBefore && hasVisibleImeWindow(uiAuto)) {
+                        uiAuto.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                        Thread.sleep(60L)
+                    }
                 }
             }
             "clear_text" -> {
@@ -1960,6 +2044,58 @@ object Main {
         }
         uiAuto.injectInputEvent(up, true)
         up.recycle()
+    }
+
+    private fun injectPinch(
+        uiAuto: UiAutomation,
+        cx: Float,
+        cy: Float,
+        startHalfSpan: Float,
+        endHalfSpan: Float,
+        durationMs: Long
+    ) {
+        val steps = (durationMs / 16L).toInt().coerceIn(5, 60)
+        val stepSleep = (durationMs / steps).coerceAtLeast(4L)
+        val downTime = SystemClock.uptimeMillis()
+
+        val p0Props = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        val p1Props = MotionEvent.PointerProperties().apply { id = 1; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        val props = arrayOf(p0Props, p1Props)
+
+        fun coords(halfSpan: Float): Array<MotionEvent.PointerCoords> {
+            val c0 = MotionEvent.PointerCoords().apply { x = cx - halfSpan; y = cy; pressure = 1f; size = 1f }
+            val c1 = MotionEvent.PointerCoords().apply { x = cx + halfSpan; y = cy; pressure = 1f; size = 1f }
+            return arrayOf(c0, c1)
+        }
+
+        val cStart = coords(startHalfSpan)
+        val down0 = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 1, arrayOf(p0Props), arrayOf(cStart[0]), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        uiAuto.injectInputEvent(down0, true)
+        down0.recycle()
+
+        val p1DownAction = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        val down1 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), p1DownAction, 2, props, cStart, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        uiAuto.injectInputEvent(down1, true)
+        down1.recycle()
+
+        for (s in 1..steps) {
+            Thread.sleep(stepSleep)
+            val t = s.toFloat() / steps.toFloat()
+            val span = startHalfSpan + (endHalfSpan - startHalfSpan) * t
+            val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 2, props, coords(span), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            uiAuto.injectInputEvent(move, true)
+            move.recycle()
+        }
+
+        val cEnd = coords(endHalfSpan)
+        val p1UpAction = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        val up1 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), p1UpAction, 2, props, cEnd, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        uiAuto.injectInputEvent(up1, true)
+        up1.recycle()
+
+        val up0 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 1, arrayOf(p0Props), arrayOf(cEnd[0]), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        uiAuto.injectInputEvent(up0, true)
+        up0.recycle()
     }
 
     private fun mapDeviceKeyCode(name: String): Int? = when (name) {

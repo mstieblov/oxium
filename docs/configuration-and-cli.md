@@ -20,12 +20,17 @@ package = "com.example.shop"
 apk = "artifacts/app-qa.apk"
 clear_state_each_test = true
 disable_animations = true      # Sets window/transition/animator scales to 0.0 via ADB
+permissions = [                # Auto-granted on launch and re-applied after clear_state
+  "android.permission.CAMERA",
+  "android.permission.POST_NOTIFICATIONS",
+]
 
 [app.ios]
 bundle_id = "com.example.shop"
 app_path = "artifacts/Shop.app"
 simulator_device = "iPhone 16"
 simulator_os = "18.2"
+permissions = ["camera", "photos", "location"] # Granted via `simctl privacy grant`
 
 [network]
 # "passthrough" = observe only | "hybrid" = NetMock stubs + live fallback | "hermetic" = block unmocked (599)

@@ -3,8 +3,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
-use oxium_netmock::{NetworkMode, WireMockMapping, WsServerCommand};
-use oxium_protocol::{AtomicAction, NetworkExpectation, Selector};
+use oxium_netmock::{NetworkConditions, NetworkMode, WireMockMapping, WsServerCommand};
+use oxium_protocol::{AtomicAction, DeviceOrientation, NetworkExpectation, PlatformKind, Selector};
 use oxium_recorder::CausalRecorder;
 use pyo3::exceptions::{PyAssertionError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -53,6 +53,36 @@ impl PyOxiumSession {
     #[getter]
     pub fn device_id(&self) -> String {
         self.inner.handshake().device_id.clone()
+    }
+
+    #[getter]
+    pub fn platform(&self) -> String {
+        match self.inner.handshake().platform {
+            PlatformKind::Android => "android",
+            PlatformKind::Ios => "ios",
+            PlatformKind::VirtualLoopback => "virtual_loopback",
+        }
+        .to_owned()
+    }
+
+    #[getter]
+    pub fn os_version(&self) -> String {
+        self.inner.handshake().os_version.clone()
+    }
+
+    #[getter]
+    pub fn screen_width(&self) -> u16 {
+        self.inner.handshake().screen_width
+    }
+
+    #[getter]
+    pub fn screen_height(&self) -> u16 {
+        self.inner.handshake().screen_height
+    }
+
+    #[getter]
+    pub fn agent_version(&self) -> String {
+        self.inner.handshake().agent_version.clone()
     }
 
     #[getter]
@@ -265,6 +295,221 @@ impl PyOxiumSession {
         Ok(())
     }
 
+    #[pyo3(signature = (offline = false, latency_ms = 0, download_kbps = None, upload_kbps = None, packet_loss_percent = 0))]
+    pub fn set_network_conditions(
+        &self,
+        offline: bool,
+        latency_ms: u64,
+        download_kbps: Option<u32>,
+        upload_kbps: Option<u32>,
+        packet_loss_percent: u8,
+    ) {
+        self.inner.set_network_conditions(NetworkConditions {
+            offline,
+            latency_ms,
+            download_kbps,
+            upload_kbps,
+            packet_loss_percent,
+        });
+    }
+
+    pub fn clear_network_conditions(&self) {
+        self.inner.clear_network_conditions();
+    }
+
+    pub fn set_appearance(&self, py: Python<'_>, mode: &str) -> PyResult<()> {
+        let dark = match mode.trim().to_ascii_lowercase().as_str() {
+            "dark" => true,
+            "light" => false,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "invalid appearance '{other}' (expected 'dark' or 'light')"
+                )));
+            }
+        };
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_appearance(dark)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_font_scale(&self, py: Python<'_>, scale: f32) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_font_scale(scale)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_locale(&self, py: Python<'_>, locale: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let loc = locale.to_owned();
+        py.detach(|| rt.block_on(inner.set_locale(&loc)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_timezone(&self, py: Python<'_>, tz: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let t = tz.to_owned();
+        py.detach(|| rt.block_on(inner.set_timezone(&t)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_location(&self, py: Python<'_>, lat: f64, lon: f64) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_location(lat, lon)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn clear_location(&self, py: Python<'_>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.clear_location()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (payload_json, app_id = None))]
+    pub fn send_push_notification(
+        &self,
+        py: Python<'_>,
+        payload_json: &str,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let payload = payload_json.to_owned();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.send_push_notification(&payload, owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn open_notifications(&self, py: Python<'_>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.open_notifications()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn lock_device(&self, py: Python<'_>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.lock_device()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn unlock_device(&self, py: Python<'_>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.unlock_device()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_battery(&self, py: Python<'_>, level: u8, charging: bool) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_battery(level, charging)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (wifi = None, cellular = None, airplane = None))]
+    pub fn set_connectivity(
+        &self,
+        py: Python<'_>,
+        wifi: Option<bool>,
+        cellular: Option<bool>,
+        airplane: Option<bool>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_connectivity(wifi, cellular, airplane)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_biometric_enrolled(&self, py: Python<'_>, enrolled: bool) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_biometric_enrolled(enrolled)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn biometric_match(&self, py: Python<'_>, success: bool) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.biometric_match(success)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_clipboard(&self, py: Python<'_>, text: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let t = text.to_owned();
+        py.detach(|| rt.block_on(inner.set_clipboard(&t)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn get_clipboard(&self, py: Python<'_>) -> PyResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.get_clipboard()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn is_keyboard_visible(&self, py: Python<'_>) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.is_keyboard_visible()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn hide_keyboard(&self, py: Python<'_>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.hide_keyboard()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn query_element_json(&self, py: Python<'_>, selector_json: &str) -> PyResult<String> {
+        let selector: Selector = serde_json::from_str(selector_json)
+            .map_err(|e| PyValueError::new_err(format!("invalid selector json: {e}")))?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let info = py
+            .detach(|| rt.block_on(inner.query_element(&selector)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&info).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn list_contexts(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.list_contexts()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn switch_context(&self, py: Python<'_>, context: &str) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let ctx = context.to_owned();
+        py.detach(|| rt.block_on(inner.switch_context(&ctx)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (baseline_path, max_diff_ratio = 0.01))]
+    pub fn compare_screenshot_baseline(
+        &self,
+        py: Python<'_>,
+        baseline_path: &str,
+        max_diff_ratio: f64,
+    ) -> PyResult<f64> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let p = Path::new(baseline_path).to_path_buf();
+        py.detach(|| rt.block_on(inner.compare_screenshot_baseline(&p, max_diff_ratio)))
+            .map_err(|e| PyAssertionError::new_err(e.to_string()))
+    }
+
     pub fn reset_test_scope(&self) {
         self.inner.reset_test_scope();
     }
@@ -314,6 +559,173 @@ impl PyOxiumSession {
         let owned = url.to_owned();
         py.detach(|| rt.block_on(inner.open_deep_link(&owned)))
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (permission, app_id = None))]
+    pub fn grant_permission(
+        &self,
+        py: Python<'_>,
+        permission: &str,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let perm = permission.to_owned();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.grant_permission(&perm, owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (permission, app_id = None))]
+    pub fn revoke_permission(
+        &self,
+        py: Python<'_>,
+        permission: &str,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let perm = permission.to_owned();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.revoke_permission(&perm, owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None, service = None))]
+    pub fn reset_permissions(
+        &self,
+        py: Python<'_>,
+        app_id: Option<&str>,
+        service: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned_app = app_id.map(str::to_owned);
+        let owned_svc = service.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.reset_permissions(owned_app.as_deref(), owned_svc.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_orientation(&self, py: Python<'_>, orientation: &str) -> PyResult<()> {
+        let parsed = DeviceOrientation::from_name(orientation).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "invalid orientation '{orientation}' (expected 'portrait', 'landscape', 'landscape_left', 'portrait_upside_down', or 'landscape_right')"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_orientation(parsed)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn get_orientation(&self, py: Python<'_>) -> PyResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let ori = py
+            .detach(|| rt.block_on(inner.get_orientation()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        Ok(ori.as_snake_case().to_owned())
+    }
+
+    #[pyo3(signature = (local_path, remote_path, app_id = None))]
+    pub fn push_file(
+        &self,
+        py: Python<'_>,
+        local_path: &str,
+        remote_path: &str,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let local = Path::new(local_path).to_path_buf();
+        let remote = remote_path.to_owned();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.push_file(&local, &remote, owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (remote_path, local_path, app_id = None))]
+    pub fn pull_file(
+        &self,
+        py: Python<'_>,
+        remote_path: &str,
+        local_path: &str,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let remote = remote_path.to_owned();
+        let local = Path::new(local_path).to_path_buf();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.pull_file(&remote, &local, owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (local_path, remote_dir = None))]
+    pub fn add_media(
+        &self,
+        py: Python<'_>,
+        local_path: &str,
+        remote_dir: Option<&str>,
+    ) -> PyResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let local = Path::new(local_path).to_path_buf();
+        let dir = remote_dir.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.add_media(&local, dir.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (duration_ms = None, app_id = None))]
+    pub fn send_to_background(
+        &self,
+        py: Python<'_>,
+        duration_ms: Option<u64>,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.send_to_background(duration_ms, owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn activate_app(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.activate_app(owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn uninstall_app(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.uninstall_app(owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn is_app_installed(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| rt.block_on(inner.is_app_installed(owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (app_id = None))]
+    pub fn get_app_state(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let owned_app = app_id.map(str::to_owned);
+        let state = py
+            .detach(|| rt.block_on(inner.get_app_state(owned_app.as_deref())))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        Ok(state.as_snake_case().to_owned())
     }
 
     pub fn start_recording(&self, py: Python<'_>) -> PyResult<()> {

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
-use oxium_netmock::{NetworkMode, WireMockMapping, WsServerCommand};
-use oxium_protocol::{AtomicAction, NetworkExpectation, Selector};
+use oxium_netmock::{NetworkConditions, NetworkMode, WireMockMapping, WsServerCommand};
+use oxium_protocol::{AtomicAction, DeviceOrientation, NetworkExpectation, PlatformKind, Selector};
 use oxium_recorder::CausalRecorder;
 use serde_json::json;
 
@@ -42,6 +42,36 @@ impl NativeNodeSession {
     #[napi(getter)]
     pub fn device_id(&self) -> String {
         self.inner.handshake().device_id.clone()
+    }
+
+    #[napi(getter)]
+    pub fn platform(&self) -> String {
+        match self.inner.handshake().platform {
+            PlatformKind::Android => "android",
+            PlatformKind::Ios => "ios",
+            PlatformKind::VirtualLoopback => "virtual_loopback",
+        }
+        .to_owned()
+    }
+
+    #[napi(getter)]
+    pub fn os_version(&self) -> String {
+        self.inner.handshake().os_version.clone()
+    }
+
+    #[napi(getter)]
+    pub fn screen_width(&self) -> u32 {
+        u32::from(self.inner.handshake().screen_width)
+    }
+
+    #[napi(getter)]
+    pub fn screen_height(&self) -> u32 {
+        u32::from(self.inner.handshake().screen_height)
+    }
+
+    #[napi(getter)]
+    pub fn agent_version(&self) -> String {
+        self.inner.handshake().agent_version.clone()
     }
 
     #[napi(getter)]
@@ -208,6 +238,231 @@ impl NativeNodeSession {
     }
 
     #[napi]
+    pub fn set_network_conditions(
+        &self,
+        offline: Option<bool>,
+        latency_ms: Option<u32>,
+        download_kbps: Option<u32>,
+        upload_kbps: Option<u32>,
+        packet_loss_percent: Option<u32>,
+    ) {
+        self.inner.set_network_conditions(NetworkConditions {
+            offline: offline.unwrap_or(false),
+            latency_ms: u64::from(latency_ms.unwrap_or(0)),
+            download_kbps,
+            upload_kbps,
+            packet_loss_percent: packet_loss_percent.unwrap_or(0).min(100) as u8,
+        });
+    }
+
+    #[napi]
+    pub fn clear_network_conditions(&self) {
+        self.inner.clear_network_conditions();
+    }
+
+    #[napi]
+    pub async fn set_appearance(&self, mode: String) -> Result<()> {
+        let dark = match mode.trim().to_ascii_lowercase().as_str() {
+            "dark" => true,
+            "light" => false,
+            other => {
+                return Err(Error::from_reason(format!(
+                    "invalid appearance '{other}' (expected 'dark' or 'light')"
+                )));
+            }
+        };
+        self.inner
+            .set_appearance(dark)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_font_scale(&self, scale: f64) -> Result<()> {
+        self.inner
+            .set_font_scale(scale as f32)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_locale(&self, locale: String) -> Result<()> {
+        self.inner
+            .set_locale(&locale)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_timezone(&self, tz: String) -> Result<()> {
+        self.inner
+            .set_timezone(&tz)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_location(&self, lat: f64, lon: f64) -> Result<()> {
+        self.inner
+            .set_location(lat, lon)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn clear_location(&self) -> Result<()> {
+        self.inner
+            .clear_location()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn send_push_notification(
+        &self,
+        payload_json: String,
+        app_id: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .send_push_notification(&payload_json, app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn open_notifications(&self) -> Result<()> {
+        self.inner
+            .open_notifications()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn lock_device(&self) -> Result<()> {
+        self.inner
+            .lock_device()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn unlock_device(&self) -> Result<()> {
+        self.inner
+            .unlock_device()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_battery(&self, level: u32, charging: bool) -> Result<()> {
+        self.inner
+            .set_battery(level.min(100) as u8, charging)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_connectivity(
+        &self,
+        wifi: Option<bool>,
+        cellular: Option<bool>,
+        airplane: Option<bool>,
+    ) -> Result<()> {
+        self.inner
+            .set_connectivity(wifi, cellular, airplane)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_biometric_enrolled(&self, enrolled: bool) -> Result<()> {
+        self.inner
+            .set_biometric_enrolled(enrolled)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn biometric_match(&self, success: bool) -> Result<()> {
+        self.inner
+            .biometric_match(success)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_clipboard(&self, text: String) -> Result<()> {
+        self.inner
+            .set_clipboard(&text)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn get_clipboard(&self) -> Result<String> {
+        self.inner
+            .get_clipboard()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn is_keyboard_visible(&self) -> Result<bool> {
+        self.inner
+            .is_keyboard_visible()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn hide_keyboard(&self) -> Result<()> {
+        self.inner
+            .hide_keyboard()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn query_element_json(&self, selector_json: String) -> Result<String> {
+        let selector: Selector = serde_json::from_str(&selector_json)
+            .map_err(|e| Error::from_reason(format!("invalid selector json: {e}")))?;
+        let info = self
+            .inner
+            .query_element(&selector)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        serde_json::to_string(&info).map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn list_contexts(&self) -> Result<Vec<String>> {
+        self.inner
+            .list_contexts()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn switch_context(&self, context: String) -> Result<()> {
+        self.inner
+            .switch_context(&context)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn compare_screenshot_baseline(
+        &self,
+        baseline_path: String,
+        max_diff_ratio: Option<f64>,
+    ) -> Result<f64> {
+        self.inner
+            .compare_screenshot_baseline(Path::new(&baseline_path), max_diff_ratio.unwrap_or(0.01))
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
     pub fn reset_test_scope(&self) {
         self.inner.reset_test_scope();
     }
@@ -255,6 +510,147 @@ impl NativeNodeSession {
             .open_deep_link(&url)
             .await
             .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn grant_permission(
+        &self,
+        permission: String,
+        app_id: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .grant_permission(&permission, app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn revoke_permission(
+        &self,
+        permission: String,
+        app_id: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .revoke_permission(&permission, app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn reset_permissions(
+        &self,
+        app_id: Option<String>,
+        service: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .reset_permissions(app_id.as_deref(), service.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn set_orientation(&self, orientation: String) -> Result<()> {
+        let parsed = DeviceOrientation::from_name(&orientation).ok_or_else(|| {
+            Error::from_reason(format!("invalid orientation '{orientation}'"))
+        })?;
+        self.inner
+            .set_orientation(parsed)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn get_orientation(&self) -> Result<String> {
+        let ori = self
+            .inner
+            .get_orientation()
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(ori.as_snake_case().to_owned())
+    }
+
+    #[napi]
+    pub async fn push_file(
+        &self,
+        local_path: String,
+        remote_path: String,
+        app_id: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .push_file(Path::new(&local_path), &remote_path, app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn pull_file(
+        &self,
+        remote_path: String,
+        local_path: String,
+        app_id: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .pull_file(&remote_path, Path::new(&local_path), app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn add_media(
+        &self,
+        local_path: String,
+        remote_dir: Option<String>,
+    ) -> Result<String> {
+        self.inner
+            .add_media(Path::new(&local_path), remote_dir.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn send_to_background(
+        &self,
+        duration_ms: Option<u32>,
+        app_id: Option<String>,
+    ) -> Result<()> {
+        self.inner
+            .send_to_background(duration_ms.map(u64::from), app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn activate_app(&self, app_id: Option<String>) -> Result<()> {
+        self.inner
+            .activate_app(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn uninstall_app(&self, app_id: Option<String>) -> Result<()> {
+        self.inner
+            .uninstall_app(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn is_app_installed(&self, app_id: Option<String>) -> Result<bool> {
+        self.inner
+            .is_app_installed(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn get_app_state(&self, app_id: Option<String>) -> Result<String> {
+        let state = self
+            .inner
+            .get_app_state(app_id.as_deref())
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(state.as_snake_case().to_owned())
     }
 
     #[napi]

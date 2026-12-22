@@ -36,6 +36,8 @@ pub enum IosError {
     XcodebuildFailed { status: String, stderr: String },
     #[error("failed to parse xcrun json: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("unsupported iOS operation: {0}")]
+    Unsupported(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -260,6 +262,227 @@ impl IosDeviceManager {
     /// Opens a custom URI scheme (`myapp://...`), Universal Link (`https://...`), or Expo Go route (`exp://127.0.0.1:8081/--/...`).
     pub async fn open_deep_link(&self, udid: &str, url: &str) -> Result<(), IosError> {
         let _ = self.run_simctl(&["openurl", udid, url]).await?;
+        Ok(())
+    }
+
+    /// Grants a privacy permission on the iOS Simulator (`simctl privacy <udid> grant <service> <bundle_id>`).
+    pub async fn grant_permission(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+        service: &str,
+    ) -> Result<(), IosError> {
+        let _ = self
+            .run_simctl(&["privacy", udid, "grant", service, bundle_id])
+            .await?;
+        Ok(())
+    }
+
+    /// Revokes a privacy permission on the iOS Simulator (`simctl privacy <udid> revoke <service> <bundle_id>`).
+    pub async fn revoke_permission(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+        service: &str,
+    ) -> Result<(), IosError> {
+        let _ = self
+            .run_simctl(&["privacy", udid, "revoke", service, bundle_id])
+            .await?;
+        Ok(())
+    }
+
+    /// Resets a privacy permission (or `"all"`) on the iOS Simulator (`simctl privacy <udid> reset <service> <bundle_id>`).
+    pub async fn reset_permissions(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+        service: Option<&str>,
+    ) -> Result<(), IosError> {
+        let svc = service.filter(|s| !s.is_empty()).unwrap_or("all");
+        let _ = self
+            .run_simctl(&["privacy", udid, "reset", svc, bundle_id])
+            .await?;
+        Ok(())
+    }
+
+    /// Adds a photo/video/contact file into the iOS Simulator library (`simctl addmedia <udid> <path>`).
+    pub async fn add_media(&self, udid: &str, local_path: &Path) -> Result<String, IosError> {
+        let p = local_path.to_string_lossy();
+        let _ = self.run_simctl(&["addmedia", udid, &p]).await?;
+        Ok(p.into_owned())
+    }
+
+    /// Resolves the app's sandboxed `data` container path on the host macOS filesystem.
+    pub async fn get_app_data_container(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+    ) -> Result<PathBuf, IosError> {
+        let out = self
+            .run_simctl(&["get_app_container", udid, bundle_id, "data"])
+            .await?;
+        let trimmed = String::from_utf8_lossy(&out).trim().to_owned();
+        if trimmed.is_empty() {
+            return Err(IosError::SimctlFailed(format!(
+                "empty data container path for {bundle_id}"
+            )));
+        }
+        Ok(PathBuf::from(trimmed))
+    }
+
+    /// Copies a host file into the app's simulator data container (e.g. `Documents/avatar.png`).
+    pub async fn push_file(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+        local_path: &Path,
+        remote_rel_path: &str,
+    ) -> Result<(), IosError> {
+        let container = self.get_app_data_container(udid, bundle_id).await?;
+        let rel = remote_rel_path.trim_start_matches('/');
+        let dest = container.join(rel);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(local_path, &dest)?;
+        Ok(())
+    }
+
+    /// Copies a file from the app's simulator data container back to the host.
+    pub async fn pull_file(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+        remote_rel_path: &str,
+        local_path: &Path,
+    ) -> Result<(), IosError> {
+        let container = self.get_app_data_container(udid, bundle_id).await?;
+        let rel = remote_rel_path.trim_start_matches('/');
+        let src = container.join(rel);
+        if let Some(parent) = local_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::copy(&src, local_path)?;
+        Ok(())
+    }
+
+    /// Uninstalls `bundle_id` from the iOS Simulator (`simctl uninstall`).
+    pub async fn uninstall_app(&self, udid: &str, bundle_id: &str) -> Result<(), IosError> {
+        let _ = self.run_simctl(&["uninstall", udid, bundle_id]).await?;
+        Ok(())
+    }
+
+    /// Returns `true` if `bundle_id` is installed on the iOS Simulator.
+    pub async fn is_app_installed(&self, udid: &str, bundle_id: &str) -> Result<bool, IosError> {
+        let output = Command::new("xcrun")
+            .args(["simctl", "get_app_container", udid, bundle_id, "app"])
+            .output()
+            .await
+            .map_err(|_| IosError::XcrunUnavailable)?;
+        Ok(output.status.success())
+    }
+
+    /// Sets iOS Simulator UI appearance (`dark` or `light`) via `simctl ui <udid> appearance`.
+    pub async fn set_appearance(&self, udid: &str, dark: bool) -> Result<(), IosError> {
+        let mode = if dark { "dark" } else { "light" };
+        let _ = self.run_simctl(&["ui", udid, "appearance", mode]).await?;
+        Ok(())
+    }
+
+    /// Sets simulated GPS coordinates on the iOS Simulator (`simctl location <udid> set <lat>,<lon>`).
+    pub async fn set_location(&self, udid: &str, lat: f64, lon: f64) -> Result<(), IosError> {
+        let coord = format!("{lat:.6},{lon:.6}");
+        let _ = self.run_simctl(&["location", udid, "set", &coord]).await?;
+        Ok(())
+    }
+
+    /// Clears simulated GPS coordinates on the iOS Simulator (`simctl location <udid> clear`).
+    pub async fn clear_location(&self, udid: &str) -> Result<(), IosError> {
+        let _ = self.run_simctl(&["location", udid, "clear"]).await?;
+        Ok(())
+    }
+
+    /// Delivers a simulated APNs push notification JSON payload via `simctl push <udid> <bundle_id> <file>`.
+    pub async fn send_push_notification(
+        &self,
+        udid: &str,
+        bundle_id: &str,
+        payload_json: &str,
+    ) -> Result<(), IosError> {
+        let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = std::env::temp_dir().join(format!("oxium-apns-{seq}.json"));
+        std::fs::write(&tmp_path, payload_json)?;
+        let res = self
+            .run_simctl(&["push", udid, bundle_id, &tmp_path.to_string_lossy()])
+            .await;
+        let _ = std::fs::remove_file(&tmp_path);
+        res.map(|_| ())
+    }
+
+    /// Sets the iOS Simulator pasteboard text (`simctl pbcopy <udid>`).
+    pub async fn set_clipboard(&self, udid: &str, text: &str) -> Result<(), IosError> {
+        use tokio::io::AsyncWriteExt;
+        let mut child = Command::new("xcrun")
+            .args(["simctl", "pbcopy", udid])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|_| IosError::XcrunUnavailable)?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(text.as_bytes()).await?;
+        }
+        let output = child.wait_with_output().await?;
+        if !output.status.success() {
+            return Err(IosError::SimctlFailed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Reads the iOS Simulator pasteboard text (`simctl pbpaste <udid>`).
+    pub async fn get_clipboard(&self, udid: &str) -> Result<String, IosError> {
+        let out = self.run_simctl(&["pbpaste", udid]).await?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// Simulates biometric enrollment or match/fail on the iOS Simulator via `notifyutil`.
+    pub async fn set_biometric_enrolled(&self, udid: &str, enrolled: bool) -> Result<(), IosError> {
+        let val = if enrolled { "1" } else { "0" };
+        let _ = self
+            .run_simctl(&[
+                "spawn",
+                udid,
+                "notifyutil",
+                "-s",
+                "com.apple.BiometricKit.enrollmentChanged",
+                val,
+            ])
+            .await?;
+        let _ = self
+            .run_simctl(&[
+                "spawn",
+                udid,
+                "notifyutil",
+                "-p",
+                "com.apple.BiometricKit.enrollmentChanged",
+            ])
+            .await?;
+        Ok(())
+    }
+
+    pub async fn biometric_match(&self, udid: &str, success: bool) -> Result<(), IosError> {
+        let event = if success {
+            "com.apple.BiometricKit_Sim.fingerTouch.match"
+        } else {
+            "com.apple.BiometricKit_Sim.fingerTouch.nomatch"
+        };
+        let _ = self
+            .run_simctl(&["spawn", udid, "notifyutil", "-p", event])
+            .await?;
         Ok(())
     }
 

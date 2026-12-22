@@ -222,12 +222,53 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                     "    {expr}.long_press(duration_ms={duration_ms})\n"
                 ));
             }
-            AtomicAction::TypeText { text, clear_first } => {
+            AtomicAction::TypeText { text, clear_first, .. } => {
                 out.push_str(&format!(
                     "    {expr}.type_text({text:?}, clear_first={})\n",
                     if *clear_first { "True" } else { "False" }
                 ));
             }
+            AtomicAction::Pinch {
+                scale_percent,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "    {expr}.pinch(scale={}, duration_ms={duration_ms})\n",
+                    (*scale_percent as f32) / 100.0
+                ));
+            }
+            AtomicAction::DragTo {
+                target,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "    {expr}.drag_to({}, duration_ms={duration_ms})\n",
+                    target.to_python_expr("app")
+                ));
+            }
+            AtomicAction::SetValue { value } => {
+                out.push_str(&format!("    {expr}.set_value({value:?})\n"));
+            }
+            AtomicAction::TapAt { x, y } => {
+                out.push_str(&format!("    app.tap_at({x}, {y})\n"));
+            }
+            AtomicAction::LongPressAt { x, y, duration_ms } => {
+                out.push_str(&format!(
+                    "    app.long_press_at({x}, {y}, duration_ms={duration_ms})\n"
+                ));
+            }
+            AtomicAction::SwipeAt {
+                x1,
+                y1,
+                x2,
+                y2,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "    app.swipe_at({x1}, {y1}, {x2}, {y2}, duration_ms={duration_ms})\n"
+                ));
+            }
+            AtomicAction::HideKeyboard => out.push_str("    app.hide_keyboard()\n"),
             AtomicAction::ClearText => out.push_str(&format!("    {expr}.clear_text()\n")),
             AtomicAction::Swipe {
                 dx,
@@ -369,11 +410,52 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
             AtomicAction::LongPress { duration_ms } => {
                 out.push_str(&format!("  await {expr}.longPress({duration_ms});\n"));
             }
-            AtomicAction::TypeText { text, clear_first } => {
+            AtomicAction::TypeText { text, clear_first, .. } => {
                 out.push_str(&format!(
                     "  await {expr}.typeText({text:?}, {{ clearFirst: {clear_first} }});\n"
                 ));
             }
+            AtomicAction::Pinch {
+                scale_percent,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "  await {expr}.pinch({}, {duration_ms});\n",
+                    (*scale_percent as f32) / 100.0
+                ));
+            }
+            AtomicAction::DragTo {
+                target,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "  await {expr}.dragTo({}, {duration_ms});\n",
+                    target.to_ts_expr("app")
+                ));
+            }
+            AtomicAction::SetValue { value } => {
+                out.push_str(&format!("  await {expr}.setValue({value:?});\n"));
+            }
+            AtomicAction::TapAt { x, y } => {
+                out.push_str(&format!("  await app.tapAt({x}, {y});\n"));
+            }
+            AtomicAction::LongPressAt { x, y, duration_ms } => {
+                out.push_str(&format!(
+                    "  await app.longPressAt({x}, {y}, {duration_ms});\n"
+                ));
+            }
+            AtomicAction::SwipeAt {
+                x1,
+                y1,
+                x2,
+                y2,
+                duration_ms,
+            } => {
+                out.push_str(&format!(
+                    "  await app.swipeAt({x1}, {y1}, {x2}, {y2}, {duration_ms});\n"
+                ));
+            }
+            AtomicAction::HideKeyboard => out.push_str("  await app.hideKeyboard();\n"),
             AtomicAction::ClearText => out.push_str(&format!("  await {expr}.clearText();\n")),
             AtomicAction::Swipe {
                 dx,
@@ -629,6 +711,7 @@ mod tests {
                 action: AtomicAction::TypeText {
                     text: "alice@corp.io".into(),
                     clear_first: true,
+                    ime_action: None,
                 },
                 selector: Selector::test_id("email"),
                 post_landmark: None,
@@ -704,6 +787,7 @@ mod tests {
                 action: AtomicAction::TypeText {
                     text: "a".into(),
                     clear_first: true,
+                    ime_action: None,
                 },
                 selector: Selector::test_id("email"),
                 post_landmark: None,
@@ -715,6 +799,7 @@ mod tests {
                 action: AtomicAction::TypeText {
                     text: "al".into(),
                     clear_first: true,
+                    ime_action: None,
                 },
                 selector: Selector::test_id("email"),
                 post_landmark: None,
@@ -726,6 +811,7 @@ mod tests {
                 action: AtomicAction::TypeText {
                     text: "alice@corp.io".into(),
                     clear_first: true,
+                    ime_action: None,
                 },
                 selector: Selector::test_id("email"),
                 post_landmark: None,
@@ -761,6 +847,7 @@ mod tests {
             AtomicAction::TypeText {
                 text: "alice@corp.io".into(),
                 clear_first: true,
+                ime_action: None,
             }
         );
         assert_eq!(art.steps[0].triggered_exchanges.len(), 1);
