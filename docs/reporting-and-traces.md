@@ -32,10 +32,24 @@ During test execution, Oxium stores step spans and lightweight PNG frame snapsho
 ## Suite-Level Reporters (`[reporting].formats`)
 
 1. **`html` (`reports/index.html`):**
-   Self-contained, single-file offline HTML Trace & Frame-Scrubber Viewer (zero external CDN requests — opens cleanly inside air-gapped enterprise CI artifact storage). Includes an interactive range slider to scrub frame-by-frame through the failure ring buffer alongside UI steps and NetMock HTTP calls.
+   Self-contained, single-file offline HTML Trace & Frame-Scrubber Viewer (zero external CDN requests — opens cleanly inside air-gapped enterprise CI artifact storage).
 2. **`junit` (`reports/junit.xml`):**
    Standard JUnit XML including `<system-out>[[ATTACHMENT|...]]</system-out>` markers recognized automatically by GitLab CI, Jenkins JUnit Attachments, and Azure DevOps.
 3. **`json` (`reports/summary.json`):**
    Machine-readable JSON report for custom Slack/Teams notifications and flakiness analytics pipelines.
 4. **`github`:**
    Emits `::error title=Oxium Mobile Failure::...` annotations on failed workflow lines and appends a Markdown summary table to `$GITHUB_STEP_SUMMARY` when running on GitHub Actions.
+
+---
+
+## Offline HTML Report Viewer
+
+Opening `reports/index.html` in any browser launches Oxium's zero-dependency flight & trace viewer:
+
+![Oxium offline HTML report viewer showing failure diagnostic, unified waterfall timeline, and frame scrubber](../assets/screenshots/report-viewer.jpg)
+
+- **Summary Header & Triage Sidebar:** Displays passed/failed counts, pass rate bar, and total duration alongside search across test names, selectors, endpoints, and WebSocket payloads (`/` to focus), `All / Failed / Passed` status filters, a device filter, and `↑`/`↓` or `j`/`k` keyboard navigation.
+- **Unified Waterfall Timeline:** Correlates UI actions, MITM HTTP exchanges, and WebSocket (`ws`/`wss`) frames on a single shared time axis with lane filter pills (`All`, `UI Actions`, `HTTP`, `WebSocket`) and failure diagnostics.
+- **Visual & Scrubber Tab:** Displays step snapshots or the failure screenshot alongside the pre-failure ring-buffer frame scrubber with play/pause, step back/forward controls, and matched element bounds.
+- **Inspector Tab:** Click any event row to inspect formatted JSON request/response bodies, headers (with `[REDACTED]` values highlighted), matched WireMock stub IDs, WebSocket frame payloads, and a one-click **Copy cURL** button.
+- **Artifacts Tab & Responsive Layout:** Lists flushed CI artifact paths with one-click copy buttons, supports a `localStorage`-persisted dark/light theme toggle, and collapses the right pane into a slide-over **Details** drawer below `1120px`.
