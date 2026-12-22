@@ -1,9 +1,9 @@
 ---
 title: MCP Tools & Resources
-description: Complete parameter reference for all 10 oxium mcp tools and 3 live MCP resources.
+description: Complete parameter reference for all 14 oxium mcp tools and 3 live MCP resources.
 ---
 
-`oxium mcp` exposes **10 tools** and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs.
+`oxium mcp` exposes **14 tools** and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs.
 
 ## Tools Overview
 
@@ -11,11 +11,15 @@ description: Complete parameter reference for all 10 oxium mcp tools and 3 live 
 | :--- | :--- |
 | `oxium_session_connect` | Connects to `"virtual"`, `"android"`, or `"ios"` and starts the isolated NetMock proxy. |
 | `oxium_inspect_ui` | Captures the `FlatUiNode` arena and returns visible elements with `recommended_selector` hints. |
+| `oxium_query_element` | Queries a single selector against the live arena and returns state flags, text, label, count, and bounds. |
 | `oxium_screenshot` | Returns a live device screenshot as multimodal `image/png` content. |
-| `oxium_act` | Runs one 3-frame quiescence-gated action or assertion and appends it to the spec draft. |
-| `oxium_app_lifecycle` | Launches, terminates, clears, installs, deep-links, or navigates back in the target app. |
+| `oxium_compare_screenshot` | Compares a live screenshot against a baseline PNG path (creates baseline if missing). |
+| `oxium_act` | Runs one quiescence-gated action or assertion (including gestures, coordinate actions, and `ime_action`) and appends it to the spec draft. |
+| `oxium_app_lifecycle` | Launches, terminates, clears, installs, uninstalls, activates, backgrounds, queries state, deep-links, or navigates back in the target app. |
+| `oxium_device_control` | Controls permissions, orientation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, and WebView contexts. |
 | `oxium_network_inspect` | Lists intercepted HTTP/HTTPS exchanges (auth headers redacted, status, latency, matched stub, bodies). |
 | `oxium_network_stub` | Registers or overrides a NetMock HTTP/HTTPS stub or ordered retry sequence. |
+| `oxium_network_conditions` | Sets, gets, or clears hermetic per-device network throttling (`offline`, `latency_ms`, bandwidth, packet loss). |
 | `oxium_ws_control` | Registers a mocked `ws://` / `wss://` channel, pushes server frames, or closes the socket. |
 | `oxium_generate_spec` | Writes a Python (`pytest`) or TypeScript (`Vitest`) spec plus sanitized NetMock JSON mappings. |
 | `oxium_reset_scope` | Clears dynamic stubs, captured traffic, and recorded steps to start a fresh test draft. |
@@ -37,13 +41,26 @@ Connects Oxium to a device target and initializes its per-session NetMock HTTPS 
 
 ### `oxium_inspect_ui`
 
-Takes no parameters. Captures the current `FlatUiNode` binary arena and returns compact visible nodes, each with a pre-computed `recommended_selector` (`app.id("...")`, `app.label("...")`, `app.role("button", text="...")`) plus the current `XXH3` layout hash.
+Takes no parameters. Captures the current `FlatUiNode` binary arena and returns compact visible nodes, each with a pre-computed `recommended_selector` (`app.id("...")`, `app.label("...")`, `app.role("button", text="...")`) plus the current `XXH3` layout hash. When set, elements also include compact boolean flags: `checked`, `focused`, `busy_loading`, and `web_content`.
 
 Use this as your primary way to inspect screens. It runs in a few milliseconds and uses a fraction of the tokens a raw XML dump or image costs.
+
+### `oxium_query_element`
+
+Resolves a single selector (`by`, `value`, optional `role_text`) against the live binary UI arena and returns `count`, `visible`, `enabled`, `checked`, `focused`, `text`, `label`, and `bounds`.
 
 ### `oxium_screenshot`
 
 Takes no parameters. Returns a live PNG frame as native MCP `image/png` content. Use it when visual layout matters (overlapping dialogs, custom canvas rendering, clipped text, or color contrast).
+
+### `oxium_compare_screenshot`
+
+Compares a live screenshot against a baseline PNG path. Writes the baseline automatically on first run if missing; returns `{ ok, baseline_path, diff_ratio, max_diff_ratio }` or fails if the diff ratio exceeds `max_diff_ratio`.
+
+| Parameter | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `baseline_path` | `string` (**required**) | — | Path to the baseline PNG file. |
+| `max_diff_ratio` | `number` | `0.0` | Maximum allowed byte-level diff ratio before failing. |
 
 ---
 
@@ -63,6 +80,12 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 | `delta` | `integer` | Signed rotary scroll delta for `rotary_scroll` (Android `AXIS_SCROLL`: positive scrolls up, negative scrolls down). |
 | `max_steps` | `integer` | Max D-pad presses for `focus_with_dpad` (default `15`). |
 | `text` | `string` | Text to type or assert. |
+| `ime_action` | `string` | Optional IME action for `type_text`: `"done"`, `"search"`, `"next"`, `"send"`, or `"go"`. |
+| `scale` | `number` | Zoom scale multiplier for `pinch` (e.g. `2.0` zoom in, `0.5` zoom out). |
+| `target_by`, `target_value`, `target_role_text` | `string` | Destination selector for `drag_to`. |
+| `set_value` | `string` | Native slider/stepper/picker value for `set_value`. |
+| `x`, `y` | `integer` | Screen coordinates in pixels for `tap_at` and `long_press_at`. |
+| `x1`, `y1`, `x2`, `y2` | `integer` | Start/end coordinates in pixels for `swipe_at`. |
 | `pattern` | `string` | Regular expression for `expect_match_text`. |
 | `count` | `integer` | Expected node count for `expect_have_count`. |
 | `clear_first` | `boolean` | Clears input before `type_text` (default `true`). |
@@ -72,7 +95,7 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 | `timeout_ms` | `integer` | Per-action timeout override in milliseconds. |
 
 **Supported `action` values:**
-- Interactions: `tap`, `double_tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `scroll_until_visible`, `press_back`, `press_key`, `rotary_scroll`, `focus_with_dpad`
+- Interactions: `tap`, `double_tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `scroll_until_visible`, `pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, `press_back`, `press_key`, `rotary_scroll`, `focus_with_dpad`
 - Assertions: `assert_visible`, `assert_not_visible`, `expect_visible`, `expect_not_visible`, `expect_enabled`, `expect_disabled`, `expect_checked`, `expect_not_checked`, `expect_focused`, `expect_have_text`, `expect_contain_text`, `expect_match_text`, `expect_have_count`
 
 **Supported `key` names:** `back`, `home`, `menu`, `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `dpad_center`, `enter`, `volume_up`, `volume_down`, `volume_mute`, `media_play_pause`, `media_next`, `media_previous`, `power`, `stem_primary`, `stem_1`, `stem_2`, `stem_3`, `wakeup`, `app_switch`, `search`.
@@ -81,11 +104,24 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
-| `op` | `string` (**required**) | `"launch"`, `"terminate"`, `"clear_state"`, `"install"`, `"open_deep_link"`, or `"press_back"`. |
+| `op` | `string` (**required**) | `"launch"`, `"terminate"`, `"clear_state"`, `"install"`, `"uninstall"`, `"activate"`, `"send_to_background"`, `"is_installed"`, `"app_state"`, `"open_deep_link"`, or `"press_back"`. |
 | `app_id` | `string` | Optional Android package name or iOS bundle ID override. |
 | `app_path` | `string` | Path to `.apk` or `.app` when `op` is `"install"`. |
 | `url` | `string` | Deep link URL when `op` is `"open_deep_link"` (custom schemes, Universal/App Links, or Expo `exp://.../--/...` routes). |
+| `duration_ms` | `integer` | Optional background duration before re-activating (`send_to_background`). |
 | `timeout_ms` | `integer` | Optional timeout override. |
+
+### `oxium_device_control`
+
+Single `op`-dispatched tool for device controls and scenario simulation:
+
+- **Permissions:** `grant_permission`, `revoke_permission`, `reset_permissions` (`permission`, `app_id`, `service`)
+- **Orientation:** `set_orientation` (`orientation`), `get_orientation`
+- **OS environment:** `set_appearance` (`dark`), `set_font_scale` (`scale`), `set_locale` (`locale`), `set_timezone` (`timezone`), `set_location` (`lat`, `lon`), `clear_location`
+- **Notifications & hardware:** `send_push_notification` (`payload_json` or `payload`, `app_id`), `open_notifications`, `lock`, `unlock`, `set_battery` (`level`, `charging`), `set_connectivity` (`wifi`, `cellular`, `airplane`), `set_biometric_enrolled` (`enrolled`), `biometric_match` (`success`)
+- **Clipboard & keyboard:** `set_clipboard` (`text`), `get_clipboard`, `is_keyboard_visible`, `hide_keyboard`
+- **Files & media:** `push_file` (`local_path`, `remote_path`, `app_id`), `pull_file` (`remote_path`, `local_path`, `app_id`), `add_media` (`local_path`, `remote_dir`)
+- **WebView contexts:** `list_contexts`, `switch_context` (`context`)
 
 ---
 
@@ -109,6 +145,19 @@ Registers or overrides a NetMock stub live. Newer stubs take priority so you can
 | `body` | `string` | optional | Raw text response body. |
 | `delay_ms` | `integer` | `0` | Artificial response delay in milliseconds. |
 | `sequence` | `array<object>` | optional | Ordered responses for retries, e.g. `[{"status": 503}, {"status": 200, "json_body": {"ok": true}}]`. |
+
+### `oxium_network_conditions`
+
+Configures hermetic per-device network throttling inside Oxium's NetMock proxy (automatically reset on `oxium_reset_scope`).
+
+| Parameter | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `op` | `"set" \| "get" \| "clear"` | `"set"` | Operation to perform. |
+| `offline` | `boolean` | `false` | Drops all proxied requests while enabled. |
+| `latency_ms` | `integer` | `0` | Added per-request latency in milliseconds. |
+| `download_kbps` | `integer` | optional | Download bandwidth cap in kbps. |
+| `upload_kbps` | `integer` | optional | Upload bandwidth cap in kbps. |
+| `packet_loss_percent` | `integer` | `0` | Percentage (`0..=100`) of requests dropped with HTTP `503`. |
 
 ### `oxium_ws_control`
 

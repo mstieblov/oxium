@@ -965,7 +965,11 @@ fn evaluate_action_candidate(
     match action {
         AtomicAction::PressBack
         | AtomicAction::PressKey { .. }
-        | AtomicAction::RotaryScroll { .. } => CandidateEval::SatisfiedNoElement,
+        | AtomicAction::RotaryScroll { .. }
+        | AtomicAction::TapAt { .. }
+        | AtomicAction::LongPressAt { .. }
+        | AtomicAction::SwipeAt { .. }
+        | AtomicAction::HideKeyboard => CandidateEval::SatisfiedNoElement,
         AtomicAction::FocusWithDpad { .. } => match matches {
             [] => CandidateEval::Mismatch("target element not visible yet".to_owned()),
             [idx] => {
