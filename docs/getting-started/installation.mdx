@@ -5,15 +5,15 @@ description: Install Oxium for Python (pytest) or Node.js/TypeScript (Vitest), v
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Oxium ships a native Rust engine wrapped by thin, zero-logic bindings for **Python (`pytest`)** and **Node.js / TypeScript (`Vitest`)**, plus a standalone `oxium` CLI binary.
+Oxium gives you one Rust mobile test engine with thin bindings for **Python (`pytest`)** and **Node.js / TypeScript (`Vitest`)**, plus the standalone `oxium` CLI.
 
 ## Prerequisites
 
 - **Python SDK:** Python `3.10+` and `pytest`
 - **Node.js / TypeScript SDK:** Node.js `20+` and `vitest`
-- **Android targets (optional):** `adb` (Android Platform Tools) and an emulator or USB device running **API 28+**
-- **iOS targets (optional, macOS only):** Xcode 15+ (`xcrun simctl` for simulators, `xcrun devicectl` + `iproxy` for physical devices) running **iOS 16+**
-- **Zero-device mode:** Oxium includes a built-in `virtual` loopback target so you can run the full engine, NetMock proxy, and `expect()` suite in CI with no emulator or simulator.
+- **Android (optional):** `adb` (Android Platform Tools) and an emulator or USB device on **API 28+**
+- **iOS (optional, macOS only):** Xcode 15+ (`xcrun simctl` for simulators, `xcrun devicectl` + `iproxy` for physical devices) on **iOS 16+**
+- **No device needed to start:** Oxium ships a built-in `virtual` loopback target so you can run the engine, NetMock proxy, and `expect()` suite in CI without booting an emulator.
 
 ## Install Oxium
 
@@ -36,7 +36,7 @@ Oxium ships a native Rust engine wrapped by thin, zero-logic bindings for **Pyth
 
 ## Create `oxium.toml`
 
-Add a declarative `oxium.toml` at your repository root to configure your app identifiers, network mode, NetMock stub directories, and Flight Recorder policies:
+Add an `oxium.toml` file at your repo root to set your app IDs, network mode, NetMock mock folders, and failure-capture policies:
 
 ```toml
 [project]

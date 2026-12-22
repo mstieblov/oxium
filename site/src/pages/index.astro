@@ -1,20 +1,87 @@
 ---
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 import heroLogo from '../../../assets/logos/oxium-symbol-gradient.svg';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const changelogRaw = readFileSync(resolve(process.cwd(), '../CHANGELOG.md'), 'utf-8');
+const latestMatch = changelogRaw.match(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/m);
+const rawVersion = latestMatch ? latestMatch[1].trim() : '0.5.0';
+const latestTag = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
+
+const features = [
+  {
+    eyebrow: 'Protocol',
+    title: 'Flat binary UI snapshots',
+    body: 'Reads screens as a 48-byte FlatUiNode arena over one multiplexed stream instead of slow XML dumps.',
+    metric: '2–8ms',
+  },
+  {
+    eyebrow: 'Quiescence',
+    title: 'Actions that wait properly',
+    body: 'Finds and taps in a single on-device roundtrip after 3 identical XXH3 frames and idle network traffic.',
+    metric: 'No sleep()',
+  },
+  {
+    eyebrow: 'Network',
+    title: 'Per-device HTTPS mocking',
+    body: 'Each parallel worker gets an isolated Rust proxy (oxium-netmock) for JSON stubs, retry sequences, and WebSockets.',
+    metric: 'ws:// + HTTPS',
+  },
+  {
+    eyebrow: 'Debugging',
+    title: 'Zero-I/O passing runs',
+    body: 'Passing tests write nothing to disk. Failures flush Perfetto traces, redacted HAR 1.2, and screenshots.',
+    metric: 'On failure',
+  },
+];
+
+const docCards = [
+  {
+    title: 'MCP & AI Agents',
+    description:
+      'Connect Claude Code, Cursor, or Antigravity to inspect live UI, stub APIs, and write verified tests.',
+    href: `${base}/agentic-mcp/`,
+  },
+  {
+    title: 'Network & Oxium NetMock',
+    description: 'Static JSON mappings, 503 → 200 retry sequences, and live WebSocket mocks.',
+    href: `${base}/guides/network-and-wiremock/`,
+  },
+  {
+    title: 'Device Controls & Scenarios',
+    description: 'Permissions, files, network throttling, biometrics, WebViews, Wear OS, and Android TV.',
+    href: `${base}/guides/device-controls-and-scenarios/`,
+  },
+  {
+    title: 'CI & Advisors',
+    description: 'GitHub Actions workflows, device sharding, 599 diagnostics, and Perfetto traces.',
+    href: `${base}/ci/advisors-and-troubleshooting/`,
+  },
+  {
+    title: 'Page Object Model (POM)',
+    description: 'Keep larger suites readable with typed Page Objects and shared screen helpers.',
+    href: `${base}/guides/page-object-model/`,
+  },
+  {
+    title: 'Migrating from Appium & Detox',
+    description: 'Side-by-side mapping of selectors, waits, and network mocks from Appium or Detox.',
+    href: `${base}/guides/migrating-from-appium-and-detox/`,
+  },
+];
 ---
 
 <StarlightPage
   frontmatter={{
     title: 'Oxium — Mobile UI & Network Testing',
     description:
-      'Rust-powered mobile UI and network automation for Android, iOS, and React Native apps.',
+      'Fast mobile UI and network testing for Android, iOS, and React Native apps, built in Rust.',
     template: 'splash',
     hero: {
       tagline:
-        'Open-source, fast, reliable mobile UI and network testing for Android, iOS, and React Native—built in Rust with Python and TypeScript SDKs.',
+        'Test Android, iOS, and React Native apps without slow XML dumps or flaky sleeps. Built in Rust, with Python, TypeScript, and MCP support.',
       image: {
         file: heroLogo,
         alt: 'Oxium logo',
@@ -27,11 +94,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
           variant: 'primary',
         },
         {
-          text: 'API Reference',
-          link: `${base}/api/app-driver/`,
-          variant: 'secondary',
-        },
-        {
           text: 'GitHub',
           link: 'https://github.com/mstieblov/oxium',
           icon: 'external',
@@ -41,105 +103,293 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     },
   }}
 >
-  <div class="oxium-registry-strip" aria-label="Package Registries">
-    <span>Available on:</span>
-    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
-    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
-    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
-    <a href="https://www.patreon.com/cw/oxium" target="_blank" rel="noopener noreferrer">Patreon</a>
+  <div class="ox-landing not-content">
+    <!-- Release badge & quick-install bar -->
+    <div class="ox-hero-meta">
+      <a class="ox-release-pill" href={`${base}/changelog/${latestTag}/`}>
+        <span class="ox-release-dot" aria-hidden="true"></span>
+        <span>{latestTag} released</span>
+        <span class="ox-release-arrow" aria-hidden="true">→</span>
+      </a>
+
+      <div class="ox-install-bar" data-ox-install>
+        <div class="ox-install-tabs" role="tablist" aria-label="Install SDK">
+          <button type="button" class="ox-install-tab is-active" data-install-sdk="python" role="tab" aria-selected="true">
+            Python
+          </button>
+          <button type="button" class="ox-install-tab" data-install-sdk="node" role="tab" aria-selected="false">
+            TypeScript
+          </button>
+        </div>
+        <code class="ox-install-cmd" data-install-cmd="python">uv add --dev oxium pytest</code>
+        <code class="ox-install-cmd" data-install-cmd="node" hidden>npm install -D oxium vitest</code>
+        <button type="button" class="ox-copy-btn" data-copy-install aria-label="Copy install command">
+          Copy
+        </button>
+      </div>
+    </div>
+
+    <!-- Registry links -->
+    <div class="oxium-registry-strip ox-registry-centered" aria-label="Package Registries">
+      <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
+      <span class="ox-dot" aria-hidden="true">·</span>
+      <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
+      <span class="ox-dot" aria-hidden="true">·</span>
+      <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
+      <span class="ox-dot" aria-hidden="true">·</span>
+      <a href="https://www.patreon.com/cw/oxium" target="_blank" rel="noopener noreferrer">Patreon</a>
+    </div>
+
+    <!-- Speed comparison + code preview -->
+    <section class="ox-showcase" aria-label="Performance and example">
+      <div class="ox-panel ox-bench-panel">
+        <span class="ox-eyebrow">UI Query Latency</span>
+        <h3>Binary arena instead of XML</h3>
+        <p class="ox-muted">
+          Appium serializes nested XML strings on every lookup. Oxium scans a compact binary arena
+          over a persistent socket.
+        </p>
+
+        <div class="ox-bars" aria-label="Latency comparison">
+          <div class="ox-bar-row">
+            <div class="ox-bar-label">
+              <span>Appium XML dump</span>
+              <span class="ox-mono">400–1,800 ms</span>
+            </div>
+            <div class="ox-bar-track">
+              <div class="ox-bar-fill is-slow" style="width: 100%;"></div>
+            </div>
+          </div>
+
+          <div class="ox-bar-row">
+            <div class="ox-bar-label">
+              <span><strong>Oxium FlatUiNode</strong></span>
+              <span class="ox-mono ox-accent-text">2–8 ms</span>
+            </div>
+            <div class="ox-bar-track">
+              <div class="ox-bar-fill is-fast" style="width: 4%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ox-stat-row">
+          <div class="ox-stat">
+            <span class="ox-stat-val">3</span>
+            <span class="ox-stat-label">XXH3 frames</span>
+          </div>
+          <div class="ox-stat">
+            <span class="ox-stat-val">48 B</span>
+            <span class="ox-stat-label">per UI node</span>
+          </div>
+          <div class="ox-stat">
+            <span class="ox-stat-val">0 B</span>
+            <span class="ox-stat-label">pass disk I/O</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ox-panel ox-code-panel" data-ox-code>
+        <div class="ox-code-head">
+          <div class="ox-code-dots" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="ox-code-tabs" role="tablist" aria-label="Code example language">
+            <button type="button" class="ox-code-tab is-active" data-code-sdk="python" role="tab" aria-selected="true">
+              test_checkout.py
+            </button>
+            <button type="button" class="ox-code-tab" data-code-sdk="node" role="tab" aria-selected="false">
+              checkout.test.ts
+            </button>
+          </div>
+        </div>
+        <pre class="ox-code-pre" data-code-block="python"><code><span class="tok-kw">def</span> <span class="tok-fn">test_checkout_retry</span>(app, net):
+    stub = (
+        net.sequence(<span class="tok-str">"POST"</span>, <span class="tok-str">"/v2/payments"</span>)
+        .then_respond(<span class="tok-num">503</span>, delay_ms=<span class="tok-num">50</span>)
+        .then_respond(<span class="tok-num">200</span>, json_body=&#123;<span class="tok-str">"ok"</span>: <span class="tok-kw">True</span>&#125;)
+        .register()
+    )
+
+    app.id(<span class="tok-str">"email_input"</span>).type_text(<span class="tok-str">"qa@oxium.dev"</span>)
+    app.role(<span class="tok-str">"button"</span>, text=<span class="tok-str">"Pay Now"</span>).tap()
+
+    expect(app.text(<span class="tok-str">"Payment confirmed"</span>)).to_be_visible()
+    expect(stub).to_have_been_called(times=<span class="tok-num">2</span>)</code></pre>
+        <pre class="ox-code-pre" data-code-block="node" hidden><code><span class="tok-kw">const</span> stub = net
+  .sequence(<span class="tok-str">"POST"</span>, <span class="tok-str">"/v2/payments"</span>)
+  .thenRespond(<span class="tok-num">503</span>, &#123; delayMs: <span class="tok-num">50</span> &#125;)
+  .thenRespond(<span class="tok-num">200</span>, &#123; jsonBody: &#123; ok: <span class="tok-kw">true</span> &#125; &#125;)
+  .register();
+
+<span class="tok-kw">await</span> app.id(<span class="tok-str">"email_input"</span>).typeText(<span class="tok-str">"qa@oxium.dev"</span>);
+<span class="tok-kw">await</span> app.role(<span class="tok-str">"button"</span>, &#123; text: <span class="tok-str">"Pay Now"</span> &#125;).tap();
+
+<span class="tok-kw">await</span> expect(app.text(<span class="tok-str">"Payment confirmed"</span>)).toBeVisible();
+<span class="tok-kw">await</span> expect(stub).toHaveBeenCalled(&#123; times: <span class="tok-num">2</span> &#125;);</code></pre>
+      </div>
+    </section>
+
+    <!-- Feature bento grid -->
+    <section class="ox-section">
+      <div class="ox-bento-grid">
+        {
+          features.map((f) => (
+            <article class="ox-bento-card">
+              <div class="ox-bento-top">
+                <span class="ox-eyebrow">{f.eyebrow}</span>
+                <span class="ox-bento-metric">{f.metric}</span>
+              </div>
+              <h3>{f.title}</h3>
+              <p>{f.body}</p>
+            </article>
+          ))
+        }
+      </div>
+    </section>
+
+    <!-- Explore docs (balanced 3x2 grid) -->
+    <section class="ox-section">
+      <div class="ox-section-head">
+        <h2>Explore the Documentation</h2>
+        <p class="ox-muted">Start from the core loop or jump straight into mocking, CI, and MCP.</p>
+      </div>
+      <div class="ox-doc-grid">
+        {
+          docCards.map((c) => (
+            <a class="ox-doc-card" href={c.href}>
+              <div class="ox-doc-card-head">
+                <h3>{c.title}</h3>
+                <span class="ox-doc-arrow" aria-hidden="true">→</span>
+              </div>
+              <p>{c.description}</p>
+            </a>
+          ))
+        }
+      </div>
+    </section>
+
+    <!-- Supported Platform Matrix -->
+    <section class="ox-section">
+      <div class="ox-section-head">
+        <h2>Supported Platforms</h2>
+        <p class="ox-muted">One test suite and wire protocol across phones, watches, and TVs.</p>
+      </div>
+      <div class="ox-matrix-wrap">
+        <table class="ox-matrix">
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>Floor</th>
+              <th>Targets &amp; Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Android</strong></td>
+              <td><code>API 28+</code></td>
+              <td>Emulators &amp; physical USB/wireless devices (<code>app_process</code> + Conscrypt CA overlay)</td>
+            </tr>
+            <tr>
+              <td><strong>Wear OS</strong></td>
+              <td><code>API 28+</code></td>
+              <td>Emulators &amp; watches over ADB · <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code></td>
+            </tr>
+            <tr>
+              <td><strong>Android TV</strong></td>
+              <td><code>API 28+</code></td>
+              <td>Emulators &amp; TVs over ADB · D-pad/remote keys, long-press, <code>focus_with_dpad</code></td>
+            </tr>
+            <tr>
+              <td><strong>iOS</strong></td>
+              <td><code>iOS 16+</code></td>
+              <td>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
-
-  <CardGrid>
-    <Card title="Rust Engine & Sub-10ms Protocol" icon="rocket">
-      Runs on a single Tokio runtime with a 16-byte multiplexed stream and 48-byte{' '}
-      <code>FlatUiNode</code> arena—replacing slow WebDriver XML dumps (400–1,800ms → 2–8ms).
-    </Card>
-    <Card title="Atomic Actions & UI Quiescence" icon="approve-check">
-      On-device 3-frame <code>XXH3</code> stability checks paired with external network-idle
-      detection—no <code>sleep()</code> calls or split find-and-tap roundtrips.
-    </Card>
-    <Card title="Built-in NetMock & WebSockets" icon="setting">
-      Per-device Rust HTTPS proxy (<code>oxium-netmock</code>) for static/dynamic stubs, retry
-      sequences, and <code>ws://</code> / <code>wss://</code> mocks—isolated per parallel worker.
-    </Card>
-    <Card title="Zero-I/O Flight Recorder & SDKs" icon="puzzle">
-      Passing runs write nothing to disk; failures flush Perfetto traces, redacted HAR 1.2, and
-      frame-scrubber HTML. First-class Python (<code>PyO3</code>), TypeScript, and{' '}
-      <code>oxium mcp</code>.
-    </Card>
-  </CardGrid>
-
-  <section style="margin-top: 2.5rem;">
-    <h2>Explore the Documentation</h2>
-    <div class="oxium-registry-strip" aria-label="Package Registries">
-    <span>Available on:</span>
-    <a href="https://crates.io/crates/oxium-sdk" target="_blank" rel="noopener noreferrer">crates.io</a>
-    <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
-    <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
-    <a href="https://www.patreon.com/cw/oxium" target="_blank" rel="noopener noreferrer">Patreon</a>
-  </div>
-
-  <CardGrid>
-      <LinkCard
-        title="Page Object Model (POM)"
-        description="Structure large suites with typed Page Objects and reusable screen components."
-        href={`${base}/guides/page-object-model/`}
-      />
-      <LinkCard
-        title="Network & Oxium NetMock"
-        description="Static JSON mappings, stateful 503 → 200 retry sequences, and live WebSocket mocks."
-        href={`${base}/guides/network-and-wiremock/`}
-      />
-      <LinkCard
-        title="CI & Advisors"
-        description="GitHub Actions workflows, device sharding, hermetic 599 diagnostics, and Perfetto traces."
-        href={`${base}/ci/advisors-and-troubleshooting/`}
-      />
-      <LinkCard
-        title="Migrating from Appium & Detox"
-        description="Map WebDriver and Detox selectors, waits, and mocks to Oxium's Rust engine."
-        href={`${base}/guides/migrating-from-appium-and-detox/`}
-      />
-    </CardGrid>
-  </section>
-
-  <section style="margin-top: 2.5rem;">
-    <h2>Supported Platform Matrix</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Platform</th>
-          <th>Minimum Floor</th>
-          <th>Actively Tested in CI</th>
-          <th>Targets</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><strong>Android</strong></td>
-          <td>API 28 (Android 9)</td>
-          <td>API 30, 33, 34, 35, 36 <em>(verified on Android 18 Beta 2)</em></td>
-          <td>Emulators &amp; USB devices (<code>app_process</code> + API 34+ Conscrypt CA overlay)</td>
-        </tr>
-        <tr>
-          <td><strong>Wear OS</strong></td>
-          <td>API 28</td>
-          <td>Verified live on OnePlus Watch (<code>OPWWE251</code>, API 34, 466×466)</td>
-          <td>Wireless/USB ADB (<code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, watch-safe swipe clamping)</td>
-        </tr>
-        <tr>
-          <td><strong>Android TV</strong></td>
-          <td>API 28</td>
-          <td>Unit-tested <em>(live TV verification pending)</em></td>
-          <td>Wireless/USB ADB (<code>press_key</code> D-pad/remote/long-press, <code>focus_with_dpad</code>)</td>
-        </tr>
-        <tr>
-          <td><strong>iOS</strong></td>
-          <td>iOS 16</td>
-          <td>Latest 3 major iOS versions</td>
-          <td>Simulators (<code>simctl</code>) &amp; physical devices (<code>devicectl</code> + <code>iproxy</code>)</td>
-        </tr>
-      </tbody>
-    </table>
-  </section>
 </StarlightPage>
+
+<script is:inline>
+  (() => {
+    const syncLandingSdk = (sdk) => {
+      document.querySelectorAll('[data-install-sdk]').forEach((btn) => {
+        const active = btn.getAttribute('data-install-sdk') === sdk;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-install-cmd]').forEach((el) => {
+        el.hidden = el.getAttribute('data-install-cmd') !== sdk;
+      });
+      document.querySelectorAll('[data-code-sdk]').forEach((btn) => {
+        const active = btn.getAttribute('data-code-sdk') === sdk;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-code-block]').forEach((el) => {
+        el.hidden = el.getAttribute('data-code-block') !== sdk;
+      });
+    };
+
+    const setGlobalSdk = (sdk) => {
+      localStorage.setItem('oxium-sdk', sdk);
+      document.documentElement.dataset.oxiumSdk = sdk;
+      syncLandingSdk(sdk);
+      document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
+        const active = btn.getAttribute('data-sdk') === sdk;
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btn.classList.toggle('is-active', active);
+      });
+    };
+
+    const init = () => {
+      const current = document.documentElement.dataset.oxiumSdk === 'node' ? 'node' : 'python';
+      syncLandingSdk(current);
+
+      document.querySelectorAll('[data-install-sdk]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setGlobalSdk(btn.getAttribute('data-install-sdk') === 'node' ? 'node' : 'python');
+        });
+      });
+
+      document.querySelectorAll('[data-code-sdk]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setGlobalSdk(btn.getAttribute('data-code-sdk') === 'node' ? 'node' : 'python');
+        });
+      });
+
+      document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          syncLandingSdk(btn.getAttribute('data-sdk') === 'node' ? 'node' : 'python');
+        });
+      });
+
+      const copyBtn = document.querySelector('[data-copy-install]');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', async () => {
+          const activeCmd = document.querySelector('[data-install-cmd]:not([hidden])');
+          if (!activeCmd) return;
+          try {
+            await navigator.clipboard.writeText(activeCmd.textContent || '');
+            copyBtn.textContent = 'Copied';
+            setTimeout(() => {
+              copyBtn.textContent = 'Copy';
+            }, 1500);
+          } catch {
+            copyBtn.textContent = 'Failed';
+            setTimeout(() => {
+              copyBtn.textContent = 'Copy';
+            }, 1500);
+          }
+        });
+      }
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  })();
+</script>

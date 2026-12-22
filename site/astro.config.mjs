@@ -9,16 +9,41 @@ const require = createRequire(import.meta.url);
 const starlightComponentsEntry = require.resolve('@astrojs/starlight/components');
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const changelogRaw = readFileSync(resolve(__dirname, '../CHANGELOG.md'), 'utf-8');
-const changelogVersions = [...changelogRaw.matchAll(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/gm)].map(
+const changelogEntries = [...changelogRaw.matchAll(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/gm)].map(
   (m, idx) => {
     const version = m[1].trim();
     const tag = version.startsWith('v') ? version : `v${version}`;
+    const seriesMatch = tag.match(/^(v\d+\.\d+)\.\d+/);
     return {
       label: tag,
       link: `/changelog/${tag}/`,
+      series: seriesMatch ? `${seriesMatch[1]}.x` : 'Other',
       ...(idx === 0 ? { badge: { text: 'Latest', variant: 'tip' } } : {}),
     };
   },
+);
+
+const latestChangelog = changelogEntries.slice(0, 1).map(({ label, link, badge }) => ({
+  label,
+  link,
+  ...(badge ? { badge } : {}),
+}));
+
+const olderBySeries = new Map();
+for (const entry of changelogEntries.slice(1)) {
+  const bucket = olderBySeries.get(entry.series) ?? [];
+  bucket.push({ label: entry.label, link: entry.link });
+  olderBySeries.set(entry.series, bucket);
+}
+
+const olderChangelogItems = [...olderBySeries.entries()].map(([series, items]) =>
+  items.length > 1
+    ? {
+        label: series,
+        collapsed: true,
+        items,
+      }
+    : items[0],
 );
 
 const vercelHost =
@@ -54,7 +79,7 @@ export default defineConfig({
     starlight({
       title: 'Oxium',
       description:
-        'Rust-powered mobile UI and NetMock automation engine for Native and React Native apps.',
+        'Fast, reliable mobile UI and network testing for Android, iOS, and React Native apps, built in Rust.',
       logo: {
         src: '../assets/logos/oxium-symbol-gradient.svg',
       },
@@ -69,6 +94,27 @@ export default defineConfig({
         { tag: 'meta', attrs: { property: 'og:image', content: ogImageUrl } },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
         { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'alternate',
+            type: 'text/plain',
+            href: `${normalizedBase}/llms.txt`,
+            title: 'LLM documentation index',
+          },
+        },
+        {
+          tag: 'script',
+          content: `(() => {
+            try {
+              const key = 'starlight-theme';
+              if (!localStorage.getItem(key)) {
+                localStorage.setItem(key, 'dark');
+                document.documentElement.dataset.theme = 'dark';
+              }
+            } catch {}
+          })();`,
+        },
       ],
       components: {
         Header: './src/components/Header.astro',
@@ -97,30 +143,68 @@ export default defineConfig({
         {
           label: 'Guides',
           items: [
-            { label: 'Locators', slug: 'guides/locators' },
-            { label: 'Actions & UI Quiescence', slug: 'guides/actions-and-quiescence' },
-            { label: 'Assertions (expect)', slug: 'guides/assertions' },
-            { label: 'Network & Oxium NetMock', slug: 'guides/network-and-wiremock' },
-            { label: 'Page Object Model (POM)', slug: 'guides/page-object-model' },
-            { label: 'Test Structure & Isolation', slug: 'guides/test-structure-and-isolation' },
-            { label: 'Best Practices', slug: 'guides/best-practices' },
-            { label: 'Causal Recorder & Codegen', slug: 'guides/causal-recorder-and-codegen' },
-            { label: 'NetMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
-            { label: 'Migrating from Appium & Detox', slug: 'guides/migrating-from-appium-and-detox' },
+            {
+              label: 'Core Workflow',
+              items: [
+                { label: 'Locators', slug: 'guides/locators' },
+                { label: 'Actions & UI Quiescence', slug: 'guides/actions-and-quiescence' },
+                { label: 'Assertions (expect)', slug: 'guides/assertions' },
+              ],
+            },
+            {
+              label: 'Network & NetMock',
+              items: [
+                { label: 'Network & Oxium NetMock', slug: 'guides/network-and-wiremock' },
+                { label: 'NetMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
+              ],
+            },
+            {
+              label: 'Test Design & Migration',
+              items: [
+                { label: 'Page Object Model (POM)', slug: 'guides/page-object-model' },
+                { label: 'Test Structure & Isolation', slug: 'guides/test-structure-and-isolation' },
+                { label: 'Best Practices', slug: 'guides/best-practices' },
+                { label: 'Causal Recorder & Codegen', slug: 'guides/causal-recorder-and-codegen' },
+                { label: 'Migrating from Appium & Detox', slug: 'guides/migrating-from-appium-and-detox' },
+              ],
+            },
+          ],
+        },
+        {
+          label: 'MCP & AI Agents',
+          items: [
+            { label: 'Overview & Setup', slug: 'agentic-mcp' },
+            { label: 'Tools & Resources', slug: 'mcp/tools-and-resources' },
+            { label: 'Workflows & Recipes', slug: 'mcp/workflows' },
           ],
         },
         {
           label: 'Device Controls & Scenarios',
           items: [
             { label: 'Overview & Support Matrix', slug: 'guides/device-controls-and-scenarios' },
-            { label: 'Permissions Handling', slug: 'device-controls/permissions' },
-            { label: 'Files & Media Upload', slug: 'device-controls/files-and-media' },
-            { label: 'Orientation, Lifecycle & Metadata', slug: 'device-controls/orientation-and-lifecycle' },
-            { label: 'Network Conditions & Throttling', slug: 'device-controls/network-conditions' },
-            { label: 'Appearance, Locale & Geolocation', slug: 'device-controls/environment' },
-            { label: 'Hardware, Power & Biometrics', slug: 'device-controls/hardware-and-biometrics' },
-            { label: 'Queries, Gestures, Clipboard & Visual Diff', slug: 'device-controls/queries-and-gestures' },
-            { label: 'WebView & Hybrid Contexts', slug: 'device-controls/webview' },
+            {
+              label: 'App & Permissions',
+              items: [
+                { label: 'Permissions Handling', slug: 'device-controls/permissions' },
+                { label: 'Orientation, Lifecycle & Metadata', slug: 'device-controls/orientation-and-lifecycle' },
+                { label: 'Files & Media Upload', slug: 'device-controls/files-and-media' },
+              ],
+            },
+            {
+              label: 'Environment & Hardware',
+              items: [
+                { label: 'Appearance, Locale & Geolocation', slug: 'device-controls/environment' },
+                { label: 'Network Conditions & Throttling', slug: 'device-controls/network-conditions' },
+                { label: 'Hardware, Power & Biometrics', slug: 'device-controls/hardware-and-biometrics' },
+              ],
+            },
+            {
+              label: 'Interactions & Web',
+              items: [
+                { label: 'Queries, Gestures, Clipboard & Visual Diff', slug: 'device-controls/queries-and-gestures' },
+                { label: 'WebView & Hybrid Contexts', slug: 'device-controls/webview' },
+              ],
+            },
           ],
         },
         {
@@ -142,11 +226,10 @@ export default defineConfig({
           ],
         },
         {
-          label: 'Core, MCP & Architecture',
+          label: 'Architecture & CLI',
           items: [
             { label: 'System Overview', slug: 'overview' },
             { label: 'Configuration & CLI', slug: 'configuration-and-cli' },
-            { label: 'Agentic Spec Authoring (MCP)', slug: 'agentic-mcp' },
             { label: 'Flight Recorder & Traces', slug: 'reporting-and-traces' },
             { label: 'Crates & Wire Protocol', slug: 'modules-and-protocol' },
           ],
@@ -165,7 +248,16 @@ export default defineConfig({
           label: 'Changelog',
           items: [
             { label: 'All Releases', link: '/changelog/' },
-            ...changelogVersions,
+            ...latestChangelog,
+            ...(olderChangelogItems.length > 0
+              ? [
+                  {
+                    label: 'Older Releases',
+                    collapsed: true,
+                    items: olderChangelogItems,
+                  },
+                ]
+              : []),
           ],
         },
       ],

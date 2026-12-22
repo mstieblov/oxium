@@ -5,16 +5,16 @@ description: Atomic, 3-frame XXH3 quiescence-gated actions in Oxium—taps, typi
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Traditional mobile automation tools split element lookup (`findElement`) and interaction (`click(x, y)`) across separate host-to-device roundtrips, causing taps to miss mid-animation. Oxium executes every action **atomically on-device** inside a single `ExecuteAction` RPC.
+Most mobile automation tools split element lookup (`findElement`) and tapping (`click(x, y)`) into separate host-to-device roundtrips, so taps often land mid-animation. Oxium runs the wait, lookup, and gesture together **on-device** inside a single `ExecuteAction` RPC.
 
 ## 3-Frame `XXH3` Quiescence Gate
 
-Before tapping or typing, Oxium's device daemon polls the binary `FlatUiNode` arena until:
+Before tapping or typing, the device daemon polls the binary `FlatUiNode` arena until:
 
-1. The target selector resolves uniquely.
-2. The visible UI hierarchy's `XXH3` structural hash and the target element's bounding box remain identical across `quiescence_frames` consecutive frames (default `3` frames, ~48ms at 60Hz).
+1. Your selector matches a single element.
+2. The visible hierarchy's `XXH3` hash and the target element's bounds stay identical for `quiescence_frames` consecutive frames (default `3`, ~48ms at 60Hz).
 
-This eliminates arbitrary `time.sleep()` / `setTimeout()` calls while preventing mid-transition mis-taps.
+That removes manual `time.sleep()` / `setTimeout()` calls and stops mid-transition mis-taps.
 
 ## Supported Element Actions
 

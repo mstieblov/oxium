@@ -5,13 +5,13 @@ description: Write your first mobile UI and NetMock test with Oxium's locators, 
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quiescence-gated actions**, and an **embedded per-device NetMock proxy (`oxium-netmock`)** in one flow.
+A typical Oxium test does three things in one place: finds elements with cross-platform locators, waits for the UI to settle before interacting, and mocks HTTP/HTTPS traffic through the built-in NetMock proxy (`oxium-netmock`).
 
 ## Your First Test
 
 <Tabs syncKey="sdk">
   <TabItem label="Python (pytest)">
-    Oxium's `pytest11` plugin automatically injects `app` (`AppDriver`) and `net` (`NetworkController`) fixtures into any test function. Every call is **synchronous** and releases the Python GIL into Rust's Tokio runtime—never use `async`/`await`.
+    Oxium's `pytest11` plugin injects `app` (`AppDriver`) and `net` (`NetworkController`) fixtures into your test functions automatically. All calls are **synchronous** and release the Python GIL into Rust's Tokio runtime—you don't need `async`/`await`.
 
     ```python
     # tests/test_checkout.py
@@ -79,10 +79,10 @@ Oxium tests combine **cross-platform semantic locators**, **3-frame `XXH3` quies
 
 ## What Happens Under the Hood
 
-1. **No `sleep()` or manual waits:** Every action (`.tap()`, `.type_text()` / `.typeText()`) waits on-device until the target element resolves uniquely and the visible hierarchy's `XXH3` hash and target bounds stay identical across `quiescence_frames` consecutive frames (default `3`).
-2. **Automatic network synchronization:** Because Oxium's Rust engine owns the NetMock HTTPS proxy, it observes in-flight requests outside the app process.
-3. **Auto-retrying `expect()`:** Unlike one-shot assertions, `expect(locator)` and `expect(net)` poll inside Rust up to `default_timeout_ms` (or an explicit `timeout_ms` / `timeoutMs` override).
-4. **Zero-I/O passing runs:** Under `on-failure` reporting, passing tests drop the in-RAM Flight Recorder ring buffer with zero disk writes. Failed tests flush screenshots, Perfetto traces, redacted HAR 1.2, and UI hierarchy dumps automatically.
+1. **No `sleep()` calls:** Every action (`.tap()`, `.type_text()` / `.typeText()`) waits on-device until the target element resolves uniquely and the screen's `XXH3` hash and target bounds stay unchanged for `quiescence_frames` consecutive frames (default `3`).
+2. **Network-aware waiting:** Because Rust owns the NetMock HTTPS proxy, it sees in-flight requests from outside the app process.
+3. **Auto-retrying `expect()`:** `expect(locator)` and `expect(net)` poll inside Rust until they pass or hit `default_timeout_ms` (or your `timeout_ms` / `timeoutMs` override).
+4. **Quiet passing runs:** Under `on-failure` reporting, passing tests drop the in-RAM ring buffer without touching disk. Failed tests write screenshots, Perfetto traces, redacted HAR 1.2, and UI dumps.
 
 ## Next Steps
 
