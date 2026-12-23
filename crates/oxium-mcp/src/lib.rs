@@ -1625,6 +1625,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_session_connect",
             "description": "Connect Oxium to a mobile runtime ('virtual', 'android', or 'ios') and start its isolated MITM WireMock proxy.",
+            "annotations": {
+                "title": "Connect Session",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1638,16 +1645,37 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_inspect_ui",
             "description": "Capture the binary FlatUiNode arena and return a token-efficient semantic UI snapshot with exact recommended `app.*` selectors for agentic spec authoring.",
+            "annotations": {
+                "title": "Inspect UI",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
             "name": "oxium_screenshot",
             "description": "Capture a live PNG screenshot from the mobile device as multimodal image/png content.",
+            "annotations": {
+                "title": "Capture Screenshot",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
             "name": "oxium_act",
             "description": "Execute a deterministic, 3-frame quiescence-gated mobile UI action and append it to the verified spec draft.",
+            "annotations": {
+                "title": "Perform UI Action",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["action"],
@@ -1699,11 +1727,25 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_network_inspect",
             "description": "Inspect all HTTP/HTTPS API exchanges intercepted by Oxium's MITM proxy (headers redacted, status, latency, request/response bodies, matched WireMock stub).",
+            "annotations": {
+                "title": "Inspect Network Traffic",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
             "name": "oxium_network_stub",
             "description": "Register or override a WireMock HTTP/HTTPS stub (or stateful sequence such as 503 -> 200) inside Oxium's MITM proxy to test edge cases live.",
+            "annotations": {
+                "title": "Register Network Stub",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["method", "url_path"],
@@ -1726,6 +1768,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_ws_control",
             "description": "Register a mocked WebSocket (`ws://` / `wss://`) channel, push real-time server JSON/text frames to the mobile app, or close the stream.",
+            "annotations": {
+                "title": "Control WebSocket Mock",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["op"],
@@ -1744,6 +1793,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_generate_spec",
             "description": "Correlate all verified UI actions and intercepted MITM HTTP(S) exchanges into deterministic Python (`pytest`) and TypeScript (`Vitest`) `expect(...)` test specs and sanitized WireMock JSON mappings.",
+            "annotations": {
+                "title": "Generate Test Spec",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1757,11 +1813,25 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_reset_scope",
             "description": "Clear dynamic WireMock stubs, captured MITM traffic, and verified step history to start authoring a new test cleanly.",
+            "annotations": {
+                "title": "Reset Test Scope",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
             "name": "oxium_app_lifecycle",
             "description": "Manage target mobile app lifecycle: launch, terminate, clear_state, install (.apk/.app), uninstall, activate, send_to_background, is_installed, app_state, open_deep_link, or press_back.",
+            "annotations": {
+                "title": "Manage App Lifecycle",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["op"],
@@ -1785,6 +1855,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_device_control",
             "description": "Control device permissions, orientation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, and WebView contexts.",
+            "annotations": {
+                "title": "Control Device",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["op"],
@@ -1835,6 +1912,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_network_conditions",
             "description": "Configure hermetic per-device network conditions (offline, latency, download/upload kbps, packet loss %) in Oxium's MITM proxy.",
+            "annotations": {
+                "title": "Configure Network Conditions",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1850,6 +1934,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_query_element",
             "description": "Query a single element against the live binary UI arena and return count, visible, enabled, checked, focused, text, label, and bounds.",
+            "annotations": {
+                "title": "Query UI Element",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["value"],
@@ -1863,6 +1954,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
         json!({
             "name": "oxium_compare_screenshot",
             "description": "Compare a live screenshot against a baseline PNG file (writes baseline if missing; fails if byte diff ratio exceeds max_diff_ratio).",
+            "annotations": {
+                "title": "Compare Screenshot",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
             "inputSchema": {
                 "type": "object",
                 "required": ["baseline_path"],
@@ -2549,6 +2647,156 @@ mod tests {
         )
         .await;
         assert_eq!(hide_kb["python_dsl"], "app.hide_keyboard()");
+
+        client_w.shutdown().await.unwrap();
+        drop(client_w);
+        drop(client_lines);
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_tool_annotations_and_remaining_tools_coverage() {
+        // 1. Every tool must declare explicit boolean MCP safety annotations
+        let tools = mcp_tool_schemas();
+        assert_eq!(tools.len(), 14);
+        let read_only_expected = [
+            "oxium_inspect_ui",
+            "oxium_screenshot",
+            "oxium_network_inspect",
+            "oxium_query_element",
+        ];
+        for tool in &tools {
+            let name = tool["name"].as_str().expect("tool name must be string");
+            let ann = tool
+                .get("annotations")
+                .and_then(Value::as_object)
+                .unwrap_or_else(|| panic!("tool {name} missing annotations object"));
+            let title = ann
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_else(|| panic!("tool {name} missing string annotations.title"));
+            assert!(!title.is_empty(), "tool {name} has empty annotations.title");
+            for hint in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    ann.get(hint).and_then(Value::as_bool).is_some(),
+                    "tool {name} missing boolean annotations.{hint}"
+                );
+            }
+            let is_ro = ann["readOnlyHint"].as_bool().unwrap();
+            assert_eq!(
+                is_ro,
+                read_only_expected.contains(&name),
+                "unexpected readOnlyHint={is_ro} for tool {name}"
+            );
+        }
+
+        // 2. Exercise previously untested tools: oxium_session_connect, oxium_network_inspect,
+        //    oxium_ws_control, and oxium_reset_scope.
+        let (client_io, server_io) = tokio::io::duplex(256 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+        let mut client_lines = BufReader::new(client_r);
+
+        let server_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(server_r), server_w)
+                .await
+                .unwrap();
+        });
+
+        async fn call(
+            w: &mut (impl AsyncWrite + Unpin),
+            r: &mut (impl AsyncBufRead + Unpin),
+            id: u64,
+            name: &str,
+            arguments: Value,
+        ) -> Value {
+            let req = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": { "name": name, "arguments": arguments }
+            });
+            let mut line = serde_json::to_vec(&req).unwrap();
+            line.push(b'\n');
+            w.write_all(&line).await.unwrap();
+            w.flush().await.unwrap();
+            let mut out = String::new();
+            r.read_line(&mut out).await.unwrap();
+            let resp: Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(resp["result"]["isError"], false, "tool {name} failed: {resp}");
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+        }
+
+        let conn = call(
+            &mut client_w,
+            &mut client_lines,
+            1,
+            "oxium_session_connect",
+            json!({"target": "virtual", "network_mode": "hermetic"}),
+        )
+        .await;
+        assert_eq!(conn["status"], "connected");
+        assert_eq!(conn["network_mode"], "hermetic");
+
+        let net = call(
+            &mut client_w,
+            &mut client_lines,
+            2,
+            "oxium_network_inspect",
+            json!({}),
+        )
+        .await;
+        assert_eq!(net["mode"], "hermetic");
+        assert!(net["exchanges"].is_array());
+        assert!(net["ws_frames"].is_array());
+
+        let ws_reg = call(
+            &mut client_w,
+            &mut client_lines,
+            3,
+            "oxium_ws_control",
+            json!({"op": "register", "url_path": "/v1/orders/stream"}),
+        )
+        .await;
+        let channel_id = ws_reg["channel_id"].as_str().unwrap().to_owned();
+        assert_eq!(ws_reg["url_path"], "/v1/orders/stream");
+
+        let ws_push = call(
+            &mut client_w,
+            &mut client_lines,
+            4,
+            "oxium_ws_control",
+            json!({"op": "push_json", "channel_id": channel_id, "json_body": {"status": "filled"}}),
+        )
+        .await;
+        assert_eq!(ws_push["pushed"], true);
+
+        let ws_close = call(
+            &mut client_w,
+            &mut client_lines,
+            5,
+            "oxium_ws_control",
+            json!({"op": "close", "channel_id": channel_id}),
+        )
+        .await;
+        assert_eq!(ws_close["closed"], true);
+
+        let reset = call(
+            &mut client_w,
+            &mut client_lines,
+            6,
+            "oxium_reset_scope",
+            json!({}),
+        )
+        .await;
+        assert_eq!(reset["status"], "reset");
+        assert_eq!(reset["verified_steps"], 0);
 
         client_w.shutdown().await.unwrap();
         drop(client_w);
