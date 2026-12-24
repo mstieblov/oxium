@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Long-Lived Connections & Scoped Network Assertions (`oxium-netmock`, `oxium-core`):**
+  - Reused `build_upstream_root_store` in `relay_upstream_ws_upgraded` so real public `wss://` upstreams in `hybrid` and `passthrough` modes load system CA certificates instead of an empty `RootCertStore`, and added `tracing::warn!` diagnostics on upstream WSS TLS/handshake failures.
   - Excluded SSE (`Accept: text/event-stream` and `Content-Type: text/event-stream` responses) and RFC 9110 `Upgrade` + `Connection: upgrade` handshakes from the `in_flight` quiescence counter.
   - Scoped exact-count `expect_network` assertions (`StubCalled { times: Some(n) }` and `EndpointCalled { times: Some(n) }`) to in-flight requests matching that stub/endpoint instead of blocking on unrelated global long-poll requests.
 

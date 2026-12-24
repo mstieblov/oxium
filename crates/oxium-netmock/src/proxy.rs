@@ -702,7 +702,7 @@ async fn forward_plain_http(
     Ok((status, out_headers, bytes))
 }
 
-fn build_upstream_root_store(extra_der: &[Vec<u8>]) -> RootCertStore {
+pub(crate) fn build_upstream_root_store(extra_der: &[Vec<u8>]) -> RootCertStore {
     let mut roots = RootCertStore::empty();
     for ca_bundle in [
         "/etc/ssl/certs/ca-certificates.crt",
