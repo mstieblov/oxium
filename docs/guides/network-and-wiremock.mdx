@@ -196,6 +196,19 @@ Mock real-time streams, push server frames on demand, register substring auto-re
   </TabItem>
 </Tabs>
 
+## Network Quiescence & Long-Lived Connections
+
+Before and after each UI action, Oxium briefly waits for active HTTP/HTTPS requests to drain (capped by `[network].idle_pre_action_ms = 1500` and `[network].idle_post_action_ms = 500`; set either to `0` to disable). Long-lived connections are handled so apps like chat clients or live feeds do not deadlock auto-wait:
+
+- **Excluded automatically:**
+  - **WebSockets (`ws://` / `wss://`):** HTTP `101` upgrades return immediately without incrementing `in_flight`. In `hybrid` and `passthrough` modes, upstream `wss://` relays verify certificates using the host system CA bundle (plus any extra registered roots).
+  - **SSE & upgraded HTTP streams:** Requests with `Accept: text/event-stream`, responses returning `Content-Type: text/event-stream`, and RFC 9110 `Upgrade` + `Connection: upgrade` handshakes do not pin `in_flight`.
+  - **Passthrough `CONNECT` tunnels:** Raw TLS-spliced hosts in `passthrough_hosts` never increment `in_flight`.
+- **Long-polling endpoints:** Regular HTTP long-poll requests count as `in_flight`, but never hang forever thanks to the pre/post-action caps. When the cap expires, Oxium emits a `tracing::warn!` listing the active `"METHOD url"` entries still pending (`RUST_LOG=oxium_core=warn`). Exclude known long-poll routes globally in `oxium.toml` or per test:
+  - `oxium.toml`: `idle_ignore_urls = ["/v1/poll", "*/events/*"]` (case-insensitive, `*` wildcards)
+  - Python (auto-cleared on `reset_test_scope()`): `net.ignore_idle_url("/v1/poll")`
+- **Scoped exact-count assertions:** `expect(stub).to_have_been_called(times=N)` and `expect(net).to_have_called(method, path, times=N)` only wait for in-flight requests matching that stub or endpoint, so unrelated long-polls never cause exact-count assertions to time out.
+
 ## Hermetic Mode & Unmocked Request Diagnostics
 
 When `[network].mode = "hermetic"` (or `net.set_mode("hermetic")` / `net.setMode("hermetic")`), any outbound request that does not match a NetMock stub is blocked immediately with HTTP `599` and a JSON body containing a `suggested_wiremock_stub` snippet you can drop directly into `tests/mocks/mappings/`.

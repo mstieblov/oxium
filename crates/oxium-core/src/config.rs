@@ -220,6 +220,15 @@ pub struct NetworkSection {
     pub wiremock_dirs: Vec<String>,
     #[serde(default)]
     pub passthrough_hosts: Vec<String>,
+    /// URL/path patterns excluded from the network quiescence (`in_flight`) gate (e.g. long-poll endpoints).
+    #[serde(default)]
+    pub idle_ignore_urls: Vec<String>,
+    /// Maximum ms to wait for in-flight HTTP calls before each UI action (`0` disables pre-action wait).
+    #[serde(default = "default_idle_pre_action_ms")]
+    pub idle_pre_action_ms: u64,
+    /// Maximum ms to wait for in-flight HTTP calls after each UI action (`0` disables post-action wait).
+    #[serde(default = "default_idle_post_action_ms")]
+    pub idle_post_action_ms: u64,
     #[serde(default = "default_redact")]
     pub redact_headers: Vec<String>,
 }
@@ -230,6 +239,9 @@ impl Default for NetworkSection {
             mode: default_net_mode(),
             wiremock_dirs: Vec::new(),
             passthrough_hosts: vec!["127.0.0.1".into(), "localhost".into()],
+            idle_ignore_urls: Vec::new(),
+            idle_pre_action_ms: default_idle_pre_action_ms(),
+            idle_post_action_ms: default_idle_post_action_ms(),
             redact_headers: default_redact(),
         }
     }
@@ -237,6 +249,12 @@ impl Default for NetworkSection {
 
 fn default_net_mode() -> NetworkMode {
     NetworkMode::Hybrid
+}
+fn default_idle_pre_action_ms() -> u64 {
+    1_500
+}
+fn default_idle_post_action_ms() -> u64 {
+    500
 }
 fn default_redact() -> Vec<String> {
     vec![
@@ -272,5 +290,24 @@ mod tests {
         .unwrap();
         assert_eq!(custom.project.quiescence_mode, QuiescenceMode::Visual);
         assert_eq!(custom.project.visual_settle_cap_ms, 800);
+    }
+
+    #[test]
+    fn test_network_section_idle_defaults_and_override() {
+        let minimal: OxiumConfig = toml::from_str("[project]\nname = \"demo\"\n").unwrap();
+        assert!(minimal.network.idle_ignore_urls.is_empty());
+        assert_eq!(minimal.network.idle_pre_action_ms, 1_500);
+        assert_eq!(minimal.network.idle_post_action_ms, 500);
+
+        let custom: OxiumConfig = toml::from_str(
+            "[network]\nidle_ignore_urls = [\"/v1/poll\", \"*/stream\"]\nidle_pre_action_ms = 0\nidle_post_action_ms = 250\n",
+        )
+        .unwrap();
+        assert_eq!(
+            custom.network.idle_ignore_urls,
+            vec!["/v1/poll".to_owned(), "*/stream".to_owned()]
+        );
+        assert_eq!(custom.network.idle_pre_action_ms, 0);
+        assert_eq!(custom.network.idle_post_action_ms, 250);
     }
 }

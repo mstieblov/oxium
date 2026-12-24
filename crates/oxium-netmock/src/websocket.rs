@@ -9,7 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 use parking_lot::{Mutex, RwLock};
-use rustls::{ClientConfig, RootCertStore};
+use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -402,27 +402,40 @@ pub async fn relay_upstream_ws_upgraded(
         let Ok(tcp) = TcpStream::connect(&default_port_host).await else {
             return;
         };
-        let mut roots = RootCertStore::empty();
-        for cert in hub.extra_upstream_roots.read().iter() {
-            let _ = roots.add(cert.clone());
-        }
+        let extra_der: Vec<Vec<u8>> = hub
+            .extra_upstream_roots
+            .read()
+            .iter()
+            .map(|c| c.as_ref().to_vec())
+            .collect();
+        let roots = crate::proxy::build_upstream_root_store(&extra_der);
         #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let Ok(cfg) = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map(|b| b.with_root_certificates(roots).with_no_client_auth())
         else {
+            tracing::warn!(url = %url, "failed to build TLS client config for upstream WSS relay");
             return;
         };
         let clean_host = host.split_once(':').map_or(host.as_str(), |(h, _)| h);
         let Ok(sni) = ServerName::try_from(clean_host.to_owned()) else {
+            tracing::warn!(host = %clean_host, "invalid SNI hostname for upstream WSS relay");
             return;
         };
-        let Ok(tls_io) = TlsConnector::from(Arc::new(cfg)).connect(sni, tcp).await else {
-            return;
+        let tls_io = match TlsConnector::from(Arc::new(cfg)).connect(sni, tcp).await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!(url = %url, error = %e, "upstream WSS TLS handshake failed");
+                return;
+            }
         };
-        let Ok((upstream_ws, _)) = client_async(&url, tls_io).await else {
-            return;
+        let (upstream_ws, _) = match client_async(&url, tls_io).await {
+            Ok(res) => res,
+            Err(e) => {
+                tracing::warn!(url = %url, error = %e, "upstream WSS handshake failed");
+                return;
+            }
         };
         bridge_ws_pair(client_ws, upstream_ws, hub, ws_scheme, host, path_and_query, epoch).await;
     } else {

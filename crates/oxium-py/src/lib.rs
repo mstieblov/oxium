@@ -518,6 +518,10 @@ impl PyOxiumSession {
         self.inner.store().add_passthrough_host(host_pattern);
     }
 
+    pub fn add_idle_ignore_url(&self, pattern: &str) {
+        self.inner.store().add_idle_ignore_url(pattern);
+    }
+
     pub fn install_app(&self, py: Python<'_>, app_path: &str) -> PyResult<()> {
         let inner = Arc::clone(&self.inner);
         let rt = Arc::clone(&self.rt);

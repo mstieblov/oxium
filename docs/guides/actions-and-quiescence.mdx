@@ -16,6 +16,8 @@ Before tapping or typing, the device daemon polls the binary `FlatUiNode` arena 
 
 That removes manual `time.sleep()` / `setTimeout()` calls and stops mid-transition mis-taps.
 
+Actions also wait briefly for in-flight HTTP/HTTPS requests to drain (capped at `1500ms` pre-action and `500ms` post-action by default via `[network].idle_pre_action_ms` and `idle_post_action_ms`). WebSockets (`ws://` / `wss://`), SSE streams (`text/event-stream`), and RFC 9110 `Upgrade` connections are automatically excluded from that counter, and long-polling URLs can be ignored via `idle_ignore_urls` or `net.ignore_idle_url(...)`. See [Network & Oxium NetMock](../network-and-wiremock/#network-quiescence--long-lived-connections).
+
 ## Supported Element Actions
 
 <Tabs syncKey="sdk">
