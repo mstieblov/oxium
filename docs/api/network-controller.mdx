@@ -46,6 +46,10 @@ Applies per-device hermetic network emulation inside `MitmProxyServer`:
 
 Bypasses TLS interception via raw TCP splicing for cert-pinned domains (exact hostname or wildcard `*.domain.tld`).
 
+### `ignore_idle_url(pattern)` (Python)
+
+Excludes a URL or path pattern (case-insensitive, supports `*` wildcards) from the network quiescence (`in_flight`) gate for the current test scope. Cleared automatically by `reset_test_scope()`. For suite-wide exclusions, set `[network].idle_ignore_urls` in `oxium.toml`.
+
 ### `load_wiremock_dir(path)` / `loadWiremockDir(dirPath)`
 
 Loads NetMock JSON mappings from `path` (or `path/mappings/`) and returns the number of loaded stubs.

@@ -37,6 +37,9 @@ permissions = ["camera", "photos", "location"] # Granted via `simctl privacy gra
 mode = "hybrid"
 wiremock_dirs = ["tests/mocks"]
 passthrough_hosts = ["127.0.0.1", "localhost"] # Allows React Native Metro bundler
+idle_ignore_urls = []                          # Glob/substring patterns excluded from network-idle wait (e.g. ["/v1/poll", "*/events/*"])
+idle_pre_action_ms = 1500                      # Max ms to wait for in-flight HTTP calls before an action (0 disables)
+idle_post_action_ms = 500                      # Max ms to wait for in-flight HTTP calls after an action (0 disables)
 redact_headers = ["Authorization", "Cookie", "Set-Cookie", "X-Api-Key"]
 
 [reporting]

@@ -289,4 +289,119 @@ mod tests {
             .unwrap();
         assert!(back_on_login.ok);
     }
+
+    #[tokio::test]
+    async fn expect_network_exact_times_ignores_unrelated_in_flight_and_zero_cap_returns_immediately() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        let mut cfg = OxiumConfig::default();
+        cfg.network.mode = oxium_netmock::NetworkMode::Hermetic;
+        cfg.network.idle_pre_action_ms = 0;
+        cfg.network.idle_post_action_ms = 0;
+
+        let session = OxiumSession::connect(cfg, TargetDevice::VirtualLoopback)
+            .await
+            .unwrap();
+        let store = session.store().clone();
+        store
+            .register_dynamic_stub(oxium_netmock::WireMockMapping {
+                id: Some("order-exact".into()),
+                name: None,
+                priority: 1,
+                request: oxium_netmock::WireMockRequestPattern {
+                    method: Some("GET".into()),
+                    url_path: Some("/v1/order".into()),
+                    ..Default::default()
+                },
+                response: oxium_netmock::WireMockResponseDef {
+                    status: 200,
+                    json_body: Some(serde_json::json!({"ok": true})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+        store
+            .register_dynamic_stub(oxium_netmock::WireMockMapping {
+                id: Some("unrelated-poll".into()),
+                name: None,
+                priority: 1,
+                request: oxium_netmock::WireMockRequestPattern {
+                    method: Some("GET".into()),
+                    url_path: Some("/v1/unrelated-poll".into()),
+                    ..Default::default()
+                },
+                response: oxium_netmock::WireMockResponseDef {
+                    status: 200,
+                    fixed_delay_milliseconds: 600,
+                    json_body: Some(serde_json::json!({"poll": true})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        let proxy_addr = session.proxy().proxy_url().trim_start_matches("http://").to_owned();
+
+        // Hit /v1/order once so it finishes cleanly.
+        let mut s = TcpStream::connect(&proxy_addr).await.unwrap();
+        s.write_all(
+            b"GET http://api.test/v1/order HTTP/1.1\r\nHost: api.test\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf).await;
+
+        // Start an unrelated hanging long-poll request (600ms delay).
+        let addr_clone = proxy_addr.clone();
+        let poll_task = tokio::spawn(async move {
+            let mut s = TcpStream::connect(&addr_clone).await.unwrap();
+            s.write_all(
+                b"GET http://api.test/v1/unrelated-poll HTTP/1.1\r\nHost: api.test\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+            let mut buf = Vec::new();
+            let _ = s.read_to_end(&mut buf).await;
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert_eq!(store.in_flight_count(), 1);
+
+        // Zero-cap wait returns immediately even with active in-flight traffic.
+        let t0 = std::time::Instant::now();
+        session.wait_network_quiescence(0).await;
+        assert!(t0.elapsed() < std::time::Duration::from_millis(50));
+
+        // Scoped exact-count assertions pass immediately despite unrelated hanging long-poll.
+        let t1 = std::time::Instant::now();
+        session
+            .expect_network(
+                oxium_protocol::NetworkExpectation::StubCalled {
+                    stub_id: "order-exact".into(),
+                    times: Some(1),
+                    min_times: None,
+                },
+                Some(300),
+            )
+            .await
+            .unwrap();
+        session
+            .expect_network(
+                oxium_protocol::NetworkExpectation::EndpointCalled {
+                    method: "GET".into(),
+                    url_path: "/v1/order".into(),
+                    times: Some(1),
+                    status: Some(200),
+                },
+                Some(300),
+            )
+            .await
+            .unwrap();
+        assert!(t1.elapsed() < std::time::Duration::from_millis(200));
+
+        poll_task.await.unwrap();
+        assert_eq!(store.in_flight_count(), 0);
+    }
 }
