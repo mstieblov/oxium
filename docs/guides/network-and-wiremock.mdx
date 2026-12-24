@@ -222,4 +222,4 @@ In addition, `expect(net).to_have_no_unmocked_requests()` (`await expect(net).to
   - TypeScript: `net.addPassthroughHost("*.googleapis.com")`
 - **Android Debug Builds:** Generate `res/xml/network_security_config.xml` + `res/raw/oxium_root_ca.pem` via `oxium android-netsec`.
 - **Android Rooted / `userdebug` Emulators (API 28+, verified through Android 18 Beta 2):** Oxium automatically installs its ECDSA P-256 Root CA via a tmpfs system CA overlay (including API 34+ Conscrypt APEX).
-- **iOS Simulators:** Oxium installs its Root CA zero-prompt via `xcrun simctl keychain add-root-cert`.
+- **iOS Simulators:** Oxium installs its Root CA zero-prompt via `xcrun simctl keychain add-root-cert` and injects `SIMCTL_CHILD_HTTP_PROXY` (verified on Xcode 27.3 / iOS 27.3 Simulator). `oxium-netmock` also supports bracketed (`[::1]:8443`) and bare (`::1`) IPv6 authorities across leaf cert minting, CONNECT passthrough, HTTP/HTTPS forwarding, and WebSocket relays.
