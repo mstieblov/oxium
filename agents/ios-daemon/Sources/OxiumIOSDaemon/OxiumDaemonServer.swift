@@ -311,13 +311,16 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         }
     }
 
-    private func onMainThreadSync<T>(_ block: () -> T) -> T {
+    private func onMainThreadSync<T: Sendable>(_ block: @MainActor () -> T) -> T {
         if Thread.isMainThread {
-            return block()
+            return MainActor.assumeIsolated(block)
         }
-        return DispatchQueue.main.sync(execute: block)
+        return DispatchQueue.main.sync {
+            MainActor.assumeIsolated(block)
+        }
     }
 
+    @MainActor
     private func resolveMainScreenSize() -> (width: Int, height: Int) {
         #if canImport(XCTest) && os(iOS)
         if let scene = UIApplication.shared.connectedScenes
@@ -343,7 +346,7 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         #else
         let deviceName = "iPhone 16 Simulator"
         let systemVer = "18.2"
-        let (w, h) = resolveMainScreenSize()
+        let (w, h) = onMainThreadSync { self.resolveMainScreenSize() }
         #endif
         let dict: [String: Any] = [
             "platform": "ios",
@@ -389,27 +392,28 @@ public final class OxiumDaemonServer: @unchecked Sendable {
 
     private func captureArenaOnMainThread() throws -> LiveIosSnapshot {
         let monoMs = UInt64(max(0, (ProcessInfo.processInfo.systemUptime - epochUptime) * 1000.0))
-        var stringMap: [String: UInt32] = [:]
-        var endOffsets: [UInt32] = []
-        var stringBytes = Data()
-
-        func intern(_ s: String?) -> UInt32 {
-            guard let s = s, !s.isEmpty else { return Self.noneIdx }
-            if let existing = stringMap[s] { return existing }
-            stringBytes.append(contentsOf: s.utf8)
-            let id = UInt32(endOffsets.count)
-            endOffsets.append(UInt32(stringBytes.count))
-            stringMap[s] = id
-            return id
-        }
-
-        var captured: [CapturedIosNode] = []
-        var rawRecords: [Data] = []
-        var hash: UInt64 = 14695981039346656037
-        func mix(_ v: UInt64) { hash = (hash ^ v) &* 1099511628211 }
 
         #if canImport(XCTest) && os(iOS)
         return onMainThreadSync {
+            var stringMap: [String: UInt32] = [:]
+            var endOffsets: [UInt32] = []
+            var stringBytes = Data()
+
+            func intern(_ s: String?) -> UInt32 {
+                guard let s = s, !s.isEmpty else { return Self.noneIdx }
+                if let existing = stringMap[s] { return existing }
+                stringBytes.append(contentsOf: s.utf8)
+                let id = UInt32(endOffsets.count)
+                endOffsets.append(UInt32(stringBytes.count))
+                stringMap[s] = id
+                return id
+            }
+
+            var captured: [CapturedIosNode] = []
+            var rawRecords: [Data] = []
+            var hash: UInt64 = 14695981039346656037
+            func mix(_ v: UInt64) { hash = (hash ^ v) &* 1099511628211 }
+
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let screenSize = self.resolveMainScreenSize()
             let sw = Int16(clamping: screenSize.width)
@@ -515,6 +519,23 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             return LiveIosSnapshot(screenWidth: sw, screenHeight: sh, nodes: captured, wireBytes: wire, structuralHash: hash)
         }
         #else
+        var stringMap: [String: UInt32] = [:]
+        var endOffsets: [UInt32] = []
+        var stringBytes = Data()
+
+        func intern(_ s: String?) -> UInt32 {
+            guard let s = s, !s.isEmpty else { return Self.noneIdx }
+            if let existing = stringMap[s] { return existing }
+            stringBytes.append(contentsOf: s.utf8)
+            let id = UInt32(endOffsets.count)
+            endOffsets.append(UInt32(stringBytes.count))
+            stringMap[s] = id
+            return id
+        }
+
+        let captured: [CapturedIosNode] = []
+        let rawRecords: [Data] = []
+        let hash: UInt64 = 14695981039346656037
         let pkgId = intern(targetBundleId ?? "com.example.ios")
         let wire = Self.packArenaHeaderAndPools(
             monoMs: monoMs, width: 393, height: 852,
@@ -1067,6 +1088,14 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let cx = Double(target.x) + Double(target.w) / 2.0
         let cy = Double(target.y) + Double(target.h) / 2.0
         let op = (actionObj["op"] as? String) ?? "tap"
+        let durationMs = (actionObj["duration_ms"] as? Int) ?? 600
+        let dx = Double((actionObj["dx"] as? Int) ?? 0)
+        let dy = Double((actionObj["dy"] as? Int) ?? -320)
+        let scalePct = Double((actionObj["scale_percent"] as? Int) ?? 150)
+        let setValueStr = (actionObj["value"] as? String) ?? ""
+        let textInput = (actionObj["text"] as? String) ?? ""
+        let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
+        let imeAction = actionObj["ime_action"] as? String
         onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
@@ -1077,31 +1106,25 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             case "double_tap":
                 pt.doubleTap()
             case "long_press":
-                let dur = Double((actionObj["duration_ms"] as? Int) ?? 600) / 1000.0
+                let dur = Double(durationMs) / 1000.0
                 pt.press(forDuration: max(0.1, dur))
             case "swipe":
-                let dx = Double((actionObj["dx"] as? Int) ?? 0)
-                let dy = Double((actionObj["dy"] as? Int) ?? -320)
                 let dst = origin.withOffset(CGVector(dx: cx + dx, dy: cy + dy))
                 pt.press(forDuration: 0.02, thenDragTo: dst)
             case "pinch":
-                let scalePct = Double((actionObj["scale_percent"] as? Int) ?? 150)
                 let scale = max(0.1, min(5.0, scalePct / 100.0))
                 let el = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", target.testId ?? "")).firstMatch
                 if el.exists {
                     el.pinch(withScale: CGFloat(scale), velocity: scale >= 1.0 ? 1.0 : -1.0)
                 }
             case "set_value":
-                let valStr = (actionObj["value"] as? String) ?? ""
-                if let pos = Double(valStr) {
+                if let pos = Double(setValueStr) {
                     let slider = app.sliders.firstMatch
                     if slider.exists {
                         slider.adjust(toNormalizedSliderPosition: CGFloat(max(0.0, min(1.0, pos))))
                     }
                 }
             case "type_text":
-                let text = (actionObj["text"] as? String) ?? ""
-                let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
                 if clearFirst, let existing = target.editableValue, !existing.isEmpty {
                     let tailX = min(cx + Double(target.w) * 0.4, Double(target.x + target.w) - 4.0)
                     let tailPt = origin.withOffset(CGVector(dx: max(Double(target.x) + 2.0, tailX), dy: cy))
@@ -1111,8 +1134,8 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                 } else {
                     pt.tap()
                 }
-                app.typeText(text)
-                if let ime = actionObj["ime_action"] as? String, !ime.isEmpty {
+                app.typeText(textInput)
+                if let ime = imeAction, !ime.isEmpty {
                     app.typeText("\n")
                 }
             case "clear_text":

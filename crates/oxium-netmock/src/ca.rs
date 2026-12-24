@@ -87,11 +87,8 @@ impl MitmCa {
 
     /// Returns a cached `rustls::ServerConfig` presenting a valid leaf certificate for `host` (DNS or IP).
     pub fn server_config_for_host(&self, raw_host: &str) -> Result<Arc<ServerConfig>, CaError> {
-        let host = raw_host
-            .split_once(':')
-            .map_or(raw_host, |(h, _)| h)
-            .trim()
-            .to_ascii_lowercase();
+        let (bare, _) = crate::split_host_and_port(raw_host);
+        let host = bare.to_ascii_lowercase();
 
         if let Some(existing) = self.leaf_cache.read().get(&host) {
             return Ok(Arc::clone(existing));
