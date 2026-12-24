@@ -151,6 +151,7 @@ impl OxiumSession {
         let ca = MitmCa::generate()?;
         let store = WireMockStore::new(config.network.mode);
         store.set_passthrough_hosts(config.network.passthrough_hosts.clone());
+        store.set_idle_ignore_urls(config.network.idle_ignore_urls.clone());
         for dir in &config.network.wiremock_dirs {
             if Path::new(dir).exists() {
                 store.load_wiremock_dir(dir)?;
@@ -1556,7 +1557,8 @@ impl OxiumSession {
         timeout_ms: Option<u64>,
     ) -> Result<ActionResponse, OxiumError> {
         let budget = timeout_ms.unwrap_or(self.config.project.default_timeout_ms);
-        self.wait_network_quiescence(budget.min(1_500)).await;
+        self.wait_network_quiescence(budget.min(self.config.network.idle_pre_action_ms))
+            .await;
 
         let started_mono_ms = self.proxy.mono_ms();
         let req = ActionRequest {
@@ -1568,7 +1570,8 @@ impl OxiumSession {
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
         };
         let resp = self.agent.execute_action(&req).await?;
-        self.wait_network_quiescence(500).await;
+        self.wait_network_quiescence(self.config.network.idle_post_action_ms)
+            .await;
 
         // Capture lightweight in-RAM ring-buffer frame if video recording or per-step screenshots are enabled
         let keep_ring_frames = self.config.reporting.video != ArtifactPolicy::Never
@@ -1649,10 +1652,22 @@ impl OxiumSession {
     }
 
     pub async fn wait_network_quiescence(&self, max_wait_ms: u64) {
+        if max_wait_ms == 0 {
+            return;
+        }
         let started = Instant::now();
         let limit = Duration::from_millis(max_wait_ms);
         while self.store().in_flight_count() > 0 && started.elapsed() < limit {
             tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        if self.store().in_flight_count() > 0 {
+            let pending = self.store().in_flight_urls();
+            tracing::warn!(
+                max_wait_ms,
+                in_flight = pending.len(),
+                pending = ?pending,
+                "network quiescence cap reached with requests still in flight"
+            );
         }
     }
 
@@ -1686,7 +1701,9 @@ impl OxiumSession {
                                     "expected stub '{stub_id}' to be called {exact} time(s), already called {count} time(s)"
                                 ),
                             ))
-                        } else if count == exact && in_flight == 0 {
+                        } else if count == exact
+                            && self.store().in_flight_count_for_stub(stub_id) == 0
+                        {
                             Ok(())
                         } else {
                             Err((
@@ -1738,7 +1755,9 @@ impl OxiumSession {
                                     "expected {method} {url_path} to be called {exact} time(s), already called {count} time(s)"
                                 ),
                             ))
-                        } else if count == exact && in_flight == 0 {
+                        } else if count == exact
+                            && self.store().in_flight_count_for_endpoint(method, url_path) == 0
+                        {
                             Ok(())
                         } else {
                             Err((

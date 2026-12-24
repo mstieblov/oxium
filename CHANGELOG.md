@@ -5,6 +5,21 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] - 2026-12-24
+
+### Added
+
+- **Network Quiescence Hardening (`oxium-netmock`, `oxium-core`, `oxium-py`):**
+  - Added `[network].idle_ignore_urls` (supports `*` wildcards, case-insensitive), `[network].idle_pre_action_ms` (default `1500`), and `[network].idle_post_action_ms` (default `500`) in `oxium.toml`.
+  - Added per-test `net.ignore_idle_url(pattern)` (`WireMockStore::add_idle_ignore_url`) cleared automatically on `reset_test_scope()`.
+  - Added diagnostic `tracing::warn!` logging listing active in-flight `"METHOD url"` entries when `wait_network_quiescence` hits its cap.
+
+### Fixed
+
+- **Long-Lived Connections & Scoped Network Assertions (`oxium-netmock`, `oxium-core`):**
+  - Excluded SSE (`Accept: text/event-stream` and `Content-Type: text/event-stream` responses) and RFC 9110 `Upgrade` + `Connection: upgrade` handshakes from the `in_flight` quiescence counter.
+  - Scoped exact-count `expect_network` assertions (`StubCalled { times: Some(n) }` and `EndpointCalled { times: Some(n) }`) to in-flight requests matching that stub/endpoint instead of blocking on unrelated global long-poll requests.
+
 ## [0.5.1] - 2026-12-22
 
 ### Added

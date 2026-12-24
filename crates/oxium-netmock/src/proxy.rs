@@ -236,11 +236,65 @@ async fn handle_outer_request(
     dispatch_http_exchange(req, "http", None, store, epoch).await
 }
 
-struct FlightGuard(WireMockStore);
+struct FlightGuard {
+    store: WireMockStore,
+    id: Option<u64>,
+}
+
+impl FlightGuard {
+    fn untracked(store: WireMockStore) -> Self {
+        Self { store, id: None }
+    }
+
+    fn tracked(store: WireMockStore, id: u64) -> Self {
+        Self {
+            store,
+            id: Some(id),
+        }
+    }
+
+    fn set_stub_id(&self, stub_id: String) {
+        if let Some(id) = self.id {
+            self.store.set_in_flight_stub(id, stub_id);
+        }
+    }
+
+    fn release(&mut self) {
+        if let Some(id) = self.id.take() {
+            self.store.end_in_flight(id);
+        }
+    }
+}
+
 impl Drop for FlightGuard {
     fn drop(&mut self) {
-        self.0.dec_in_flight();
+        self.release();
     }
+}
+
+fn is_upgrade_request(headers: &HashMap<String, String>) -> bool {
+    let has_upgrade = headers
+        .iter()
+        .any(|(k, v)| k.eq_ignore_ascii_case("upgrade") && !v.trim().is_empty());
+    let has_conn_upgrade = headers
+        .iter()
+        .any(|(k, v)| {
+            k.eq_ignore_ascii_case("connection") && v.to_ascii_lowercase().contains("upgrade")
+        });
+    has_upgrade && has_conn_upgrade
+}
+
+fn is_sse_accept(headers: &HashMap<String, String>) -> bool {
+    headers.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("accept") && v.to_ascii_lowercase().contains("text/event-stream")
+    })
+}
+
+fn is_sse_content_type(headers: &HashMap<String, String>) -> bool {
+    headers.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("content-type")
+            && v.to_ascii_lowercase().contains("text/event-stream")
+    })
 }
 
 async fn dispatch_http_exchange(
@@ -359,12 +413,6 @@ async fn dispatch_http_exchange(
             .unwrap();
     }
 
-    store.inc_in_flight();
-    let _guard = FlightGuard(store.clone());
-
-    let started_mono_ms = epoch.elapsed().as_millis() as u64;
-    let started_inst = Instant::now();
-
     let (parts, body_incoming) = req.into_parts();
     let method_str = parts.method.as_str().to_owned();
     let scheme = parts
@@ -399,6 +447,23 @@ async fn dispatch_http_exchange(
             req_headers.insert(k.as_str().to_owned(), val.to_owned());
         }
     }
+
+    let skip_idle_tracking = is_upgrade_request(&req_headers)
+        || is_sse_accept(&req_headers)
+        || store.is_idle_ignored(&host, &path_and_query);
+    let mut _guard = if skip_idle_tracking {
+        FlightGuard::untracked(store.clone())
+    } else {
+        let path_only = path_and_query
+            .split_once('?')
+            .map_or(path_and_query.as_str(), |(p, _)| p);
+        let full_url = format!("{scheme}://{host}{path_and_query}");
+        let id = store.begin_in_flight(&method_str, &full_url, path_only);
+        FlightGuard::tracked(store.clone(), id)
+    };
+
+    let started_mono_ms = epoch.elapsed().as_millis() as u64;
+    let started_inst = Instant::now();
 
     let req_body_bytes = body_incoming
         .collect()
@@ -446,6 +511,7 @@ async fn dispatch_http_exchange(
         };
 
         if let Some(mock) = store.match_request(&view) {
+            _guard.set_stub_id(mock.stub_id.clone());
             if mock.delay_ms > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(mock.delay_ms)).await;
             }
@@ -550,6 +616,9 @@ async fn dispatch_http_exchange(
     };
 
     if let Ok((status, resp_headers, resp_bytes)) = upstream_res {
+        if is_sse_content_type(&resp_headers) {
+            _guard.release();
+        }
         let mut builder = Response::builder().status(status);
         for (k, v) in &resp_headers {
             builder = builder.header(k.as_str(), v.as_str());

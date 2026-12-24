@@ -430,6 +430,16 @@ pub struct NetworkConditions {
 
 use crate::websocket::WsHub;
 
+/// Metadata for a currently active (in-flight) HTTP/HTTPS request tracked by the quiescence gate.
+#[derive(Clone, Debug)]
+struct InFlightEntry {
+    id: u64,
+    method: String,
+    url: String,
+    path_only: String,
+    stub_id: Option<String>,
+}
+
 /// Thread-safe, per-device isolated WireMock store + WebSocket hub + network flight recorder.
 #[derive(Clone)]
 pub struct WireMockStore {
@@ -439,10 +449,14 @@ pub struct WireMockStore {
     stubs: Arc<RwLock<Vec<Arc<CompiledStub>>>>,
     exchanges: Arc<RwLock<Vec<CapturedExchange>>>,
     passthrough_hosts: Arc<RwLock<Vec<String>>>,
+    idle_ignore_urls: Arc<RwLock<Vec<String>>>,
+    idle_ignore_urls_dynamic: Arc<RwLock<Vec<String>>>,
     upstream_roots_der: Arc<RwLock<Vec<Vec<u8>>>>,
     ws_hub: WsHub,
     next_id: Arc<AtomicU64>,
+    next_flight_id: Arc<AtomicU64>,
     in_flight: Arc<AtomicU64>,
+    in_flight_entries: Arc<RwLock<Vec<InFlightEntry>>>,
 }
 
 impl Default for WireMockStore {
@@ -460,10 +474,14 @@ impl WireMockStore {
             stubs: Arc::new(RwLock::new(Vec::new())),
             exchanges: Arc::new(RwLock::new(Vec::new())),
             passthrough_hosts: Arc::new(RwLock::new(Vec::new())),
+            idle_ignore_urls: Arc::new(RwLock::new(Vec::new())),
+            idle_ignore_urls_dynamic: Arc::new(RwLock::new(Vec::new())),
             upstream_roots_der: Arc::new(RwLock::new(Vec::new())),
             ws_hub: WsHub::new(),
             next_id: Arc::new(AtomicU64::new(1)),
+            next_flight_id: Arc::new(AtomicU64::new(1)),
             in_flight: Arc::new(AtomicU64::new(0)),
+            in_flight_entries: Arc::new(RwLock::new(Vec::new())),
         }
     }
 
@@ -560,16 +578,124 @@ impl WireMockStore {
         *self.mode.write() = mode;
     }
 
+    /// Configures URL patterns excluded from the network quiescence (`in_flight`) gate.
+    /// Patterns are case-insensitive; `*` matches any sequence of characters.
+    pub fn set_idle_ignore_urls(&self, patterns: Vec<String>) {
+        let normalized: Vec<String> = patterns
+            .into_iter()
+            .map(|p| p.trim().to_ascii_lowercase())
+            .filter(|p| !p.is_empty())
+            .collect();
+        *self.idle_ignore_urls.write() = normalized;
+    }
+
+    /// Adds a per-test URL pattern excluded from the network quiescence (`in_flight`) gate.
+    /// Cleared automatically by [`Self::reset_test_scope`].
+    pub fn add_idle_ignore_url(&self, pattern: impl Into<String>) {
+        let pat = pattern.into().trim().to_ascii_lowercase();
+        if pat.is_empty() {
+            return;
+        }
+        let mut guard = self.idle_ignore_urls_dynamic.write();
+        if !guard.contains(&pat) {
+            guard.push(pat);
+        }
+    }
+
+    /// Returns all active (config + per-test) URL patterns excluded from network idle checks.
+    pub fn idle_ignore_urls(&self) -> Vec<String> {
+        let mut out = self.idle_ignore_urls.read().clone();
+        for pat in self.idle_ignore_urls_dynamic.read().iter() {
+            if !out.contains(pat) {
+                out.push(pat.clone());
+            }
+        }
+        out
+    }
+
+    /// Returns `true` if `host` / `path_and_query` matches any configured idle-ignore pattern.
+    pub fn is_idle_ignored(&self, host: &str, path_and_query: &str) -> bool {
+        let cfg = self.idle_ignore_urls.read();
+        let dyn_pats = self.idle_ignore_urls_dynamic.read();
+        if cfg.is_empty() && dyn_pats.is_empty() {
+            return false;
+        }
+        let path_lower = path_and_query.to_ascii_lowercase();
+        let full_lower = format!("{}{}", host.to_ascii_lowercase(), path_lower);
+        let matches = |pat: &str| {
+            if pat.contains('*') {
+                wildcard_match(pat, &path_lower) || wildcard_match(pat, &full_lower)
+            } else {
+                path_lower.contains(pat) || full_lower.contains(pat)
+            }
+        };
+        cfg.iter().any(|p| matches(p)) || dyn_pats.iter().any(|p| matches(p))
+    }
+
     pub fn in_flight_count(&self) -> u64 {
         self.in_flight.load(Ordering::Acquire)
     }
 
-    pub(crate) fn inc_in_flight(&self) {
-        self.in_flight.fetch_add(1, Ordering::AcqRel);
+    /// Returns human-readable `"METHOD url"` descriptions of currently active in-flight requests.
+    pub fn in_flight_urls(&self) -> Vec<String> {
+        self.in_flight_entries
+            .read()
+            .iter()
+            .map(|e| format!("{} {}", e.method, e.url))
+            .collect()
     }
 
-    pub(crate) fn dec_in_flight(&self) {
-        self.in_flight.fetch_sub(1, Ordering::AcqRel);
+    /// Counts active in-flight requests matched against `stub_id`.
+    pub fn in_flight_count_for_stub(&self, stub_id: &str) -> usize {
+        self.in_flight_entries
+            .read()
+            .iter()
+            .filter(|e| e.stub_id.as_deref() == Some(stub_id))
+            .count()
+    }
+
+    /// Counts active in-flight requests matching `method` and exact URL path (without query string).
+    pub fn in_flight_count_for_endpoint(&self, method: &str, url_path: &str) -> usize {
+        self.in_flight_entries
+            .read()
+            .iter()
+            .filter(|e| e.method.eq_ignore_ascii_case(method) && e.path_only == url_path)
+            .count()
+    }
+
+    pub(crate) fn begin_in_flight(&self, method: &str, url: &str, path_only: &str) -> u64 {
+        let id = self.next_flight_id.fetch_add(1, Ordering::Relaxed);
+        self.in_flight_entries.write().push(InFlightEntry {
+            id,
+            method: method.to_owned(),
+            url: url.to_owned(),
+            path_only: path_only.to_owned(),
+            stub_id: None,
+        });
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        id
+    }
+
+    pub(crate) fn set_in_flight_stub(&self, id: u64, stub_id: String) {
+        let mut guard = self.in_flight_entries.write();
+        if let Some(entry) = guard.iter_mut().find(|e| e.id == id) {
+            entry.stub_id = Some(stub_id);
+        }
+    }
+
+    pub(crate) fn end_in_flight(&self, id: u64) {
+        let removed = {
+            let mut guard = self.in_flight_entries.write();
+            if let Some(pos) = guard.iter().position(|e| e.id == id) {
+                guard.swap_remove(pos);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            self.in_flight.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 
     /// Loads standard WireMock `mappings/*.json` (and `__files/*`) from a directory.
@@ -713,6 +839,7 @@ impl WireMockStore {
             }
         }
         self.exchanges.write().clear();
+        self.idle_ignore_urls_dynamic.write().clear();
         self.ws_hub.reset_test_scope();
     }
 
@@ -723,4 +850,35 @@ impl WireMockStore {
     pub fn captured_exchanges(&self) -> Vec<CapturedExchange> {
         self.exchanges.read().clone()
     }
+}
+
+/// Iterative `*`-wildcard matcher (case already normalized by caller).
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star_idx: Option<usize> = None;
+    let mut match_idx = 0usize;
+
+    while ti < t.len() {
+        if pi < p.len() && p[pi] == t[ti] {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star_idx = Some(pi);
+            match_idx = ti;
+            pi += 1;
+        } else if let Some(star) = star_idx {
+            pi = star + 1;
+            match_idx += 1;
+            ti = match_idx;
+        } else {
+            return false;
+        }
+    }
+
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
 }

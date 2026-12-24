@@ -743,4 +743,132 @@ mod tests {
         assert_eq!(resolved.status, 200);
         assert_eq!(resolved.stub_id, "login-200");
     }
+
+    #[test]
+    fn idle_ignore_urls_wildcard_and_dynamic_reset() {
+        let store = WireMockStore::new(NetworkMode::Hermetic);
+        store.set_idle_ignore_urls(vec!["/v1/poll".into(), "*/events/*".into()]);
+        assert!(store.is_idle_ignored("api.example.com", "/v1/poll?cursor=12"));
+        assert!(store.is_idle_ignored("api.example.com", "/api/events/stream"));
+        assert!(!store.is_idle_ignored("api.example.com", "/v1/checkout"));
+
+        store.add_idle_ignore_url("analytics.example.com");
+        assert!(store.is_idle_ignored("analytics.example.com", "/track"));
+        assert_eq!(store.idle_ignore_urls().len(), 3);
+
+        // Dynamic ignores clear on reset_test_scope; config ignores persist
+        store.reset_test_scope();
+        assert!(!store.is_idle_ignored("analytics.example.com", "/track"));
+        assert!(store.is_idle_ignored("api.example.com", "/v1/poll"));
+        assert_eq!(store.idle_ignore_urls().len(), 2);
+    }
+
+    #[test]
+    fn in_flight_tracking_scoped_by_stub_and_endpoint() {
+        let store = WireMockStore::new(NetworkMode::Hermetic);
+        let id1 = store.begin_in_flight("GET", "http://api.test/v1/poll?a=1", "/v1/poll");
+        let id2 = store.begin_in_flight("POST", "http://api.test/v1/order", "/v1/order");
+        store.set_in_flight_stub(id2, "order-stub".into());
+
+        assert_eq!(store.in_flight_count(), 2);
+        assert_eq!(store.in_flight_count_for_stub("order-stub"), 1);
+        assert_eq!(store.in_flight_count_for_stub("other-stub"), 0);
+        assert_eq!(store.in_flight_count_for_endpoint("POST", "/v1/order"), 1);
+        assert_eq!(store.in_flight_count_for_endpoint("GET", "/v1/order"), 0);
+        assert_eq!(store.in_flight_urls().len(), 2);
+
+        store.end_in_flight(id2);
+        // Double end is a safe no-op
+        store.end_in_flight(id2);
+        assert_eq!(store.in_flight_count(), 1);
+        assert_eq!(store.in_flight_count_for_stub("order-stub"), 0);
+        assert_eq!(store.in_flight_count_for_endpoint("GET", "/v1/poll"), 1);
+
+        store.end_in_flight(id1);
+        assert_eq!(store.in_flight_count(), 0);
+        assert!(store.in_flight_urls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn sse_and_ignored_urls_never_pin_in_flight_counter() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+
+        let store = WireMockStore::new(NetworkMode::Hermetic);
+        store.add_idle_ignore_url("/v1/long-poll");
+        store
+            .register_dynamic_stub(WireMockMapping {
+                id: Some("slow-poll".into()),
+                name: None,
+                priority: 1,
+                request: WireMockRequestPattern {
+                    method: Some("GET".into()),
+                    url_path: Some("/v1/long-poll".into()),
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 200,
+                    fixed_delay_milliseconds: 80,
+                    json_body: Some(json!({"events": []})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+        store
+            .register_dynamic_stub(WireMockMapping {
+                id: Some("sse-stream".into()),
+                name: None,
+                priority: 1,
+                request: WireMockRequestPattern {
+                    method: Some("GET".into()),
+                    url_path: Some("/v1/sse".into()),
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 200,
+                    fixed_delay_milliseconds: 80,
+                    json_body: Some(json!({"ok": true})),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        let ca = MitmCa::generate().unwrap();
+        let proxy =
+            MitmProxyServer::start("127.0.0.1:0".parse().unwrap(), ca, store.clone(), Instant::now())
+                .await
+                .unwrap();
+
+        let addr = proxy.listen_addr();
+        let poll_task = tokio::spawn(async move {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            s.write_all(
+                b"GET http://api.test/v1/long-poll HTTP/1.1\r\nHost: api.test\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+            let mut buf = Vec::new();
+            let _ = s.read_to_end(&mut buf).await;
+        });
+        let sse_task = tokio::spawn(async move {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            s.write_all(
+                b"GET http://api.test/v1/sse HTTP/1.1\r\nHost: api.test\r\nAccept: text/event-stream\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+            let mut buf = Vec::new();
+            let _ = s.read_to_end(&mut buf).await;
+        });
+
+        // Give requests time to enter the proxy handler (while sleeping inside fixed_delay_ms = 80)
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        assert_eq!(store.in_flight_count(), 0);
+
+        poll_task.await.unwrap();
+        sse_task.await.unwrap();
+        proxy.shutdown().await;
+    }
 }

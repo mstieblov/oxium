@@ -644,6 +644,10 @@ class NetworkController:
         """Bypasses TLS MITM termination for cert-pinned domains (exact host or `*.domain.tld`)."""
         self._session.add_passthrough_host(host_pattern)
 
+    def ignore_idle_url(self, pattern: str) -> None:
+        """Excludes a URL or path pattern (supports `*` wildcards) from the network quiescence gate for the current test."""
+        self._session.add_idle_ignore_url(pattern)
+
     def load_wiremock_dir(self, path: str) -> int:
         return self._session.load_wiremock_dir(path)
 
