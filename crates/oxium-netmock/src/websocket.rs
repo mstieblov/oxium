@@ -95,7 +95,7 @@ impl WsMockChannel {
             return false;
         }
         if let Some(expected_host) = &self.host {
-            let clean = host.split_once(':').map_or(host, |(h, _)| h);
+            let (clean, _) = crate::split_host_and_port(host);
             if !clean.eq_ignore_ascii_case(expected_host)
                 && !host.eq_ignore_ascii_case(expected_host)
             {
@@ -394,11 +394,7 @@ pub async fn relay_upstream_ws_upgraded(
     let url = format!("{ws_scheme}://{host}{path_and_query}");
 
     if ws_scheme == "wss" {
-        let default_port_host = if host.contains(':') {
-            host.clone()
-        } else {
-            format!("{host}:443")
-        };
+        let default_port_host = crate::format_connect_addr(&host, 443);
         let Ok(tcp) = TcpStream::connect(&default_port_host).await else {
             return;
         };
@@ -418,7 +414,7 @@ pub async fn relay_upstream_ws_upgraded(
             tracing::warn!(url = %url, "failed to build TLS client config for upstream WSS relay");
             return;
         };
-        let clean_host = host.split_once(':').map_or(host.as_str(), |(h, _)| h);
+        let (clean_host, _) = crate::split_host_and_port(&host);
         let Ok(sni) = ServerName::try_from(clean_host.to_owned()) else {
             tracing::warn!(host = %clean_host, "invalid SNI hostname for upstream WSS relay");
             return;
@@ -439,11 +435,7 @@ pub async fn relay_upstream_ws_upgraded(
         };
         bridge_ws_pair(client_ws, upstream_ws, hub, ws_scheme, host, path_and_query, epoch).await;
     } else {
-        let default_port_host = if host.contains(':') {
-            host.clone()
-        } else {
-            format!("{host}:80")
-        };
+        let default_port_host = crate::format_connect_addr(&host, 80);
         let Ok(tcp) = TcpStream::connect(&default_port_host).await else {
             return;
         };

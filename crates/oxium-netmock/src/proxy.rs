@@ -153,11 +153,7 @@ async fn handle_outer_request(
 
         // Cert-pinned SDK bypass: splice raw TCP bytes directly to upstream without terminating TLS
         if store.is_passthrough_host(&authority) {
-            let connect_target = if authority.contains(':') {
-                authority.clone()
-            } else {
-                format!("{authority}:443")
-            };
+            let connect_target = crate::format_connect_addr(&authority, 443);
             let started_mono_ms = epoch.elapsed().as_millis() as u64;
             let started_inst = Instant::now();
             tokio::spawn(async move {
@@ -655,11 +651,7 @@ async fn forward_plain_http(
     headers: &HashMap<String, String>,
     body: &[u8],
 ) -> Result<(u16, HashMap<String, String>, Bytes), std::io::Error> {
-    let connect_target = if host.contains(':') {
-        host.to_owned()
-    } else {
-        format!("{host}:80")
-    };
+    let connect_target = crate::format_connect_addr(host, 80);
     let tcp = TcpStream::connect(&connect_target).await?;
     let io = TokioIo::new(tcp);
     let (mut sender, conn) = hyper::client::conn::http1::handshake(io)
@@ -732,12 +724,8 @@ async fn forward_https_upstream(
     body: &[u8],
     extra_roots_der: &[Vec<u8>],
 ) -> Result<(u16, HashMap<String, String>, Bytes), std::io::Error> {
-    let (sni_host, connect_target) = if let Some((h, port)) = host.rsplit_once(':') {
-        let bare = h.trim_start_matches('[').trim_end_matches(']');
-        (bare.to_owned(), format!("{h}:{port}"))
-    } else {
-        (host.to_owned(), format!("{host}:443"))
-    };
+    let (sni_bare, _) = crate::split_host_and_port(host);
+    let (sni_host, connect_target) = (sni_bare.to_owned(), crate::format_connect_addr(host, 443));
 
     let roots = build_upstream_root_store(extra_roots_der);
     #[allow(deprecated)]

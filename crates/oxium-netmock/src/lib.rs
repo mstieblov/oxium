@@ -14,6 +14,39 @@ pub use wiremock::{
     WireMockStore,
 };
 
+/// Splits an HTTP authority/Host header value into `(bare_host, optional_port)`,
+/// handling bracketed IPv6 (`[::1]:8443`, `[::1]`), bare IPv6 (`::1`), IPv4, and DNS names.
+pub(crate) fn split_host_and_port(raw_host: &str) -> (&str, Option<&str>) {
+    let trimmed = raw_host.trim();
+    if let Some(after_open) = trimmed.strip_prefix('[') {
+        if let Some((ip, rest)) = after_open.split_once(']') {
+            let port = rest.strip_prefix(':').filter(|p| !p.is_empty());
+            return (ip, port);
+        }
+        return (after_open, None);
+    }
+    if let Some((h, port)) = trimmed.rsplit_once(':')
+        && !h.contains(':')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return (h, Some(port));
+    }
+    (trimmed, None)
+}
+
+/// Formats an authority/Host header into a `TcpStream::connect` target with a default port,
+/// bracketing bare IPv6 literals when needed.
+pub(crate) fn format_connect_addr(raw_host: &str, default_port: u16) -> String {
+    let (host, port) = split_host_and_port(raw_host);
+    let port_str = port.map(str::to_owned).unwrap_or_else(|| default_port.to_string());
+    if host.contains(':') {
+        format!("[{host}]:{port_str}")
+    } else {
+        format!("{host}:{port_str}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -1042,5 +1075,26 @@ mod tests {
 
         up_task.await.unwrap();
         proxy.shutdown().await;
+    }
+
+    #[test]
+    fn ipv6_host_and_port_parsing_and_ca_leaf_minting() {
+        assert_eq!(split_host_and_port("example.com"), ("example.com", None));
+        assert_eq!(split_host_and_port("example.com:8443"), ("example.com", Some("8443")));
+        assert_eq!(split_host_and_port("127.0.0.1:8080"), ("127.0.0.1", Some("8080")));
+        assert_eq!(split_host_and_port("[::1]:8443"), ("::1", Some("8443")));
+        assert_eq!(split_host_and_port("[::1]"), ("::1", None));
+        assert_eq!(split_host_and_port("::1"), ("::1", None));
+
+        assert_eq!(format_connect_addr("example.com", 443), "example.com:443");
+        assert_eq!(format_connect_addr("example.com:8443", 443), "example.com:8443");
+        assert_eq!(format_connect_addr("[::1]:8443", 443), "[::1]:8443");
+        assert_eq!(format_connect_addr("[::1]", 443), "[::1]:443");
+        assert_eq!(format_connect_addr("::1", 80), "[::1]:80");
+
+        let ca = MitmCa::generate().unwrap();
+        assert!(ca.server_config_for_host("[::1]:8443").is_ok());
+        assert!(ca.server_config_for_host("::1").is_ok());
+        assert!(ca.server_config_for_host("127.0.0.1:443").is_ok());
     }
 }

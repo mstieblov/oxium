@@ -5,6 +5,23 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-24
+
+### Fixed
+
+- **iOS Simulator Swift 6 Build (`agents/ios-daemon`):**
+  - Updated `OxiumDaemonServer.onMainThreadSync` to accept `@MainActor () -> T` with `T: Sendable` and `MainActor.assumeIsolated`, marked `resolveMainScreenSize()` `@MainActor`, kept arena builder state inside the main-actor closure, and extracted `Sendable` locals before main-actor dispatch in `performIosGesture`.
+  - Resolves Xcode 27.3 / Swift 6 compilation failures (`#RegionIsolation`, `#SendableClosureCaptures`, `sending 'actionObj'`) when building `OxiumIOSDaemon` for iOS Simulator (`arm64` + `x86_64`).
+- **IPv6 Host & Port Parsing (`oxium-netmock`):**
+  - Added shared `split_host_and_port` and `format_connect_addr` helpers in `oxium-netmock` and reused them across `MitmCa::server_config_for_host`, CONNECT passthrough, HTTP/HTTPS upstream forwarding, and WebSocket matching/relaying so bracketed (`[::1]:8443`) and bare (`::1`) IPv6 authorities are handled correctly.
+  - Added regression test `ipv6_host_and_port_parsing_and_ca_leaf_minting`.
+
+### Verified
+
+- End-to-end verification on macOS with **Xcode 27.3 / iOS 27.3 Simulator (`iPhone 18 Pro`)**:
+  - Network quiescence matrix across `hermetic`, `hybrid`, and `passthrough` modes (zero-prompt `simctl keychain add-root-cert`, `SIMCTL_CHILD_HTTP_PROXY` injection, SSE/long-poll/WS exclusions, scoped `expect_network`, and live public `wss://echo.websocket.org/` relay using macOS `/etc/ssl/cert.pem`).
+  - Live real-app automation against Appium's `UIKitCatalog.app` (`v4.0.5`) via both the Python SDK and `oxium mcp` stdio (`OxiumRunnerUITests.xctest` embedding `OxiumIOSDaemon`: connect, `OXUI` arena inspection with 78 semantic elements, atomic `tap`, `press_back`, `scroll_until_visible`, and PNG screenshots).
+
 ## [0.5.3] - 2026-12-24
 
 ### Added
