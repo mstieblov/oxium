@@ -5,6 +5,13 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-25
+
+### Added
+
+- **Release cut including MCP `UiAutomation` parity (`#48`):**
+  - Published release tag aligned with `main` containing both `#46` (`UiAutomation` parity across `oxium-protocol`, `agents/android-daemon`, `oxium-core`, `oxium-adb`, `oxium-py`, `python/oxium`) and `#48` (all 9 new `oxium_act` actions, all 12 new `oxium_device_control` ops, and hardened docs/API-level bounds).
+
 ## [0.8.0] - 2026-12-25
 
 ### Added
