@@ -108,7 +108,7 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 | `include_ui` | `"none" \| "diff" \| "full"` | Optionally include post-action UI diff or full digest (default `"none"`). |
 
 **Supported `action` values:**
-- Interactions: `tap`, `double_tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `scroll_until_visible`, `pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, `press_back`, `press_key`, `rotary_scroll`, `focus_with_dpad`
+- Interactions: `tap`, `double_tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `scroll_until_visible`, `pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, `press_back`, `press_key`, `press_key_combo`, `rotary_scroll`, `focus_with_dpad`, `global_action`, `multi_touch_gesture`, `stylus_tap`, `hover_at`, `set_selection`, `clipboard_action`, `node_action`, `custom_action`
 - Assertions: `assert_visible`, `assert_not_visible`, `expect_visible`, `expect_not_visible`, `expect_enabled`, `expect_disabled`, `expect_checked`, `expect_not_checked`, `expect_focused`, `expect_have_text`, `expect_contain_text`, `expect_match_text`, `expect_have_count`
 
 **Supported `key` names:** `back`, `home`, `menu`, `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, `dpad_center`, `enter`, `volume_up`, `volume_down`, `volume_mute`, `media_play_pause`, `media_next`, `media_previous`, `power`, `stem_primary`, `stem_1`, `stem_2`, `stem_3`, `wakeup`, `app_switch`, `search`.
@@ -135,6 +135,7 @@ Single `op`-dispatched tool for device controls and scenario simulation:
 - **Clipboard & keyboard:** `set_clipboard` (`text`), `get_clipboard`, `is_keyboard_visible`, `hide_keyboard`
 - **Files & media:** `push_file` (`local_path`, `remote_path`, `app_id`), `pull_file` (`remote_path`, `local_path`, `app_id`), `add_media` (`local_path`, `remote_dir`)
 - **WebView contexts:** `list_contexts`, `switch_context` (`context`)
+- **`UiAutomation` parity:** `perform_global_action` (`action`), `clear_cache`, `find_focus` (`kind`), `set_service_config` (`config`), `wait_for_idle` (`idle_timeout_ms`, `timeout_ms`), `set_rotation` (`rotation`), `frame_stats` (`stats_op`, `window_id`), `execute_and_wait_for_event` (`filter`, `timeout_ms`, `action_args`), `take_accessibility_events`, `list_displays`, `grant_permission_as_user` (`permission`, `user_id`, `app_id`), `revoke_permission_as_user` (`permission`, `user_id`, `app_id`)
 
 ---
 

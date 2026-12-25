@@ -10,8 +10,10 @@ use oxium_netmock::{
     WsServerCommand,
 };
 use oxium_protocol::{
-    AtomicAction, DeviceOrientation, ExpectCondition, ImeAction, NONE_IDX, RecordedTouchEvent,
-    Selector, UiArenaSnapshot, UiRole, WindowLayer, synthesize_resilient_selector,
+    AccessibilityEventFilter, AtomicAction, ClipboardActionKind, DeviceOrientation,
+    ExpectCondition, FocusKind, FrameStatsRequest, GlobalActionKind, ImeAction, NONE_IDX,
+    NodeActionKind, PointerGestureStroke, RecordedTouchEvent, RotationCommand, Selector,
+    ServiceConfigRequest, UiArenaSnapshot, UiRole, WindowLayer, synthesize_resilient_selector,
 };
 use oxium_recorder::{CausalRecorder, SpecLanguage};
 use serde::{Deserialize, Serialize};
@@ -1196,6 +1198,149 @@ impl OxiumMcpServer {
                         sess.switch_context(ctx).await.map_err(|e| e.to_string())?;
                         payload["context"] = json!(ctx);
                     }
+                    "perform_global_action" => {
+                        let raw = args["action"]
+                            .as_str()
+                            .ok_or_else(|| "perform_global_action requires 'action'".to_owned())?;
+                        let act = GlobalActionKind::from_name(raw)
+                            .ok_or_else(|| format!("unsupported global action '{raw}'"))?;
+                        let ok = sess
+                            .perform_global_action(act)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["ok"] = json!(ok);
+                        payload["action"] = json!(act.as_snake_case());
+                    }
+                    "clear_cache" => {
+                        let ok = sess.clear_cache().await.map_err(|e| e.to_string())?;
+                        payload["ok"] = json!(ok);
+                    }
+                    "find_focus" => {
+                        let raw_kind = args["kind"].as_str().unwrap_or("input");
+                        let kind = FocusKind::from_name(raw_kind).ok_or_else(|| {
+                            format!("invalid focus kind '{raw_kind}' (use 'input' or 'accessibility')")
+                        })?;
+                        let info = sess.find_focus(kind).await.map_err(|e| e.to_string())?;
+                        payload["focus"] = serde_json::to_value(info).map_err(|e| e.to_string())?;
+                    }
+                    "set_service_config" => {
+                        let cfg: ServiceConfigRequest =
+                            serde_json::from_value(args["config"].clone()).map_err(|e| {
+                                format!("set_service_config requires valid 'config' object: {e}")
+                            })?;
+                        let result = sess
+                            .set_service_config(&cfg)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["config"] = result;
+                    }
+                    "wait_for_idle" => {
+                        let idle_ms = args["idle_timeout_ms"].as_u64().unwrap_or(250);
+                        let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(5_000);
+                        let ok = sess
+                            .wait_for_idle(idle_ms, timeout_ms)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["ok"] = json!(ok);
+                    }
+                    "set_rotation" => {
+                        let raw = args["rotation"]
+                            .as_str()
+                            .ok_or_else(|| "set_rotation requires 'rotation'".to_owned())?;
+                        let rot = RotationCommand::from_name(raw)
+                            .ok_or_else(|| format!("invalid rotation '{raw}'"))?;
+                        let ok = sess.set_rotation(rot).await.map_err(|e| e.to_string())?;
+                        payload["ok"] = json!(ok);
+                        payload["rotation"] = json!(raw);
+                    }
+                    "frame_stats" => {
+                        let stats_op = args["stats_op"]
+                            .as_str()
+                            .ok_or_else(|| {
+                                "frame_stats requires 'stats_op' (get_animation | clear_animation | get_content | clear_content)".to_owned()
+                            })?
+                            .to_owned();
+                        let window_id = args["window_id"]
+                            .as_i64()
+                            .map(|v| i32::try_from(v).map_err(|_| "window_id must fit in i32".to_owned()))
+                            .transpose()?;
+                        let stats = sess
+                            .frame_stats(&FrameStatsRequest {
+                                op: stats_op,
+                                window_id,
+                            })
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["stats"] = serde_json::to_value(stats).map_err(|e| e.to_string())?;
+                    }
+                    "execute_and_wait_for_event" => {
+                        let filter: AccessibilityEventFilter = if let Some(f) = args.get("filter") {
+                            serde_json::from_value(f.clone())
+                                .map_err(|e| format!("invalid 'filter' object: {e}"))?
+                        } else {
+                            AccessibilityEventFilter::default()
+                        };
+                        let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(5_000);
+                        let action_opt = if let Some(act_args) = args.get("action_args") {
+                            let act = parse_tool_action(act_args)?;
+                            let sel = match &act {
+                                AtomicAction::PressBack if act_args["value"].as_str().is_none() => {
+                                    Selector::test_id("__system_back__")
+                                }
+                                AtomicAction::GlobalAction { .. } if act_args["value"].as_str().is_none() => {
+                                    Selector::test_id("__global_action__")
+                                }
+                                AtomicAction::PressKey { .. } | AtomicAction::PressKeyCombo { .. }
+                                    if act_args["value"].as_str().is_none() =>
+                                {
+                                    Selector::test_id("__device_key__")
+                                }
+                                _ => parse_tool_selector(act_args)?,
+                            };
+                            Some((sel, act, Some(timeout_ms)))
+                        } else {
+                            None
+                        };
+                        let ev = sess
+                            .execute_and_wait_for_event(action_opt, filter, timeout_ms)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["event"] = serde_json::to_value(ev).map_err(|e| e.to_string())?;
+                    }
+                    "take_accessibility_events" => {
+                        let events = sess.take_accessibility_events();
+                        payload["events"] =
+                            serde_json::to_value(events).map_err(|e| e.to_string())?;
+                    }
+                    "list_displays" => {
+                        let displays = sess.list_displays().await.map_err(|e| e.to_string())?;
+                        payload["displays"] =
+                            serde_json::to_value(displays).map_err(|e| e.to_string())?;
+                    }
+                    "grant_permission_as_user" => {
+                        let perm = args["permission"]
+                            .as_str()
+                            .ok_or_else(|| "grant_permission_as_user requires 'permission'".to_owned())?;
+                        let uid = args["user_id"]
+                            .as_u64()
+                            .ok_or_else(|| "grant_permission_as_user requires integer 'user_id'".to_owned())?;
+                        let uid = u32::try_from(uid).map_err(|_| "user_id must fit in u32".to_owned())?;
+                        sess.grant_permission_as_user(perm, uid, args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    "revoke_permission_as_user" => {
+                        let perm = args["permission"]
+                            .as_str()
+                            .ok_or_else(|| "revoke_permission_as_user requires 'permission'".to_owned())?;
+                        let uid = args["user_id"]
+                            .as_u64()
+                            .ok_or_else(|| "revoke_permission_as_user requires integer 'user_id'".to_owned())?;
+                        let uid = u32::try_from(uid).map_err(|_| "user_id must fit in u32".to_owned())?;
+                        sess.revoke_permission_as_user(perm, uid, args["app_id"].as_str())
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
                     other => {
                         return Err(format!("unsupported oxium_device_control op '{other}'"));
                     }
@@ -1297,7 +1442,12 @@ impl OxiumMcpServer {
             AtomicAction::PressBack if args["value"].as_str().is_none() => {
                 Selector::test_id("__system_back__")
             }
-            AtomicAction::PressKey { .. } if args["value"].as_str().is_none() => {
+            AtomicAction::GlobalAction { .. } if args["value"].as_str().is_none() => {
+                Selector::test_id("__global_action__")
+            }
+            AtomicAction::PressKey { .. } | AtomicAction::PressKeyCombo { .. }
+                if args["value"].as_str().is_none() =>
+            {
                 Selector::test_id("__device_key__")
             }
             AtomicAction::RotaryScroll { .. } if args["value"].as_str().is_none() => {
@@ -1306,6 +1456,9 @@ impl OxiumMcpServer {
             AtomicAction::TapAt { .. }
             | AtomicAction::LongPressAt { .. }
             | AtomicAction::SwipeAt { .. }
+            | AtomicAction::MultiTouchGesture { .. }
+            | AtomicAction::StylusTap { .. }
+            | AtomicAction::HoverAt { .. }
                 if args["value"].as_str().is_none() =>
             {
                 Selector::test_id("__coordinate__")
@@ -2151,6 +2304,127 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
             })
         }
         "hide_keyboard" => Ok(AtomicAction::HideKeyboard),
+        "global_action" => {
+            let raw = args["global_action"]
+                .as_str()
+                .or_else(|| args["value"].as_str())
+                .ok_or_else(|| "global_action requires 'global_action' (or 'value')".to_owned())?;
+            let action = GlobalActionKind::from_name(raw)
+                .ok_or_else(|| format!("unsupported global_action '{raw}'"))?;
+            Ok(AtomicAction::GlobalAction { action })
+        }
+        "press_key_combo" => {
+            let raw_key = args["key"]
+                .as_str()
+                .ok_or_else(|| "press_key_combo requires 'key'".to_owned())?;
+            let key = oxium_protocol::rpc::DeviceKey::from_snake_case(raw_key)
+                .ok_or_else(|| format!("unsupported device key '{raw_key}'"))?;
+            let meta_state = args["meta_state"]
+                .as_u64()
+                .ok_or_else(|| "press_key_combo requires integer 'meta_state'".to_owned())?;
+            let meta_state = u32::try_from(meta_state)
+                .map_err(|_| "press_key_combo 'meta_state' must fit in u32".to_owned())?;
+            let duration_ms = match args["duration_ms"].as_u64() {
+                Some(ms) => Some(
+                    u32::try_from(ms)
+                        .map_err(|_| "press_key_combo 'duration_ms' must fit in u32".to_owned())?,
+                ),
+                None => None,
+            };
+            Ok(AtomicAction::PressKeyCombo {
+                key,
+                meta_state,
+                duration_ms,
+            })
+        }
+        "multi_touch_gesture" => {
+            let strokes: Vec<PointerGestureStroke> =
+                serde_json::from_value(args["strokes"].clone())
+                    .map_err(|e| format!("multi_touch_gesture requires valid 'strokes': {e}"))?;
+            Ok(AtomicAction::MultiTouchGesture { strokes })
+        }
+        "stylus_tap" => {
+            let x = args["x"]
+                .as_i64()
+                .ok_or_else(|| "stylus_tap requires integer 'x'".to_owned())?;
+            let y = args["y"]
+                .as_i64()
+                .ok_or_else(|| "stylus_tap requires integer 'y'".to_owned())?;
+            let x = i16::try_from(x).map_err(|_| "stylus_tap 'x' must fit in i16".to_owned())?;
+            let y = i16::try_from(y).map_err(|_| "stylus_tap 'y' must fit in i16".to_owned())?;
+            let pressure_percent = args["pressure_percent"]
+                .as_u64()
+                .map(|p| p.min(100) as u8);
+            Ok(AtomicAction::StylusTap {
+                x,
+                y,
+                pressure_percent,
+            })
+        }
+        "hover_at" => {
+            let x = args["x"]
+                .as_i64()
+                .ok_or_else(|| "hover_at requires integer 'x'".to_owned())?;
+            let y = args["y"]
+                .as_i64()
+                .ok_or_else(|| "hover_at requires integer 'y'".to_owned())?;
+            let x = i16::try_from(x).map_err(|_| "hover_at 'x' must fit in i16".to_owned())?;
+            let y = i16::try_from(y).map_err(|_| "hover_at 'y' must fit in i16".to_owned())?;
+            Ok(AtomicAction::HoverAt { x, y })
+        }
+        "set_selection" => {
+            let start = args["start"]
+                .as_i64()
+                .ok_or_else(|| "set_selection requires integer 'start'".to_owned())?;
+            let end = args["end"]
+                .as_i64()
+                .ok_or_else(|| "set_selection requires integer 'end'".to_owned())?;
+            let start =
+                i32::try_from(start).map_err(|_| "set_selection 'start' must fit in i32".to_owned())?;
+            let end =
+                i32::try_from(end).map_err(|_| "set_selection 'end' must fit in i32".to_owned())?;
+            Ok(AtomicAction::SetSelection { start, end })
+        }
+        "clipboard_action" => {
+            let raw = args["clipboard_op"]
+                .as_str()
+                .or_else(|| args["text"].as_str())
+                .ok_or_else(|| "clipboard_action requires 'clipboard_op' (copy|cut|paste)".to_owned())?;
+            let action = match raw {
+                "copy" => ClipboardActionKind::Copy,
+                "cut" => ClipboardActionKind::Cut,
+                "paste" => ClipboardActionKind::Paste,
+                other => return Err(format!("unsupported clipboard_op '{other}'")),
+            };
+            Ok(AtomicAction::ClipboardAction { action })
+        }
+        "node_action" => {
+            let raw = args["node_op"]
+                .as_str()
+                .or_else(|| args["text"].as_str())
+                .ok_or_else(|| {
+                    "node_action requires 'node_op' (expand|collapse|dismiss|select|scroll_forward|scroll_backward)".to_owned()
+                })?;
+            let action = match raw {
+                "expand" => NodeActionKind::Expand,
+                "collapse" => NodeActionKind::Collapse,
+                "dismiss" => NodeActionKind::Dismiss,
+                "select" => NodeActionKind::Select,
+                "scroll_forward" => NodeActionKind::ScrollForward,
+                "scroll_backward" => NodeActionKind::ScrollBackward,
+                other => return Err(format!("unsupported node_op '{other}'")),
+            };
+            Ok(AtomicAction::NodeAction { action })
+        }
+        "custom_action" => {
+            let label = args["action_label"]
+                .as_str()
+                .or_else(|| args["text"].as_str())
+                .ok_or_else(|| "custom_action requires 'action_label' (or 'text')".to_owned())?;
+            Ok(AtomicAction::CustomAction {
+                action_label: label.to_owned(),
+            })
+        }
         "clear_text" => Ok(AtomicAction::ClearText),
         "swipe" => Ok(AtomicAction::Swipe {
             dx: args["dx"].as_i64().unwrap_or(0) as i16,
@@ -2528,13 +2802,24 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "tap", "double_tap", "type_text", "clear_text", "long_press", "swipe",
                             "scroll_until_visible", "pinch", "drag_to", "set_value",
                             "tap_at", "long_press_at", "swipe_at", "hide_keyboard",
-                            "press_back", "press_key", "rotary_scroll", "focus_with_dpad",
+                            "press_back", "press_key", "press_key_combo", "rotary_scroll", "focus_with_dpad",
+                            "global_action", "multi_touch_gesture", "stylus_tap", "hover_at",
+                            "set_selection", "clipboard_action", "node_action", "custom_action",
                             "expect_visible", "expect_not_visible", "expect_enabled",
                             "expect_disabled", "expect_checked", "expect_unchecked",
                             "expect_focused", "expect_have_text", "expect_contain_text",
                             "expect_match_text", "expect_have_count"
                         ]
                     },
+                    "global_action": { "type": "string", "description": "Global accessibility action name for global_action (back, home, recents, notifications, quick_settings, power_dialog, toggle_split_screen, lock_screen, take_screenshot, dismiss_notification_shade)" },
+                    "meta_state": { "type": "integer", "description": "Android KeyEvent metaState bitmask for press_key_combo (e.g. 4096 = META_CTRL_ON)" },
+                    "strokes": { "type": "array", "description": "Finger strokes array for multi_touch_gesture ([{points:[{x,y,t_ms}]}])", "items": { "type": "object" } },
+                    "pressure_percent": { "type": "integer", "description": "Stylus pressure 1..=100 for stylus_tap" },
+                    "start": { "type": "integer", "description": "Selection start index for set_selection" },
+                    "end": { "type": "integer", "description": "Selection end index for set_selection" },
+                    "clipboard_op": { "type": "string", "enum": ["copy", "cut", "paste"], "description": "Node clipboard operation for clipboard_action" },
+                    "node_op": { "type": "string", "enum": ["expand", "collapse", "dismiss", "select", "scroll_forward", "scroll_backward"], "description": "AccessibilityNodeInfo action for node_action" },
+                    "action_label": { "type": "string", "description": "Custom AccessibilityAction label or numeric ID for custom_action" },
                     "key": { "type": "string", "description": "Device key for press_key/focus_with_dpad (e.g. dpad_down, dpad_center, home, back, enter, stem_primary, wakeup)" },
                     "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta using Android AXIS_SCROLL polarity (>0 scrolls up / toward top, <0 scrolls down / toward bottom)" },
                     "max_steps": { "type": "integer", "description": "Maximum D-pad presses for focus_with_dpad (default 15)" },
@@ -2747,7 +3032,8 @@ fn mcp_tool_schemas() -> Vec<Value> {
                         "type": "string",
                         "enum": [
                             "grant_permission", "revoke_permission", "reset_permissions",
-                            "set_orientation", "get_orientation",
+                            "grant_permission_as_user", "revoke_permission_as_user",
+                            "set_orientation", "get_orientation", "set_rotation",
                             "set_appearance", "set_font_scale", "set_locale", "set_timezone",
                             "set_location", "clear_location",
                             "send_push_notification", "open_notifications",
@@ -2756,9 +3042,24 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "set_clipboard", "get_clipboard",
                             "is_keyboard_visible", "hide_keyboard",
                             "push_file", "pull_file", "add_media",
-                            "list_contexts", "switch_context"
+                            "list_contexts", "switch_context",
+                            "perform_global_action", "clear_cache", "find_focus",
+                            "set_service_config", "wait_for_idle", "frame_stats",
+                            "execute_and_wait_for_event", "take_accessibility_events",
+                            "list_displays"
                         ]
                     },
+                    "user_id": { "type": "integer", "description": "Android user/work-profile ID for grant_permission_as_user / revoke_permission_as_user" },
+                    "action": { "type": "string", "description": "Global action name for perform_global_action" },
+                    "kind": { "type": "string", "enum": ["input", "accessibility"], "description": "Focus type for find_focus" },
+                    "config": { "type": "object", "description": "ServiceConfigRequest object for set_service_config" },
+                    "idle_timeout_ms": { "type": "integer", "description": "Quiet window duration in ms for wait_for_idle" },
+                    "timeout_ms": { "type": "integer", "description": "Global timeout in ms for wait_for_idle / execute_and_wait_for_event" },
+                    "rotation": { "type": "string", "enum": ["freeze_0", "freeze_90", "freeze_180", "freeze_270", "freeze_current", "unfreeze"], "description": "Rotation mode for set_rotation" },
+                    "stats_op": { "type": "string", "enum": ["get_animation", "clear_animation", "get_content", "clear_content"], "description": "Frame stats operation for frame_stats" },
+                    "window_id": { "type": "integer", "description": "Optional window ID for frame_stats content queries" },
+                    "filter": { "type": "object", "description": "AccessibilityEventFilter object for execute_and_wait_for_event" },
+                    "action_args": { "type": "object", "description": "Optional inline oxium_act arguments for execute_and_wait_for_event" },
                     "permission": { "type": "string", "description": "Permission name or alias (camera, photos, location, location_always, microphone, contacts, calendar, notifications)" },
                     "service": { "type": "string", "description": "Optional iOS service for reset_permissions" },
                     "app_id": { "type": "string", "description": "Optional Android package or iOS bundleId override" },
@@ -4093,5 +4394,92 @@ mod tests {
         drop(c_w);
         drop(c_lines);
         task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_uiautomation_parity_actions_and_controls() {
+        // Verify parse_tool_action for all new UiAutomation variants
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"global_action","global_action":"quick_settings"})),
+            Ok(AtomicAction::GlobalAction { action: GlobalActionKind::QuickSettings })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"press_key_combo","key":"enter","meta_state":4096})),
+            Ok(AtomicAction::PressKeyCombo { meta_state: 4096, .. })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"multi_touch_gesture","strokes":[{"points":[{"x":10,"y":20,"t_ms":0}]}]})),
+            Ok(AtomicAction::MultiTouchGesture { .. })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"stylus_tap","x":100,"y":200,"pressure_percent":80})),
+            Ok(AtomicAction::StylusTap { x: 100, y: 200, pressure_percent: Some(80) })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"hover_at","x":50,"y":60})),
+            Ok(AtomicAction::HoverAt { x: 50, y: 60 })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"set_selection","start":1,"end":4})),
+            Ok(AtomicAction::SetSelection { start: 1, end: 4 })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"clipboard_action","clipboard_op":"copy"})),
+            Ok(AtomicAction::ClipboardAction { action: ClipboardActionKind::Copy })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"node_action","node_op":"expand"})),
+            Ok(AtomicAction::NodeAction { action: NodeActionKind::Expand })
+        ));
+        assert!(matches!(
+            parse_tool_action(&json!({"action":"custom_action","action_label":"Archive"})),
+            Ok(AtomicAction::CustomAction { .. })
+        ));
+
+        // Exercise new oxium_device_control ops end-to-end on VirtualLoopback
+        let mut srv = OxiumMcpServer::new("nonexistent-oxium.toml");
+        let _ = srv
+            .execute_tool("oxium_session_connect", &json!({"target":"virtual"}))
+            .await
+            .unwrap();
+
+        for (op, extra) in [
+            ("perform_global_action", json!({"action":"quick_settings"})),
+            ("clear_cache", json!({})),
+            ("find_focus", json!({"kind":"input"})),
+            ("set_service_config", json!({"config":{"stream_events":true}})),
+            ("wait_for_idle", json!({"idle_timeout_ms":50,"timeout_ms":500})),
+            ("set_rotation", json!({"rotation":"unfreeze"})),
+            ("frame_stats", json!({"stats_op":"get_animation"})),
+            ("execute_and_wait_for_event", json!({"filter":{},"timeout_ms":500})),
+            ("take_accessibility_events", json!({})),
+            ("list_displays", json!({})),
+            ("grant_permission_as_user", json!({"permission":"camera","user_id":10})),
+            ("revoke_permission_as_user", json!({"permission":"camera","user_id":10})),
+        ] {
+            let mut args = json!({"op": op});
+            if let (Some(a), Some(b)) = (args.as_object_mut(), extra.as_object()) {
+                for (k, v) in b {
+                    a.insert(k.clone(), v.clone());
+                }
+            }
+            let res = srv
+                .execute_tool("oxium_device_control", &args)
+                .await
+                .unwrap_or_else(|e| panic!("oxium_device_control op '{op}' failed: {e}"));
+            let txt = res[0]["text"].as_str().unwrap();
+            let parsed: Value = serde_json::from_str(txt).unwrap();
+            assert_eq!(parsed["op"], op);
+        }
+
+        let act_res = srv
+            .execute_tool(
+                "oxium_act",
+                &json!({"action":"global_action","global_action":"home"}),
+            )
+            .await
+            .unwrap();
+        let act_val: Value = serde_json::from_str(act_res[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(act_val["ok"], true);
     }
 }
