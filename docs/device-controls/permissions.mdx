@@ -115,7 +115,7 @@ def test_deny_then_allow_system_dialog(app):
 
 ### Troubleshooting
 - **Android `SecurityException` or `Unknown permission`:** Only *dangerous* runtime permissions declared in the app's `AndroidManifest.xml` can be granted/revoked with `pm grant`/`pm revoke`.
-- **iOS `simctl privacy`:** Requires a booted Simulator UDID; physical devices require user/MDM prompts.
+- **iOS `simctl privacy` vs. daemon `resetAuthorizationStatus`:** `grant_permission` / `revoke_permission` use `simctl privacy` (Simulator only). Single-service `reset_permissions(service=...)` also works on physical iOS devices via `XCUIApplication.resetAuthorizationStatus(for:)`.
 
 ---
 

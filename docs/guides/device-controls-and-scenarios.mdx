@@ -129,7 +129,7 @@ def test_landscape_layout(app):
     app.set_orientation("portrait")
 ```
 
-> On Android, `set_orientation` disables auto-rotation (`accelerometer_rotation 0`) and updates `user_rotation` (`0..=3`). On iOS, host-only `simctl` does not expose rotation; Oxium returns a typed `Unsupported` error until daemon-side rotation is enabled.
+> On Android, `set_orientation` disables auto-rotation (`accelerometer_rotation 0`) and updates `user_rotation` (`0..=3`). On iOS, `set_orientation` and `get_orientation` read/write `XCUIDevice.shared.orientation` directly via `OxiumDaemonServer.swift`.
 
 ---
 
