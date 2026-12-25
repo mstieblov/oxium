@@ -92,7 +92,28 @@ To test order tracking, chat messages, or live tickers:
 - **Long-press remote button (Android TV):** `press_key` with `key: "dpad_down"` and `duration_ms: 650`.
 - **Move D-pad focus to a target:** `focus_with_dpad` with `by`, `value`, and optional `max_steps` (defaults to `15`).
 
-## 5. Self-Healing a Broken Selector
+## 5. Android `UiAutomation` Parity Flows
+
+Use `oxium_device_control` and `oxium_act` to drive Android system surfaces, accessibility actions, and diagnostics without leaving MCP:
+
+- **Global actions:** `oxium_device_control({ "op": "perform_global_action", "action": "quick_settings" })` or `oxium_act({ "action": "global_action", "global_action": "dismiss_notification_shade" })`.
+- **Event-driven waits (toasts / window transitions):**
+  ```json
+  {
+    "tool": "oxium_device_control",
+    "arguments": {
+      "op": "execute_and_wait_for_event",
+      "filter": { "text_contains": "Saved" },
+      "timeout_ms": 5000,
+      "action_args": { "by": "test_id", "value": "save_btn", "action": "tap" }
+    }
+  }
+  ```
+- **Focus, cache & multi-display checks:** `find_focus` (`kind: "input"` or `"accessibility"`), `clear_cache` (API 33+), and `list_displays` (`getWindowsOnAllDisplays`).
+- **Frame stats & rotation:** `frame_stats` (`stats_op: "get_animation"` / `"get_content"`) and `set_rotation` (`"freeze_90"` / `"unfreeze"`).
+- **Compose/View semantic node actions:** `oxium_act` with `clipboard_action`, `node_action`, `set_selection`, or `custom_action` (`action_label`).
+
+## 6. Self-Healing a Broken Selector
 
 When a CI test fails because a button label or `testID` changed:
 
