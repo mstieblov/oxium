@@ -2304,6 +2304,38 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
             dy,
             duration_ms,
         } => format!("{base}.swipe(dx={dx}, dy={dy}, duration_ms={duration_ms})"),
+        AtomicAction::GlobalAction { action } => {
+            format!("app.perform_global_action({:?})", action.as_snake_case())
+        }
+        AtomicAction::PressKeyCombo {
+            key,
+            meta_state,
+            duration_ms: Some(ms),
+        } => format!(
+            "app.press_key_combo({:?}, {meta_state}, duration_ms={ms})",
+            key.as_snake_case()
+        ),
+        AtomicAction::PressKeyCombo {
+            key,
+            meta_state,
+            duration_ms: None,
+        } => format!(
+            "app.press_key_combo({:?}, {meta_state})",
+            key.as_snake_case()
+        ),
+        AtomicAction::MultiTouchGesture { .. } => {
+            "app.multi_touch_gesture(...)".to_owned()
+        }
+        AtomicAction::StylusTap { x, y, .. } => format!("app.stylus_tap({x}, {y})"),
+        AtomicAction::HoverAt { x, y } => format!("app.hover_at({x}, {y})"),
+        AtomicAction::SetSelection { start, end } => {
+            format!("{base}.set_selection({start}, {end})")
+        }
+        AtomicAction::ClipboardAction { action } => format!("{base}.{action:?}()").to_lowercase(),
+        AtomicAction::NodeAction { action } => format!("{base}.{action:?}()").to_lowercase(),
+        AtomicAction::CustomAction { action_label } => {
+            format!("{base}.custom_action({action_label:?})")
+        }
     }
 }
 
