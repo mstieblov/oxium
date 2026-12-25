@@ -171,11 +171,13 @@ export default defineConfig({
           ],
         },
         {
-          label: 'MCP & AI Agents',
+          label: 'Agentic & MCP',
           items: [
             { label: 'Overview & Setup', slug: 'agentic-mcp' },
             { label: 'Tools & Resources', slug: 'mcp/tools-and-resources' },
             { label: 'Workflows & Recipes', slug: 'mcp/workflows' },
+            { label: 'Token Efficiency & Batching', slug: 'mcp/token-efficiency' },
+            { label: 'Multi-MCP & Hardening', slug: 'mcp/security-and-multi-mcp' },
           ],
         },
         {

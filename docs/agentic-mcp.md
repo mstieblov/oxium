@@ -60,3 +60,5 @@ Once connected, ask your agent to run through a flow like this:
 
 - [Tools & Resources Reference](../mcp/tools-and-resources/) — Every parameter for all 17 tools and 3 resources.
 - [Workflows & Recipes](../mcp/workflows/) — Copy-paste patterns for retry flows, WebSockets, Wear OS/TV, and self-healing tests.
+- [Token Efficiency & Batching](../mcp/token-efficiency/) — Batch actions, incremental UI diffs, bounded network inspection, and `--profile core`.
+- [Multi-MCP & Hardening](../mcp/security-and-multi-mcp/) — Pairing Oxium with Figma, Sentry, or GitHub MCP using `--workspace-root` and `--read-only`.

@@ -114,4 +114,10 @@ Pick selectors in this order so generated specs stay stable across Android, iOS,
 
 - **Dynamic stub overrides:** Calling `oxium_network_stub` twice for the same method and path lets the newer stub take precedence. Call `oxium_reset_scope` between tests so overrides do not carry over.
 - **Expo Go deep links:** Pass full `exp://127.0.0.1:8081/--/route` URLs to `oxium_app_lifecycle` with `op: "open_deep_link"`.
+- **Manual exploration without recording:** Pass `record: false` to `oxium_act` when poking around a screen manually, or use `oxium_act_batch` with `include_ui: "diff"` to collapse multi-step flows into one turn.
 - **Unknown tool calls:** Calling an unsupported tool name returns an MCP error (`isError: true`) without crashing the server session.
+
+## Related
+
+- [Token Efficiency & Batching](../token-efficiency/) — Save LLM turns and tokens with batching, diffs, and `--profile core`.
+- [Multi-MCP & Hardening](../security-and-multi-mcp/) — Pair Oxium safely with Figma, Sentry, or GitHub MCP using `--workspace-root` and `--read-only`.
