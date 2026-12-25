@@ -1352,6 +1352,7 @@ mod tests {
             quiescence_frames: 3,
             quiescence_mode: oxium_protocol::QuiescenceMode::default(),
             visual_settle_cap_ms: oxium_protocol::default_visual_settle_cap_ms(),
+            wait_for_animations: false,
         };
         let f3 = WireFrame::encode(
             Opcode::ExecuteAction,

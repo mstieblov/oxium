@@ -1501,6 +1501,7 @@ impl OxiumSession {
             quiescence_frames: self.config.project.quiescence_frames,
             quiescence_mode: self.config.project.quiescence_mode,
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
+            wait_for_animations: false,
         });
         let req = WaitForEventRequest {
             action: action_req,
@@ -1574,6 +1575,14 @@ impl OxiumSession {
 
     pub async fn capture_arena(&self) -> Result<UiArenaSnapshot, OxiumError> {
         Ok(self.agent.capture_arena().await?)
+    }
+
+    /// Captures the UI arena for a specific display ID (`UiAutomation.getWindowsOnAllDisplays`, Android API 30+).
+    pub async fn capture_arena_for_display(
+        &self,
+        display_id: i32,
+    ) -> Result<UiArenaSnapshot, OxiumError> {
+        Ok(self.agent.capture_arena_for_display(display_id).await?)
     }
 
     pub async fn capture_screenshot(&self) -> Result<Vec<u8>, OxiumError> {
@@ -1745,6 +1754,7 @@ impl OxiumSession {
             quiescence_frames: self.config.project.quiescence_frames,
             quiescence_mode: self.config.project.quiescence_mode,
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
+            wait_for_animations: false,
         };
         let resp = self.agent.execute_action(&req).await?;
         self.wait_network_quiescence(self.config.network.idle_post_action_ms)

@@ -1634,6 +1634,7 @@ mod tests {
             quiescence_frames: 3,
             quiescence_mode: QuiescenceMode::Structural,
             visual_settle_cap_ms: 500,
+            wait_for_animations: false,
         };
         let r_struct = execute_atomic_on_device(&s1, &sim1, req_structural, addr, epoch).await;
         assert!(r_struct.ok);
@@ -1652,6 +1653,7 @@ mod tests {
             quiescence_frames: 3,
             quiescence_mode: QuiescenceMode::Visual,
             visual_settle_cap_ms: 500,
+            wait_for_animations: false,
         };
         let r_hybrid = execute_atomic_on_device(&s2, &sim2, req_hybrid, addr, epoch).await;
         assert!(r_hybrid.ok);
@@ -1677,6 +1679,7 @@ mod tests {
             quiescence_frames: 2,
             quiescence_mode: QuiescenceMode::Structural,
             visual_settle_cap_ms: 300,
+            wait_for_animations: false,
         };
         let r_ok = execute_atomic_on_device(&s1, &sim1, req_clear, addr, epoch).await;
         assert!(r_ok.ok);
@@ -1695,6 +1698,7 @@ mod tests {
             quiescence_frames: 2,
             quiescence_mode: QuiescenceMode::Structural,
             visual_settle_cap_ms: 300,
+            wait_for_animations: false,
         };
         let r_err = execute_atomic_on_device(&s2, &sim2, req_timeout, addr, epoch).await;
         assert!(!r_err.ok);
@@ -1721,6 +1725,7 @@ mod tests {
             quiescence_frames: 2,
             quiescence_mode: QuiescenceMode::Hybrid,
             visual_settle_cap_ms: 120,
+            wait_for_animations: false,
         };
         let r = execute_atomic_on_device(&s, &sim, req, addr, epoch).await;
         assert!(r.ok);
@@ -1748,6 +1753,7 @@ mod tests {
             quiescence_frames: 2,
             quiescence_mode: QuiescenceMode::Structural,
             visual_settle_cap_ms: 200,
+            wait_for_animations: false,
         };
         let r = execute_atomic_on_device(&s, &sim, req, addr, epoch).await;
         assert!(!r.ok);

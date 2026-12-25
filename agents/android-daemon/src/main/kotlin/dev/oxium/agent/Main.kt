@@ -78,6 +78,7 @@ object Main {
 
     private val recordMode = AtomicBoolean(false)
     private val streamA11yEvents = AtomicBoolean(false)
+    private val injectWaitForAnimations = ThreadLocal.withInitial { false }
     private val lastEvdevTouchMs = AtomicLong(0L)
     private val activeOutputs = CopyOnWriteArrayList<DataOutputStream>()
     private val daemonEpochMs: Long = SystemClock.uptimeMillis()
@@ -717,7 +718,19 @@ object Main {
                         val replyPayload: ByteArray = when (opcode) {
                             OP_PING -> "PONG".toByteArray(StandardCharsets.UTF_8)
                             OP_DEVICE_INFO -> buildDeviceInfoJson(uiAuto)
-                            OP_CAPTURE_ARENA -> captureLiveSnapshot(uiAuto, retainRefs = false).wireBytes
+                            OP_CAPTURE_ARENA -> {
+                                val displayId = if (payload.isNotEmpty()) {
+                                    try {
+                                        val obj = JSONObject(String(payload, StandardCharsets.UTF_8))
+                                        if (obj.has("display_id") && !obj.isNull("display_id")) obj.getInt("display_id") else null
+                                    } catch (_: Throwable) {
+                                        null
+                                    }
+                                } else {
+                                    null
+                                }
+                                captureLiveSnapshot(uiAuto, retainRefs = false, displayId = displayId).wireBytes
+                            }
                             OP_CAPTURE_SCREENSHOT -> capturePngScreenshot(uiAuto, payload)
                             OP_EXECUTE_ACTION -> executeAtomicActionJson(uiAuto, payload)
                             OP_GLOBAL_ACTION -> executeGlobalActionRpc(uiAuto, payload)
@@ -927,7 +940,7 @@ object Main {
      * Captures all interactive windows (`AccessibilityWindowInfo` + `AccessibilityNodeInfo`)
      * into both an in-memory `CapturedNode` list (for `OP_EXECUTE_ACTION`) and Oxium's 48-byte `OXUI` wire arena.
      */
-    private fun captureLiveSnapshot(uiAuto: UiAutomation, retainRefs: Boolean): LiveSnapshot {
+    private fun captureLiveSnapshot(uiAuto: UiAutomation, retainRefs: Boolean, displayId: Int? = null): LiveSnapshot {
         val displaySize = resolveDisplaySize(uiAuto)
         val stringMap = HashMap<String, Int>()
         val endOffsets = ArrayList<Int>()
@@ -947,7 +960,11 @@ object Main {
 
         val nodeBuffers = ArrayList<ByteBuffer>(256)
         val capturedNodes = ArrayList<CapturedNode>(256)
-        val windows = uiAuto.windows
+        val windows: List<AccessibilityWindowInfo> = if (displayId != null && Build.VERSION.SDK_INT >= 30) {
+            uiAuto.windowsOnAllDisplays.get(displayId) ?: emptyList()
+        } else {
+            uiAuto.windows
+        }
         var activePkgName: String? = null
         var activePkgId = NONE_IDX
         var hash = -3750763034362895579L // 64-bit FNV-1a offset basis
@@ -1150,6 +1167,8 @@ object Main {
         val requiredStable = req.optInt("quiescence_frames", 3).coerceAtLeast(1)
         val quiescenceMode = req.optString("quiescence_mode", "hybrid")
         val visualCapMs = req.optLong("visual_settle_cap_ms", 500L).coerceAtLeast(0L)
+        val waitForAnimations = req.optBoolean("wait_for_animations", false)
+        injectWaitForAnimations.set(waitForAnimations)
         val busyCapMs = minOf(visualCapMs, timeoutMs / 3L, 600L)
 
         val op = actionObj.getString("op")
@@ -2136,7 +2155,12 @@ object Main {
         return out.toByteArray()
     }
 
-    private fun injectEvent(uiAuto: UiAutomation, event: android.view.InputEvent, sync: Boolean = true, waitForAnimations: Boolean = false) {
+    private fun injectEvent(
+        uiAuto: UiAutomation,
+        event: android.view.InputEvent,
+        sync: Boolean = true,
+        waitForAnimations: Boolean = injectWaitForAnimations.get() == true
+    ) {
         if (waitForAnimations && Build.VERSION.SDK_INT >= 33) {
             try {
                 val m = UiAutomation::class.java.getMethod(

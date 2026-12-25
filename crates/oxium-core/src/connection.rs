@@ -169,6 +169,17 @@ impl AgentConnection {
         Ok(UiArenaSnapshot::from_wire_bytes(&raw)?)
     }
 
+    pub async fn capture_arena_for_display(
+        &self,
+        display_id: i32,
+    ) -> Result<UiArenaSnapshot, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "display_id": display_id }))?;
+        let raw = self
+            .request_raw(Opcode::CaptureArena, &payload, 5_000)
+            .await?;
+        Ok(UiArenaSnapshot::from_wire_bytes(&raw)?)
+    }
+
     pub async fn capture_screenshot(&self) -> Result<Vec<u8>, TransportError> {
         self.request_raw(Opcode::CaptureScreenshot, &[], 5_000).await
     }
