@@ -14,8 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added Android daemon support for all 10 `GLOBAL_ACTION_*` constants, `clearCache()` (API 33+), `findFocus`, dynamic `setServiceInfo` + event streaming, `waitForIdle`, `setRotation` (freeze/unfreeze), window animation/content frame stats, `executeAndWaitForEvent` (with timeout & inline error propagation), and `getWindowsOnAllDisplays`.
   - Added `AtomicAction` variants: `GlobalAction`, `PressKeyCombo` (`meta_state`), `MultiTouchGesture`, `StylusTap`, `HoverAt`, `SetSelection`, `ClipboardAction` (`copy`, `cut`, `paste`), `NodeAction` (`expand`, `collapse`, `dismiss`, `select`, `scroll_forward`, `scroll_backward`), and `CustomAction` (by label or numeric ID).
   - Added multi-user / work-profile permission helpers `grant_permission_as_user` and `revoke_permission_as_user` (`pm grant/revoke --user <uid>`).
-  - Exposed all new APIs on `NativeSession`, `AppDriver`, `ElementLocator`, `_oxium.pyi`, recorder codegen (`oxium-recorder`), and MCP action formatting (`oxium-mcp`), and rebuilt/synced `oxium-agent.dex`.
-  - Updated API reference, device-control guides, Platform Support Matrix, and wire protocol docs.
+  - Exposed all new APIs on `NativeSession`, `AppDriver`, `ElementLocator`, `_oxium.pyi`, recorder codegen (`oxium-recorder`), and rebuilt/synced `oxium-agent.dex`.
+  - Exposed all 9 new `oxium_act` actions (`global_action`, `press_key_combo`, `multi_touch_gesture`, `stylus_tap`, `hover_at`, `set_selection`, `clipboard_action`, `node_action`, `custom_action`) and all 12 new `oxium_device_control` ops (`perform_global_action`, `clear_cache`, `find_focus`, `set_service_config`, `wait_for_idle`, `set_rotation`, `frame_stats`, `execute_and_wait_for_event`, `take_accessibility_events`, `list_displays`, `grant_permission_as_user`, `revoke_permission_as_user`) in `oxium-mcp`.
+  - Updated README, API reference, device-control guides, MCP tools/workflows, Platform Support Matrix, and wire protocol docs with API-level fallbacks and safety bounds.
 
 ## [0.7.0] - 2026-12-25
 
