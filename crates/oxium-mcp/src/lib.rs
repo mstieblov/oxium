@@ -46,23 +46,65 @@ struct JsonRpcErrorObj {
     message: String,
 }
 
+/// Tool exposure profile controlling which tools appear in `tools/list`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum McpProfile {
+    /// Expose all 15 MCP tools (default, preserves full parity).
+    #[default]
+    All,
+    /// Expose the 11 core UI/network authoring tools (omits device-control,
+    /// network throttling, WebSocket mock, and visual baseline diff tools to
+    /// shrink per-turn schema overhead).
+    Core,
+}
+
+impl McpProfile {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Core => "core",
+        }
+    }
+
+    pub fn allows_tool(self, name: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Core => !matches!(
+                name,
+                "oxium_device_control"
+                    | "oxium_network_conditions"
+                    | "oxium_ws_control"
+                    | "oxium_compare_screenshot"
+            ),
+        }
+    }
+}
+
 /// Stateful MCP server allowing AI coding agents (Antigravity, Claude Code, Cursor)
 /// to drive live Android/iOS/Virtual apps, inspect token-compact binary UI arenas,
 /// inspect/stub MITM HTTP(S) traffic, and synthesize verified hermetic `pytest` specs.
 pub struct OxiumMcpServer {
     default_config_path: PathBuf,
+    profile: McpProfile,
     session: Option<OxiumSession>,
     last_failed_connect_error: Option<String>,
     verified_steps: Vec<RecordedTouchEvent>,
+    last_ui_digest_elements: Option<(String, Vec<Value>)>,
 }
 
 impl OxiumMcpServer {
     pub fn new(default_config_path: impl Into<PathBuf>) -> Self {
+        Self::with_profile(default_config_path, McpProfile::All)
+    }
+
+    pub fn with_profile(default_config_path: impl Into<PathBuf>, profile: McpProfile) -> Self {
         Self {
             default_config_path: default_config_path.into(),
+            profile,
             session: None,
             last_failed_connect_error: None,
             verified_steps: Vec::new(),
+            last_ui_digest_elements: None,
         }
     }
 
@@ -171,7 +213,7 @@ impl OxiumMcpServer {
                 "instructions": "Use `oxium_session_connect` (or call `oxium_inspect_ui` directly to auto-connect), inspect live compact UI selectors with `oxium_inspect_ui`, stub or inspect backend calls via `oxium_network_stub` / `oxium_network_inspect`, execute verified actions via `oxium_act`, and emit deterministic pytest + WireMock specs with `oxium_generate_spec`."
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": mcp_tool_schemas() })),
+            "tools/list" => Ok(json!({ "tools": mcp_tool_schemas_for_profile(self.profile) })),
             "tools/call" => Ok(self.dispatch_tool_call(&req.params).await),
             "resources/list" => Ok(json!({
                 "resources": [
@@ -243,7 +285,7 @@ impl OxiumMcpServer {
         match uri {
             "oxium://config" => {
                 let sess = self.ensure_session().await.map_err(|e| (-32000, e))?;
-                let txt = serde_json::to_string_pretty(sess.config()).unwrap_or_default();
+                let txt = serde_json::to_string(sess.config()).unwrap_or_default();
                 Ok(json!({
                     "contents": [{ "uri": uri, "mimeType": "application/json", "text": txt }]
                 }))
@@ -256,18 +298,22 @@ impl OxiumMcpServer {
                     "contents": [{
                         "uri": uri,
                         "mimeType": "application/json",
-                        "text": serde_json::to_string_pretty(&digest).unwrap_or_default()
+                        "text": serde_json::to_string(&digest).unwrap_or_default()
                     }]
                 }))
             }
             "oxium://network/exchanges" => {
                 let sess = self.ensure_session().await.map_err(|e| (-32000, e))?;
-                let list = sess.store().captured_exchanges();
+                let list = format_redacted_exchanges(
+                    sess.store().captured_exchanges(),
+                    &sess.config().network.redact_headers,
+                    &NetworkInspectOptions::default(),
+                );
                 Ok(json!({
                     "contents": [{
                         "uri": uri,
                         "mimeType": "application/json",
-                        "text": serde_json::to_string_pretty(&list).unwrap_or_default()
+                        "text": serde_json::to_string(&list).unwrap_or_default()
                     }]
                 }))
             }
@@ -292,6 +338,12 @@ impl OxiumMcpServer {
     }
 
     async fn execute_tool(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
+        if !self.profile.allows_tool(name) {
+            return Err(format!(
+                "tool '{name}' is disabled in '{}' profile; restart oxium mcp with --profile all",
+                self.profile.as_str()
+            ));
+        }
         match name {
             "oxium_session_connect" => {
                 let target_str = args["target"].as_str().unwrap_or("virtual");
@@ -353,19 +405,23 @@ impl OxiumMcpServer {
                 });
                 self.session = Some(sess);
                 self.verified_steps.clear();
+                self.last_ui_digest_elements = None;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&summary).unwrap()
+                    "text": serde_json::to_string(&summary).unwrap()
                 })])
             }
 
             "oxium_inspect_ui" => {
-                let sess = self.ensure_session().await?;
-                let arena = sess.capture_arena().await.map_err(|e| e.to_string())?;
-                let digest = build_compact_llm_ui_digest(&arena);
+                let opts = UiDigestOptions::from_args(args);
+                let arena = {
+                    let sess = self.ensure_session().await?;
+                    sess.capture_arena().await.map_err(|e| e.to_string())?
+                };
+                let digest = self.build_and_cache_ui_digest(&arena, &opts);
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&digest).unwrap()
+                    "text": serde_json::to_string(&digest).unwrap()
                 })])
             }
 
@@ -387,131 +443,101 @@ impl OxiumMcpServer {
             }
 
             "oxium_act" => {
-                let action = parse_tool_action(args)?;
-                let selector = match &action {
-                    AtomicAction::PressBack if args["value"].as_str().is_none() => {
-                        Selector::test_id("__system_back__")
-                    }
-                    AtomicAction::PressKey { .. } if args["value"].as_str().is_none() => {
-                        Selector::test_id("__device_key__")
-                    }
-                    AtomicAction::RotaryScroll { .. } if args["value"].as_str().is_none() => {
-                        Selector::test_id("__rotary_scroll__")
-                    }
-                    AtomicAction::TapAt { .. }
-                    | AtomicAction::LongPressAt { .. }
-                    | AtomicAction::SwipeAt { .. }
-                        if args["value"].as_str().is_none() =>
-                    {
-                        Selector::test_id("__coordinate__")
-                    }
-                    AtomicAction::HideKeyboard if args["value"].as_str().is_none() => {
-                        Selector::test_id("__keyboard__")
-                    }
-                    _ => parse_tool_selector(args)?,
-                };
-                let timeout_ms = args["timeout_ms"].as_u64();
-                let detect_transition = is_navigation_gesture(&action);
-
-                let (resp, mono_ms, post_landmark) = {
-                    let sess = self.ensure_session().await?;
-                    let pre_arena = if detect_transition {
-                        sess.capture_arena().await.ok()
-                    } else {
-                        None
-                    };
-                    let mono_ms = sess.proxy().mono_ms();
-                    let resp = sess
-                        .act(selector.clone(), action.clone(), timeout_ms)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    let post_landmark = if detect_transition {
-                        sess.capture_arena().await.ok().and_then(|post| {
-                            pick_transition_landmark(pre_arena.as_ref(), &post, &selector)
-                        })
-                    } else {
-                        None
-                    };
-                    (resp, mono_ms, post_landmark)
-                };
-
-                // Only record mutating gestures (`Tap`, `TypeText`, etc.) or explicit assertions onto the spec draft
-                let (cx, cy) = resp
-                    .matched_bounds
-                    .map_or((0, 0), |b| b.center());
-                self.verified_steps.push(RecordedTouchEvent {
-                    mono_ms,
-                    x: cx,
-                    y: cy,
-                    action: action.clone(),
-                    selector: selector.clone(),
-                    post_landmark,
-                });
-
-                let out = json!({
-                    "ok": resp.ok,
-                    "python_dsl": render_single_step_dsl(&selector, &action),
-                    "settled_frames": resp.settled_frames,
-                    "elapsed_ms": resp.elapsed_ms,
-                    "matched_bounds": resp.matched_bounds,
-                    "verified_step_count": self.verified_steps.len(),
-                });
+                let out = self.execute_single_act(args).await?;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&out).unwrap()
+                    "text": serde_json::to_string(&out).unwrap()
+                })])
+            }
+
+            "oxium_act_batch" => {
+                let steps = args["steps"]
+                    .as_array()
+                    .ok_or_else(|| "oxium_act_batch requires a 'steps' array".to_owned())?;
+                if steps.is_empty() {
+                    return Err("oxium_act_batch 'steps' array must not be empty".to_owned());
+                }
+                let stop_on_error = args["stop_on_error"].as_bool().unwrap_or(true);
+                let include_ui = args["include_ui"].as_str().unwrap_or("none");
+
+                let mut results = Vec::with_capacity(steps.len());
+                let mut all_ok = true;
+                for (i, step) in steps.iter().enumerate() {
+                    match self.execute_single_act(step).await {
+                        Ok(mut r) => {
+                            r["step"] = json!(i);
+                            results.push(r);
+                        }
+                        Err(e) => {
+                            all_ok = false;
+                            results.push(json!({
+                                "step": i,
+                                "ok": false,
+                                "error": e,
+                            }));
+                            if stop_on_error {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                let mut payload = json!({
+                    "ok": all_ok,
+                    "executed": results.len(),
+                    "total": steps.len(),
+                    "verified_step_count": self.verified_steps.len(),
+                    "results": results,
+                });
+                if include_ui != "none" {
+                    let arena = {
+                        let sess = self.ensure_session().await?;
+                        sess.capture_arena().await.map_err(|e| e.to_string())?
+                    };
+                    let opts = UiDigestOptions {
+                        diff: include_ui == "diff",
+                        ..Default::default()
+                    };
+                    payload["ui"] = self.build_and_cache_ui_digest(&arena, &opts);
+                }
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": serde_json::to_string(&payload).unwrap()
                 })])
             }
 
             "oxium_network_inspect" => {
                 let sess = self.ensure_session().await?;
-                let redact: Vec<String> = sess
-                    .config()
-                    .network
-                    .redact_headers
-                    .iter()
-                    .map(|h| h.to_ascii_lowercase())
-                    .collect();
+                let opts = NetworkInspectOptions::from_args(args);
+                let all_exchanges = sess.store().captured_exchanges();
+                let total_exchanges = all_exchanges.len();
+                let exchanges = format_redacted_exchanges(
+                    all_exchanges,
+                    &sess.config().network.redact_headers,
+                    &opts,
+                );
 
-                let exchanges: Vec<Value> = sess
-                    .store()
-                    .captured_exchanges()
-                    .into_iter()
-                    .map(|ex| {
-                        let safe_req_headers: std::collections::HashMap<String, String> = ex
-                            .request_headers
-                            .into_iter()
-                            .map(|(k, v)| {
-                                if redact.contains(&k.to_ascii_lowercase()) {
-                                    (k, "[REDACTED]".into())
-                                } else {
-                                    (k, v)
-                                }
-                            })
-                            .collect();
-                        json!({
-                            "started_mono_ms": ex.started_mono_ms,
-                            "duration_ms": ex.duration_ms,
-                            "method": ex.method,
-                            "url": format!("{}://{}{}", ex.scheme, ex.host, ex.path_and_query),
-                            "status": ex.response_status,
-                            "matched_stub_id": ex.matched_stub_id,
-                            "request_headers": safe_req_headers,
-                            "request_body": ex.request_body,
-                            "response_body": ex.response_body,
-                        })
-                    })
-                    .collect();
-
-                let ws_frames = sess.store().ws_hub().captured_frames();
+                let mut payload = json!({
+                    "mode": sess.store().mode(),
+                    "exchange_count": exchanges.len(),
+                    "total_exchanges": total_exchanges,
+                    "exchanges": exchanges,
+                });
+                if opts.include_ws {
+                    let all_ws = sess.store().ws_hub().captured_frames();
+                    let total_ws = all_ws.len();
+                    let ws_frames: Vec<_> = if let Some(limit) = opts.limit {
+                        all_ws.into_iter().rev().take(limit).rev().collect()
+                    } else {
+                        all_ws
+                    };
+                    payload["ws_frame_count"] = json!(ws_frames.len());
+                    payload["total_ws_frames"] = json!(total_ws);
+                    payload["ws_frames"] = json!(ws_frames);
+                }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&json!({
-                        "mode": sess.store().mode(),
-                        "exchange_count": exchanges.len(),
-                        "exchanges": exchanges,
-                        "ws_frame_count": ws_frames.len(),
-                        "ws_frames": ws_frames,
-                    })).unwrap()
+                    "text": serde_json::to_string(&payload).unwrap()
                 })])
             }
 
@@ -534,7 +560,7 @@ impl OxiumMcpServer {
                         }
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string_pretty(&json!({
+                            "text": serde_json::to_string(&json!({
                                 "channel_id": ch.id,
                                 "url_path": ch.url_path,
                             })).unwrap()
@@ -640,7 +666,7 @@ impl OxiumMcpServer {
 
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&json!({
+                    "text": serde_json::to_string(&json!({
                         "registered_stub_id": stub_id,
                         "method": method,
                         "url_path": url_path
@@ -658,6 +684,10 @@ impl OxiumMcpServer {
                 };
                 let out_spec_path = args["write_spec_path"].as_str();
                 let out_mocks_dir = args["write_mocks_dir"].as_str();
+                let include_code = args["include_code"]
+                    .as_bool()
+                    .unwrap_or(out_spec_path.is_none());
+                let include_all_languages = args["include_all_languages"].as_bool().unwrap_or(false);
 
                 let (exchanges, redact_headers) = {
                     let sess = self.ensure_session().await?;
@@ -691,18 +721,26 @@ impl OxiumMcpServer {
                         .collect();
                 }
 
+                let mut resp = json!({
+                    "test_name": test_name,
+                    "language": lang,
+                    "correlated_steps": artifacts.steps.len(),
+                    "wiremock_stub_count": artifacts.wiremock_mappings.len(),
+                    "written_files": written_files,
+                });
+                if include_code {
+                    if include_all_languages || matches!(lang, SpecLanguage::Python) {
+                        resp["pytest_spec_code"] = json!(artifacts.pytest_spec_code);
+                    }
+                    if include_all_languages || matches!(lang, SpecLanguage::TypeScript) {
+                        resp["typescript_spec_code"] = json!(artifacts.typescript_spec_code);
+                    }
+                    resp["wiremock_mappings"] = json!(artifacts.wiremock_mappings);
+                }
+
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&json!({
-                        "test_name": test_name,
-                        "language": lang,
-                        "correlated_steps": artifacts.steps.len(),
-                        "wiremock_stub_count": artifacts.wiremock_mappings.len(),
-                        "written_files": written_files,
-                        "pytest_spec_code": artifacts.pytest_spec_code,
-                        "typescript_spec_code": artifacts.typescript_spec_code,
-                        "wiremock_mappings": artifacts.wiremock_mappings,
-                    })).unwrap()
+                    "text": serde_json::to_string(&resp).unwrap()
                 })])
             }
 
@@ -711,6 +749,7 @@ impl OxiumMcpServer {
                     sess.reset_test_scope();
                 }
                 self.verified_steps.clear();
+                self.last_ui_digest_elements = None;
                 Ok(vec![json!({
                     "type": "text",
                     "text": "{\"status\":\"reset\",\"verified_steps\":0}"
@@ -808,7 +847,7 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&payload).unwrap()
+                    "text": serde_json::to_string(&payload).unwrap()
                 })])
             }
 
@@ -1021,7 +1060,7 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&payload).unwrap()
+                    "text": serde_json::to_string(&payload).unwrap()
                 })])
             }
 
@@ -1033,14 +1072,14 @@ impl OxiumMcpServer {
                         let cond = sess.network_conditions();
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string_pretty(&cond).unwrap()
+                            "text": serde_json::to_string(&cond).unwrap()
                         })])
                     }
                     "clear" => {
                         sess.clear_network_conditions();
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string_pretty(&json!({
+                            "text": serde_json::to_string(&json!({
                                 "ok": true,
                                 "op": "clear",
                                 "conditions": sess.network_conditions()
@@ -1058,7 +1097,7 @@ impl OxiumMcpServer {
                         sess.set_network_conditions(cond.clone());
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string_pretty(&json!({
+                            "text": serde_json::to_string(&json!({
                                 "ok": true,
                                 "op": "set",
                                 "conditions": cond
@@ -1080,7 +1119,7 @@ impl OxiumMcpServer {
                     .map_err(|e| e.to_string())?;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&info).unwrap()
+                    "text": serde_json::to_string(&info).unwrap()
                 })])
             }
 
@@ -1096,7 +1135,7 @@ impl OxiumMcpServer {
                     .map_err(|e| e.to_string())?;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string_pretty(&json!({
+                    "text": serde_json::to_string(&json!({
                         "ok": true,
                         "baseline_path": baseline_path,
                         "diff_ratio": diff_ratio,
@@ -1108,11 +1147,372 @@ impl OxiumMcpServer {
             other => Err(format!("unknown tool '{other}'")),
         }
     }
+
+    async fn execute_single_act(&mut self, args: &Value) -> Result<Value, String> {
+        let action = parse_tool_action(args)?;
+        let selector = match &action {
+            AtomicAction::PressBack if args["value"].as_str().is_none() => {
+                Selector::test_id("__system_back__")
+            }
+            AtomicAction::PressKey { .. } if args["value"].as_str().is_none() => {
+                Selector::test_id("__device_key__")
+            }
+            AtomicAction::RotaryScroll { .. } if args["value"].as_str().is_none() => {
+                Selector::test_id("__rotary_scroll__")
+            }
+            AtomicAction::TapAt { .. }
+            | AtomicAction::LongPressAt { .. }
+            | AtomicAction::SwipeAt { .. }
+                if args["value"].as_str().is_none() =>
+            {
+                Selector::test_id("__coordinate__")
+            }
+            AtomicAction::HideKeyboard if args["value"].as_str().is_none() => {
+                Selector::test_id("__keyboard__")
+            }
+            _ => parse_tool_selector(args)?,
+        };
+        let timeout_ms = args["timeout_ms"].as_u64();
+        let include_ui = args["include_ui"].as_str().unwrap_or("none");
+        let detect_transition = is_navigation_gesture(&action);
+
+        let (resp, mono_ms, post_landmark, post_arena) = {
+            let sess = self.ensure_session().await?;
+            let pre_arena = if detect_transition {
+                sess.capture_arena().await.ok()
+            } else {
+                None
+            };
+            let mono_ms = sess.proxy().mono_ms();
+            let resp = sess
+                .act(selector.clone(), action.clone(), timeout_ms)
+                .await
+                .map_err(|e| e.to_string())?;
+            let captured_post = if detect_transition || include_ui != "none" {
+                sess.capture_arena().await.ok()
+            } else {
+                None
+            };
+            let post_landmark = if detect_transition {
+                captured_post.as_ref().and_then(|post| {
+                    pick_transition_landmark(pre_arena.as_ref(), post, &selector)
+                })
+            } else {
+                None
+            };
+            (resp, mono_ms, post_landmark, captured_post)
+        };
+
+        let (cx, cy) = resp.matched_bounds.map_or((0, 0), |b| b.center());
+        self.verified_steps.push(RecordedTouchEvent {
+            mono_ms,
+            x: cx,
+            y: cy,
+            action: action.clone(),
+            selector: selector.clone(),
+            post_landmark,
+        });
+
+        let mut out = json!({
+            "ok": resp.ok,
+            "python_dsl": render_single_step_dsl(&selector, &action),
+            "settled_frames": resp.settled_frames,
+            "elapsed_ms": resp.elapsed_ms,
+            "verified_step_count": self.verified_steps.len(),
+        });
+        if let Some(bounds) = resp.matched_bounds {
+            out["matched_bounds"] = json!(bounds);
+        }
+        if include_ui != "none"
+            && let Some(arena) = post_arena
+        {
+            let opts = UiDigestOptions {
+                diff: include_ui == "diff",
+                ..Default::default()
+            };
+            out["ui"] = self.build_and_cache_ui_digest(&arena, &opts);
+        }
+        Ok(out)
+    }
+
+    fn build_and_cache_ui_digest(&mut self, arena: &UiArenaSnapshot, opts: &UiDigestOptions) -> Value {
+        let hash = format!("0x{:016x}", arena.structural_quiescence_hash());
+        if opts.since_hash.as_deref() == Some(hash.as_str()) {
+            return json!({
+                "unchanged": true,
+                "quiescence_hash": hash,
+            });
+        }
+        let full_elements = build_semantic_elements(arena, opts);
+        let digest = if opts.diff
+            && let Some((prev_hash, prev_elems)) = &self.last_ui_digest_elements
+        {
+            if prev_hash == &hash && opts.text_contains.is_none() && !opts.only_interactive {
+                json!({
+                    "unchanged": true,
+                    "quiescence_hash": hash,
+                    "total_semantic_elements": full_elements.len(),
+                })
+            } else {
+                build_diff_digest(arena, &hash, prev_elems, &full_elements, opts.limit)
+            }
+        } else {
+            let total_matching = full_elements.len();
+            let (elements, truncated) = apply_limit(full_elements.clone(), opts.limit);
+            let mut d = json!({
+                "active_package": arena.active_package(),
+                "screen": [arena.screen_width, arena.screen_height],
+                "quiescence_hash": hash,
+                "total_arena_nodes": arena.nodes.len(),
+                "semantic_elements": elements,
+            });
+            if truncated {
+                d["truncated"] = json!(true);
+                d["total_matching"] = json!(total_matching);
+            }
+            d
+        };
+        // Cache unfiltered full snapshot only when not filtered so future diffs stay accurate.
+        if opts.text_contains.is_none() && !opts.only_interactive && opts.include_bounds {
+            self.last_ui_digest_elements = Some((hash, full_elements));
+        }
+        digest
+    }
 }
 
-/// Converts a raw `UiArenaSnapshot` into a compact, token-efficient semantic JSON summary
-/// (~20x smaller than Appium XML), giving LLM agents exact ready-to-use Python selectors.
-pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
+#[derive(Debug, Default)]
+struct UiDigestOptions {
+    only_interactive: bool,
+    text_contains: Option<String>,
+    limit: Option<usize>,
+    include_bounds: bool,
+    since_hash: Option<String>,
+    diff: bool,
+}
+
+impl UiDigestOptions {
+    fn from_args(args: &Value) -> Self {
+        Self {
+            only_interactive: args["only_interactive"].as_bool().unwrap_or(false),
+            text_contains: args["text_contains"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_ascii_lowercase()),
+            limit: args["limit"].as_u64().map(|v| v as usize),
+            include_bounds: args["include_bounds"].as_bool().unwrap_or(true),
+            since_hash: args["since_hash"].as_str().map(str::to_owned),
+            diff: args["diff"].as_bool().unwrap_or(false),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct NetworkInspectOptions {
+    summary_only: bool,
+    url_contains: Option<String>,
+    method: Option<String>,
+    since_mono_ms: Option<u64>,
+    limit: Option<usize>,
+    max_body_bytes: usize,
+    include_ws: bool,
+}
+
+impl Default for NetworkInspectOptions {
+    fn default() -> Self {
+        Self {
+            summary_only: false,
+            url_contains: None,
+            method: None,
+            since_mono_ms: None,
+            limit: Some(50),
+            max_body_bytes: 4096,
+            include_ws: true,
+        }
+    }
+}
+
+impl NetworkInspectOptions {
+    fn from_args(args: &Value) -> Self {
+        Self {
+            summary_only: args["summary_only"].as_bool().unwrap_or(false),
+            url_contains: args["url_contains"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_ascii_lowercase()),
+            method: args["method"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_ascii_uppercase()),
+            since_mono_ms: args["since_mono_ms"].as_u64(),
+            limit: match args.get("limit") {
+                Some(Value::Number(n)) => n.as_u64().map(|v| v as usize),
+                _ => Some(50),
+            },
+            max_body_bytes: args["max_body_bytes"]
+                .as_u64()
+                .map(|v| v as usize)
+                .unwrap_or(4096),
+            include_ws: args["include_ws"].as_bool().unwrap_or(true),
+        }
+    }
+}
+
+fn truncate_body(body: &str, max_bytes: usize) -> (String, bool) {
+    if max_bytes == 0 || body.len() <= max_bytes {
+        return (body.to_owned(), false);
+    }
+    let mut end = max_bytes;
+    while !body.is_char_boundary(end) {
+        end -= 1;
+    }
+    (
+        format!("{}...[truncated, {} bytes total]", &body[..end], body.len()),
+        true,
+    )
+}
+
+fn format_redacted_exchanges(
+    exchanges: Vec<oxium_netmock::CapturedExchange>,
+    redact_headers: &[String],
+    opts: &NetworkInspectOptions,
+) -> Vec<Value> {
+    let redact: Vec<String> = redact_headers
+        .iter()
+        .map(|h| h.to_ascii_lowercase())
+        .collect();
+
+    let filtered: Vec<_> = exchanges
+        .into_iter()
+        .filter(|ex| {
+            if let Some(since) = opts.since_mono_ms
+                && ex.started_mono_ms < since
+            {
+                return false;
+            }
+            if let Some(ref m) = opts.method
+                && !ex.method.eq_ignore_ascii_case(m)
+            {
+                return false;
+            }
+            if let Some(ref needle) = opts.url_contains {
+                let url = format!("{}://{}{}", ex.scheme, ex.host, ex.path_and_query);
+                if !url.to_ascii_lowercase().contains(needle) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    let selected: Vec<_> = if let Some(limit) = opts.limit {
+        filtered.into_iter().rev().take(limit).rev().collect()
+    } else {
+        filtered
+    };
+
+    selected
+        .into_iter()
+        .map(|ex| {
+            let mut item = json!({
+                "started_mono_ms": ex.started_mono_ms,
+                "duration_ms": ex.duration_ms,
+                "method": ex.method,
+                "url": format!("{}://{}{}", ex.scheme, ex.host, ex.path_and_query),
+                "status": ex.response_status,
+                "matched_stub_id": ex.matched_stub_id,
+            });
+            if !opts.summary_only {
+                let safe_req_headers: std::collections::HashMap<String, String> = ex
+                    .request_headers
+                    .into_iter()
+                    .map(|(k, v)| {
+                        if redact.contains(&k.to_ascii_lowercase()) {
+                            (k, "[REDACTED]".into())
+                        } else {
+                            (k, v)
+                        }
+                    })
+                    .collect();
+                item["request_headers"] = json!(safe_req_headers);
+                let (req_txt, req_trunc) = truncate_body(&ex.request_body, opts.max_body_bytes);
+                item["request_body"] = json!(req_txt);
+                if req_trunc {
+                    item["request_body_truncated"] = json!(true);
+                }
+                let (resp_txt, resp_trunc) = truncate_body(&ex.response_body, opts.max_body_bytes);
+                item["response_body"] = json!(resp_txt);
+                if resp_trunc {
+                    item["response_body_truncated"] = json!(true);
+                }
+            }
+            item
+        })
+        .collect()
+}
+
+fn apply_limit(items: Vec<Value>, limit: Option<usize>) -> (Vec<Value>, bool) {
+    match limit {
+        Some(max) if items.len() > max => (items.into_iter().take(max).collect(), true),
+        _ => (items, false),
+    }
+}
+
+fn build_diff_digest(
+    arena: &UiArenaSnapshot,
+    hash: &str,
+    prev: &[Value],
+    curr: &[Value],
+    limit: Option<usize>,
+) -> Value {
+    let key_of = |v: &Value| {
+        v["recommended_selector"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+    };
+    let mut prev_map: std::collections::HashMap<String, &Value> = std::collections::HashMap::new();
+    for p in prev {
+        prev_map.insert(key_of(p), p);
+    }
+    let mut curr_keys = std::collections::HashSet::new();
+    let mut added = Vec::new();
+    let mut changed = Vec::new();
+    for c in curr {
+        let k = key_of(c);
+        curr_keys.insert(k.clone());
+        match prev_map.get(&k) {
+            None => added.push(c.clone()),
+            Some(old) if *old != c => changed.push(c.clone()),
+            _ => {}
+        }
+    }
+    let removed: Vec<Value> = prev
+        .iter()
+        .filter(|p| !curr_keys.contains(&key_of(p)))
+        .map(|p| p["recommended_selector"].clone())
+        .collect();
+
+    let unchanged = added.is_empty() && changed.is_empty() && removed.is_empty();
+    let (added_out, a_trunc) = apply_limit(added, limit);
+    let (changed_out, c_trunc) = apply_limit(changed, limit);
+    let (removed_out, r_trunc) = apply_limit(removed, limit);
+    let mut d = json!({
+        "active_package": arena.active_package(),
+        "quiescence_hash": hash,
+        "unchanged": unchanged,
+        "diff": true,
+        "total_semantic_elements": curr.len(),
+        "added": added_out,
+        "changed": changed_out,
+        "removed": removed_out,
+    });
+    if a_trunc || c_trunc || r_trunc {
+        d["truncated"] = json!(true);
+    }
+    d
+}
+
+fn build_semantic_elements(arena: &UiArenaSnapshot, opts: &UiDigestOptions) -> Vec<Value> {
     let mut elements = Vec::new();
     for (idx, node) in arena.nodes.iter().enumerate() {
         if !node.is_visible()
@@ -1135,20 +1535,55 @@ pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
         if !has_semantics {
             continue;
         }
+        if opts.only_interactive
+            && !node.is_clickable()
+            && !matches!(
+                node.role_enum(),
+                UiRole::Button | UiRole::TextInput | UiRole::Switch | UiRole::Checkbox
+            )
+        {
+            continue;
+        }
+        let test_id = arena.node_test_id(idx);
+        let text = arena.node_text(idx);
+        let label = arena.node_label(idx);
+        let placeholder = arena.node_placeholder(idx);
+        if let Some(ref needle) = opts.text_contains {
+            let matched = [test_id, text, label, placeholder]
+                .into_iter()
+                .flatten()
+                .any(|s| s.to_ascii_lowercase().contains(needle));
+            if !matched {
+                continue;
+            }
+        }
 
         let synth = synthesize_resilient_selector(arena, idx);
         let mut elem = json!({
-            "node_idx": idx,
             "role": node.role_enum(),
             "recommended_selector": synth.to_python_expr("app"),
-            "test_id": arena.node_test_id(idx),
-            "text": arena.node_text(idx),
-            "label": arena.node_label(idx),
-            "placeholder": arena.node_placeholder(idx),
-            "clickable": node.is_clickable(),
-            "enabled": node.is_enabled(),
-            "bounds": [node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h],
         });
+        if let Some(v) = test_id {
+            elem["test_id"] = json!(v);
+        }
+        if let Some(v) = text {
+            elem["text"] = json!(v);
+        }
+        if let Some(v) = label {
+            elem["label"] = json!(v);
+        }
+        if let Some(v) = placeholder {
+            elem["placeholder"] = json!(v);
+        }
+        if node.is_clickable() {
+            elem["clickable"] = json!(true);
+        }
+        if !node.is_enabled() {
+            elem["enabled"] = json!(false);
+        }
+        if opts.include_bounds {
+            elem["bounds"] = json!([node.bounds.x, node.bounds.y, node.bounds.w, node.bounds.h]);
+        }
         if node.is_checked() {
             elem["checked"] = json!(true);
         }
@@ -1163,6 +1598,18 @@ pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
         }
         elements.push(elem);
     }
+    elements
+}
+
+/// Converts a raw `UiArenaSnapshot` into a compact, token-efficient semantic JSON summary
+/// (~20x smaller than Appium XML), giving LLM agents exact ready-to-use Python selectors.
+/// Null string fields and default booleans (`clickable: false`, `enabled: true`) are omitted.
+pub fn build_compact_llm_ui_digest(arena: &UiArenaSnapshot) -> Value {
+    let opts = UiDigestOptions {
+        include_bounds: true,
+        ..Default::default()
+    };
+    let elements = build_semantic_elements(arena, &opts);
 
     json!({
         "active_package": arena.active_package(),
@@ -1620,6 +2067,17 @@ fn pick_transition_landmark(
     None
 }
 
+fn mcp_tool_schemas_for_profile(profile: McpProfile) -> Vec<Value> {
+    mcp_tool_schemas()
+        .into_iter()
+        .filter(|t| {
+            t["name"]
+                .as_str()
+                .is_some_and(|name| profile.allows_tool(name))
+        })
+        .collect()
+}
+
 fn mcp_tool_schemas() -> Vec<Value> {
     vec![
         json!({
@@ -1644,7 +2102,7 @@ fn mcp_tool_schemas() -> Vec<Value> {
         }),
         json!({
             "name": "oxium_inspect_ui",
-            "description": "Capture the binary FlatUiNode arena and return a token-efficient semantic UI snapshot with exact recommended `app.*` selectors for agentic spec authoring.",
+            "description": "Capture the binary FlatUiNode arena and return compact semantic UI elements with recommended `app.*` selectors. Null strings and default booleans (`clickable: false`, `enabled: true`) are omitted.",
             "annotations": {
                 "title": "Inspect UI",
                 "readOnlyHint": true,
@@ -1652,7 +2110,17 @@ fn mcp_tool_schemas() -> Vec<Value> {
                 "idempotentHint": true,
                 "openWorldHint": false
             },
-            "inputSchema": { "type": "object", "properties": {} }
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "only_interactive": { "type": "boolean", "default": false, "description": "Only return clickable/input/toggle elements" },
+                    "text_contains": { "type": "string", "description": "Case-insensitive filter across test_id, text, label, placeholder" },
+                    "limit": { "type": "integer", "description": "Maximum elements to return" },
+                    "include_bounds": { "type": "boolean", "default": true, "description": "Set false to omit [x,y,w,h] bounds" },
+                    "since_hash": { "type": "string", "description": "Return {unchanged:true} if matching current quiescence_hash" },
+                    "diff": { "type": "boolean", "default": false, "description": "Return only added/changed/removed elements since last snapshot" }
+                }
+            }
         }),
         json!({
             "name": "oxium_screenshot",
@@ -1690,14 +2158,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "scroll_until_visible", "pinch", "drag_to", "set_value",
                             "tap_at", "long_press_at", "swipe_at", "hide_keyboard",
                             "press_back", "press_key", "rotary_scroll", "focus_with_dpad",
-                            "assert_visible", "assert_not_visible",
                             "expect_visible", "expect_not_visible", "expect_enabled",
-                            "expect_disabled", "expect_checked", "expect_not_checked",
+                            "expect_disabled", "expect_checked", "expect_unchecked",
                             "expect_focused", "expect_have_text", "expect_contain_text",
                             "expect_match_text", "expect_have_count"
                         ]
                     },
-                    "key": { "type": "string", "description": "Device key for press_key / focus_with_dpad (e.g. back, home, menu, dpad_up, dpad_down, dpad_left, dpad_right, dpad_center, enter, volume_up, volume_down, volume_mute, media_play_pause, media_next, media_previous, power, stem_primary, stem_1, stem_2, stem_3, wakeup, app_switch, search)" },
+                    "key": { "type": "string", "description": "Device key for press_key/focus_with_dpad (e.g. dpad_down, dpad_center, home, back, enter, stem_primary, wakeup)" },
                     "delta": { "type": "integer", "description": "Signed rotary crown/bezel scroll delta using Android AXIS_SCROLL polarity (>0 scrolls up / toward top, <0 scrolls down / toward bottom)" },
                     "max_steps": { "type": "integer", "description": "Maximum D-pad presses for focus_with_dpad (default 15)" },
                     "text": { "type": "string", "description": "Text to enter or assert" },
@@ -1720,13 +2187,38 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "dy": { "type": "integer", "description": "Vertical swipe delta in px for swipe / scroll_until_visible" },
                     "duration_ms": { "type": "integer", "description": "Gesture duration in ms for long_press / swipe / scroll_until_visible / pinch / drag_to / long_press_at / swipe_at" },
                     "max_swipes": { "type": "integer", "description": "Maximum swipe iterations for scroll_until_visible" },
-                    "timeout_ms": { "type": "integer" }
+                    "timeout_ms": { "type": "integer" },
+                    "include_ui": { "type": "string", "enum": ["none", "diff", "full"], "default": "none", "description": "Optionally include post-action UI diff or full digest to save a turn" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_act_batch",
+            "description": "Execute a sequence of quiescence-gated `oxium_act` steps in one tool call to reduce LLM round-trips.",
+            "annotations": {
+                "title": "Batch UI Actions",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
+            "inputSchema": {
+                "type": "object",
+                "required": ["steps"],
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "description": "Ordered array of `oxium_act` argument objects",
+                        "items": { "type": "object" }
+                    },
+                    "stop_on_error": { "type": "boolean", "default": true },
+                    "include_ui": { "type": "string", "enum": ["none", "diff", "full"], "default": "none" }
                 }
             }
         }),
         json!({
             "name": "oxium_network_inspect",
-            "description": "Inspect all HTTP/HTTPS API exchanges intercepted by Oxium's MITM proxy (headers redacted, status, latency, request/response bodies, matched WireMock stub).",
+            "description": "Inspect HTTP/HTTPS API exchanges intercepted by Oxium's MITM proxy (headers redacted, bodies bounded by max_body_bytes).",
             "annotations": {
                 "title": "Inspect Network Traffic",
                 "readOnlyHint": true,
@@ -1734,7 +2226,18 @@ fn mcp_tool_schemas() -> Vec<Value> {
                 "idempotentHint": true,
                 "openWorldHint": false
             },
-            "inputSchema": { "type": "object", "properties": {} }
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "summary_only": { "type": "boolean", "default": false, "description": "Omit headers and bodies for a compact listing" },
+                    "url_contains": { "type": "string", "description": "Case-insensitive URL substring filter" },
+                    "method": { "type": "string", "description": "Filter by HTTP method" },
+                    "since_mono_ms": { "type": "integer", "description": "Only return exchanges at or after this monotonic ms" },
+                    "limit": { "type": "integer", "default": 50, "description": "Maximum most-recent exchanges/WS frames to return" },
+                    "max_body_bytes": { "type": "integer", "default": 4096, "description": "Max bytes per body (0 for unlimited)" },
+                    "include_ws": { "type": "boolean", "default": true, "description": "Include captured WebSocket frames" }
+                }
+            }
         }),
         json!({
             "name": "oxium_network_stub",
@@ -1806,7 +2309,9 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "test_name": { "type": "string", "default": "test_agent_authored_flow" },
                     "language": { "type": "string", "enum": ["python", "typescript"], "default": "python" },
                     "write_spec_path": { "type": "string", "description": "Optional path to write the generated spec file (e.g. 'tests/test_login.py' or 'tests/login.test.ts')" },
-                    "write_mocks_dir": { "type": "string", "description": "Optional directory to write WireMock mappings/*.json" }
+                    "write_mocks_dir": { "type": "string", "description": "Optional directory to write WireMock mappings/*.json" },
+                    "include_code": { "type": "boolean", "description": "Return generated code/mappings inline (defaults to true when write_spec_path is omitted, false when written to disk)" },
+                    "include_all_languages": { "type": "boolean", "default": false, "description": "Return both Python and TypeScript code when include_code is true" }
                 }
             }
         }),
@@ -2022,14 +2527,14 @@ mod tests {
             .await
             .unwrap();
 
-        // 2. List tools -> 14 agentic tools exposed
+        // 2. List tools -> 15 agentic tools exposed
         let list = rpc(
             &mut client_w,
             &mut client_lines,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 14);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 15);
 
         // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
         let ui = rpc(
@@ -2102,7 +2607,7 @@ mod tests {
             &mut client_lines,
             json!({
                 "jsonrpc":"2.0","id":8,"method":"tools/call",
-                "params":{"name":"oxium_generate_spec","arguments":{"test_name":"agent_login_e2e"}}
+                "params":{"name":"oxium_generate_spec","arguments":{"test_name":"agent_login_e2e","include_all_languages":true}}
             }),
         )
         .await;
@@ -2658,7 +3163,7 @@ mod tests {
     async fn mcp_tool_annotations_and_remaining_tools_coverage() {
         // 1. Every tool must declare explicit boolean MCP safety annotations
         let tools = mcp_tool_schemas();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 15);
         let read_only_expected = [
             "oxium_inspect_ui",
             "oxium_screenshot",
@@ -2797,6 +3302,266 @@ mod tests {
         .await;
         assert_eq!(reset["status"], "reset");
         assert_eq!(reset["verified_steps"], 0);
+
+        client_w.shutdown().await.unwrap();
+        drop(client_w);
+        drop(client_lines);
+        server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_token_efficiency_compact_digest_batch_network_bounds_and_core_profile() {
+        // 1. Compact UI digest omits null strings, node_idx, clickable:false, and enabled:true
+        //    while keeping recommended_selector, bounds, clickable:true, enabled:false.
+        let mut arena = oxium_protocol::UiArenaSnapshot::new(200, 1080, 2400, "com.shop.app");
+        let root = arena.push_node(oxium_protocol::NodeBuilder {
+            role: UiRole::Window,
+            bounds: oxium_protocol::RectI16::new(0, 0, 1080, 2400),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Text,
+            flags: oxium_protocol::node_flags::VISIBLE | oxium_protocol::node_flags::ENABLED,
+            bounds: oxium_protocol::RectI16::new(10, 10, 200, 40),
+            text: Some("Welcome"),
+            ..Default::default()
+        });
+        arena.push_node(oxium_protocol::NodeBuilder {
+            parent_idx: Some(root),
+            role: UiRole::Button,
+            flags: oxium_protocol::node_flags::VISIBLE | oxium_protocol::node_flags::CLICKABLE,
+            bounds: oxium_protocol::RectI16::new(10, 60, 200, 80),
+            test_id: Some("disabled_cta"),
+            ..Default::default()
+        });
+        let digest = build_compact_llm_ui_digest(&arena);
+        let elems = digest["semantic_elements"].as_array().unwrap();
+        assert_eq!(elems.len(), 2);
+        // Non-clickable enabled text node omits null keys, node_idx, clickable, enabled
+        assert!(elems[0].get("node_idx").is_none());
+        assert!(elems[0].get("test_id").is_none());
+        assert!(elems[0].get("label").is_none());
+        assert!(elems[0].get("placeholder").is_none());
+        assert!(elems[0].get("clickable").is_none());
+        assert!(elems[0].get("enabled").is_none());
+        assert!(elems[0].get("bounds").is_some());
+        // Disabled clickable button emits both clickable:true and enabled:false
+        assert_eq!(elems[1]["clickable"], true);
+        assert_eq!(elems[1]["enabled"], false);
+        assert_eq!(elems[1]["test_id"], "disabled_cta");
+
+        // 2. UTF-8 safe body truncation
+        let (t, was_trunc) = truncate_body("hello world 🌍", 8);
+        assert!(was_trunc);
+        assert!(t.starts_with("hello wo...[truncated,"));
+        let (u, not_trunc) = truncate_body("short", 0);
+        assert!(!not_trunc);
+        assert_eq!(u, "short");
+
+        // 3. Verify core profile exposes 11 tools and blocks disabled tools cleanly
+        let (c_io, s_io) = tokio::io::duplex(256 * 1024);
+        let (s_r, s_w) = tokio::io::split(s_io);
+        let (c_r, mut c_w) = tokio::io::split(c_io);
+        let mut c_lines = BufReader::new(c_r);
+        let core_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::with_profile("nonexistent-oxium.toml", McpProfile::Core);
+            mcp.serve_stream(BufReader::new(s_r), s_w).await.unwrap();
+        });
+        async fn rpc(
+            w: &mut (impl AsyncWrite + Unpin),
+            r: &mut (impl AsyncBufRead + Unpin),
+            req: Value,
+        ) -> Value {
+            let mut line = serde_json::to_vec(&req).unwrap();
+            line.push(b'\n');
+            w.write_all(&line).await.unwrap();
+            w.flush().await.unwrap();
+            let mut out = String::new();
+            r.read_line(&mut out).await.unwrap();
+            serde_json::from_str(&out).unwrap()
+        }
+        let core_list = rpc(
+            &mut c_w,
+            &mut c_lines,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        )
+        .await;
+        assert_eq!(core_list["result"]["tools"].as_array().unwrap().len(), 11);
+        let blocked = rpc(
+            &mut c_w,
+            &mut c_lines,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"oxium_device_control","arguments":{"op":"lock"}}}),
+        )
+        .await;
+        assert_eq!(blocked["result"]["isError"], true);
+        assert!(
+            blocked["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("disabled in 'core' profile")
+        );
+        c_w.shutdown().await.unwrap();
+        drop(c_w);
+        drop(c_lines);
+        core_task.await.unwrap();
+
+        // 4. Full profile end-to-end checks: compact JSON, UI filter/hash/diff, act_batch,
+        //    network summary/redaction/truncation, and generate_spec omitting code when written
+        let (client_io, server_io) = tokio::io::duplex(256 * 1024);
+        let (server_r, server_w) = tokio::io::split(server_io);
+        let (client_r, mut client_w) = tokio::io::split(client_io);
+        let mut client_lines = BufReader::new(client_r);
+        let server_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(server_r), server_w)
+                .await
+                .unwrap();
+        });
+
+        let ui1_resp = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"oxium_inspect_ui","arguments":{"include_bounds":true}}}),
+        )
+        .await;
+        let ui1_txt = ui1_resp["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(!ui1_txt.contains('\n'), "MCP JSON output must be compact");
+        let ui1: Value = serde_json::from_str(ui1_txt).unwrap();
+        let mut prev_hash = ui1["quiescence_hash"].as_str().unwrap().to_owned();
+
+        // since_hash returns minimal unchanged payload once the virtual screen settles
+        let mut saw_unchanged = false;
+        for req_id in 2..6 {
+            let ui_same_resp = rpc(
+                &mut client_w,
+                &mut client_lines,
+                json!({"jsonrpc":"2.0","id":req_id,"method":"tools/call","params":{"name":"oxium_inspect_ui","arguments":{"since_hash":prev_hash}}}),
+            )
+            .await;
+            let ui_same: Value = serde_json::from_str(
+                ui_same_resp["result"]["content"][0]["text"].as_str().unwrap(),
+            )
+            .unwrap();
+            if ui_same["unchanged"] == true {
+                assert!(ui_same.get("semantic_elements").is_none());
+                saw_unchanged = true;
+                break;
+            }
+            prev_hash = ui_same["quiescence_hash"].as_str().unwrap().to_owned();
+        }
+        assert!(saw_unchanged, "expected since_hash to report unchanged once settled");
+
+        // filter + limit + include_bounds:false
+        let ui_filt_resp = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"oxium_inspect_ui","arguments":{"text_contains":"email","limit":1,"include_bounds":false}}}),
+        )
+        .await;
+        let ui_filt: Value = serde_json::from_str(
+            ui_filt_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(ui_filt["semantic_elements"].as_array().unwrap().len(), 1);
+        assert!(ui_filt["semantic_elements"][0].get("bounds").is_none());
+
+        // oxium_act_batch executes email + tap in ONE round-trip and returns post-action UI diff
+        let batch_resp = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":4,"method":"tools/call",
+                "params":{
+                    "name":"oxium_act_batch",
+                    "arguments":{
+                        "include_ui":"diff",
+                        "steps":[
+                            {"by":"test_id","value":"email_input","action":"type_text","text":"batch@oxium.dev"},
+                            {"by":"test_id","value":"login_submit_btn","action":"tap"}
+                        ]
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(batch_resp["result"]["isError"], false);
+        let batch: Value = serde_json::from_str(
+            batch_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(batch["ok"], true);
+        assert_eq!(batch["executed"], 2);
+        assert_eq!(batch["verified_step_count"], 2);
+        assert_eq!(batch["ui"]["diff"], true);
+
+        // oxium_network_inspect summary_only omits headers and bodies
+        let net_sum_resp = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":5,"method":"tools/call",
+                "params":{"name":"oxium_network_inspect","arguments":{"summary_only":true,"include_ws":false}}
+            }),
+        )
+        .await;
+        let net_sum: Value = serde_json::from_str(
+            net_sum_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert!(net_sum.get("ws_frames").is_none());
+        if let Some(ex) = net_sum["exchanges"].as_array().and_then(|a| a.first()) {
+            assert!(ex.get("request_headers").is_none());
+            assert!(ex.get("response_body").is_none());
+        }
+
+        // oxium_generate_spec with write_spec_path omits inline code/mappings by default
+        let tmp_dir = std::env::temp_dir().join(format!("oxium-mcp-gen-{}", std::process::id()));
+        let spec_path = tmp_dir.join("test_batch.py");
+        let mocks_dir = tmp_dir.join("mocks");
+        let gen_resp = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":6,"method":"tools/call",
+                "params":{
+                    "name":"oxium_generate_spec",
+                    "arguments":{
+                        "test_name":"batch_login",
+                        "language":"python",
+                        "write_spec_path":spec_path.to_string_lossy(),
+                        "write_mocks_dir":mocks_dir.to_string_lossy()
+                    }
+                }
+            }),
+        )
+        .await;
+        let gen_val: Value = serde_json::from_str(
+            gen_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert!(gen_val.get("pytest_spec_code").is_none());
+        assert!(gen_val.get("typescript_spec_code").is_none());
+        assert!(gen_val.get("wiremock_mappings").is_none());
+        assert!(!gen_val["written_files"].as_array().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // Dry-run oxium_generate_spec returns ONLY requested language
+        let dry_resp = rpc(
+            &mut client_w,
+            &mut client_lines,
+            json!({
+                "jsonrpc":"2.0","id":7,"method":"tools/call",
+                "params":{"name":"oxium_generate_spec","arguments":{"test_name":"batch_ts","language":"typescript"}}
+            }),
+        )
+        .await;
+        let dry: Value = serde_json::from_str(
+            dry_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert!(dry.get("typescript_spec_code").is_some());
+        assert!(dry.get("pytest_spec_code").is_none());
 
         client_w.shutdown().await.unwrap();
         drop(client_w);

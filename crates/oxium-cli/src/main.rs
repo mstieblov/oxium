@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use oxium_adb::{AdbClient, generate_android_network_security_config_xml};
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_ios::IosDeviceManager;
-use oxium_mcp::OxiumMcpServer;
+use oxium_mcp::{McpProfile, OxiumMcpServer};
 use oxium_netmock::{
     MitmCa, NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
     WireMockStore,
@@ -126,7 +126,11 @@ enum Commands {
     },
 
     /// Start the Oxium Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio for agentic spec writing
-    Mcp,
+    Mcp {
+        /// Tool exposure profile: 'all' (all 15 tools) or 'core' (11 core UI/network authoring tools)
+        #[arg(long, default_value = "all", value_parser = ["all", "core"])]
+        profile: String,
+    },
 }
 
 #[tokio::main]
@@ -496,8 +500,13 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        Commands::Mcp => {
-            let mut mcp = OxiumMcpServer::new(&cli.config);
+        Commands::Mcp { profile } => {
+            let mcp_profile = if profile == "core" {
+                McpProfile::Core
+            } else {
+                McpProfile::All
+            };
+            let mut mcp = OxiumMcpServer::with_profile(&cli.config, mcp_profile);
             mcp.serve_stdio().await?;
         }
     }
