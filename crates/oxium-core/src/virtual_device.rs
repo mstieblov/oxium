@@ -9,11 +9,12 @@ use http::Request;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
 use oxium_protocol::{
-    ActionRequest, ActionResponse, AppState, AtomicAction, DeviceHandshake, DeviceOrientation,
-    ExpectCondition, NodeBuilder, Opcode, PlatformKind, QuiescenceMode, ROI_LUMA_CELLS,
-    RecordedTouchEvent, RectI16, Selector, UiArenaSnapshot, UiRole, WireFrame, compute_roi_bounds,
-    flags, is_roi_luma_settled, node_flags, read_frame, render_arena_wireframe_png,
-    synthesize_resilient_selector, write_frame,
+    AccessibilityEventRecord, ActionRequest, ActionResponse, AppState, AtomicAction,
+    DeviceHandshake, DeviceOrientation, DisplayInfo, DisplayWindowInfo, ExpectCondition, FocusInfo,
+    FrameStatsResponse, NodeBuilder, Opcode, PlatformKind, QuiescenceMode, ROI_LUMA_CELLS,
+    RecordedTouchEvent, RectI16, Selector, UiArenaSnapshot, UiRole, WaitForEventRequest,
+    WireFrame, compute_roi_bounds, flags, is_roi_luma_settled, node_flags, read_frame,
+    render_arena_wireframe_png, synthesize_resilient_selector, write_frame,
 };
 use parking_lot::Mutex;
 use regex::Regex;
@@ -561,6 +562,92 @@ where
                             record_mode = payload.first().copied().unwrap_or(0) != 0;
                             WireFrame::encode(Opcode::SetRecordMode, req_id, flags::RESPONSE, &[1])
                         }
+                        Opcode::GlobalAction => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::GlobalAction, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::ClearCache => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::ClearCache, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::FindFocus => {
+                            let info = FocusInfo {
+                                found: false,
+                                test_id: None,
+                                label: None,
+                                text: None,
+                                role: None,
+                                bounds: None,
+                                window_id: None,
+                            };
+                            let bytes = serde_json::to_vec(&info).unwrap_or_default();
+                            WireFrame::encode(Opcode::FindFocus, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::SetServiceConfig => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::SetServiceConfig, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::WaitForIdle => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true, "timed_out": false })).unwrap_or_default();
+                            WireFrame::encode(Opcode::WaitForIdle, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::SetRotation => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::SetRotation, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::FrameStats => {
+                            let stats = FrameStatsResponse {
+                                ok: true,
+                                refresh_period_ns: 16_666_666,
+                                frame_count: 0,
+                                timestamps_ns: Vec::new(),
+                                rendered_timestamps_ns: Vec::new(),
+                            };
+                            let bytes = serde_json::to_vec(&stats).unwrap_or_default();
+                            WireFrame::encode(Opcode::FrameStats, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::ExecuteAndWaitEvent => {
+                            if let Ok(wait_req) = serde_json::from_slice::<WaitForEventRequest>(&payload)
+                                && let Some(act_req) = wait_req.action
+                            {
+                                let _ = execute_atomic_on_device(
+                                    &state_task,
+                                    &sim_task,
+                                    act_req,
+                                    proxy_addr,
+                                    session_epoch,
+                                )
+                                .await;
+                            }
+                            let ev = AccessibilityEventRecord {
+                                event_type: 32,
+                                event_type_name: "TYPE_WINDOW_STATE_CHANGED".to_owned(),
+                                package_name: Some("com.example.shop".to_owned()),
+                                class_name: Some("android.widget.FrameLayout".to_owned()),
+                                text: Vec::new(),
+                                content_description: None,
+                                event_time_ms: session_epoch.elapsed().as_millis() as i64,
+                            };
+                            let bytes = serde_json::to_vec(&ev).unwrap_or_default();
+                            WireFrame::encode(Opcode::ExecuteAndWaitEvent, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::ListDisplays => {
+                            let displays = vec![DisplayInfo {
+                                display_id: 0,
+                                windows: vec![DisplayWindowInfo {
+                                    window_id: 1,
+                                    window_type: "application".to_owned(),
+                                    layer: 0,
+                                    title: Some("VirtualApp".to_owned()),
+                                    package_name: Some("com.example.shop".to_owned()),
+                                    bounds: RectI16::new(0, 0, 1080, 2400),
+                                    focused: true,
+                                    active: true,
+                                }],
+                            }];
+                            let bytes = serde_json::to_vec(&displays).unwrap_or_default();
+                            WireFrame::encode(Opcode::ListDisplays, req_id, flags::RESPONSE, &bytes)
+                        }
                         Opcode::ExecuteAction => {
                             match serde_json::from_slice::<ActionRequest>(&payload) {
                                 Ok(req) => {
@@ -747,6 +834,9 @@ async fn execute_atomic_on_device(
                             | AtomicAction::PressKey {
                                 key: oxium_protocol::rpc::DeviceKey::Back,
                                 ..
+                            }
+                            | AtomicAction::GlobalAction {
+                                action: oxium_protocol::rpc::GlobalActionKind::Back,
                             }
                     ) {
                         let mut guard = state.lock();
@@ -965,10 +1055,15 @@ fn evaluate_action_candidate(
     match action {
         AtomicAction::PressBack
         | AtomicAction::PressKey { .. }
+        | AtomicAction::PressKeyCombo { .. }
         | AtomicAction::RotaryScroll { .. }
         | AtomicAction::TapAt { .. }
         | AtomicAction::LongPressAt { .. }
         | AtomicAction::SwipeAt { .. }
+        | AtomicAction::GlobalAction { .. }
+        | AtomicAction::MultiTouchGesture { .. }
+        | AtomicAction::StylusTap { .. }
+        | AtomicAction::HoverAt { .. }
         | AtomicAction::HideKeyboard => CandidateEval::SatisfiedNoElement,
         AtomicAction::FocusWithDpad { .. } => match matches {
             [] => CandidateEval::Mismatch("target element not visible yet".to_owned()),

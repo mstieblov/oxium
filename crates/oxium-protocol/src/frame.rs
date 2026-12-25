@@ -21,11 +21,21 @@ pub enum Opcode {
     CaptureArena = 0x0010,
     CaptureScreenshot = 0x0011,
     ExecuteAction = 0x0020,
+    GlobalAction = 0x0021,
+    ClearCache = 0x0022,
+    FindFocus = 0x0023,
+    SetServiceConfig = 0x0024,
+    WaitForIdle = 0x0025,
+    SetRotation = 0x0026,
+    FrameStats = 0x0027,
+    ExecuteAndWaitEvent = 0x0028,
+    ListDisplays = 0x0029,
     SetRecordMode = 0x0030,
     // Unsolicited telemetry / recording events (request_id == 0, STREAM_EVENT flag set)
     EventTouchCaptured = 0x0100,
     EventViewSettled = 0x0101,
     EventAppCrash = 0x0102,
+    EventAccessibility = 0x0103,
 }
 
 impl Opcode {
@@ -36,10 +46,20 @@ impl Opcode {
             0x0010 => Ok(Self::CaptureArena),
             0x0011 => Ok(Self::CaptureScreenshot),
             0x0020 => Ok(Self::ExecuteAction),
+            0x0021 => Ok(Self::GlobalAction),
+            0x0022 => Ok(Self::ClearCache),
+            0x0023 => Ok(Self::FindFocus),
+            0x0024 => Ok(Self::SetServiceConfig),
+            0x0025 => Ok(Self::WaitForIdle),
+            0x0026 => Ok(Self::SetRotation),
+            0x0027 => Ok(Self::FrameStats),
+            0x0028 => Ok(Self::ExecuteAndWaitEvent),
+            0x0029 => Ok(Self::ListDisplays),
             0x0030 => Ok(Self::SetRecordMode),
             0x0100 => Ok(Self::EventTouchCaptured),
             0x0101 => Ok(Self::EventViewSettled),
             0x0102 => Ok(Self::EventAppCrash),
+            0x0103 => Ok(Self::EventAccessibility),
             other => Err(ProtocolError::UnknownOpcode(other)),
         }
     }

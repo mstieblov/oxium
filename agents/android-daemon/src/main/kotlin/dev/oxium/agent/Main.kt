@@ -61,12 +61,23 @@ object Main {
     private const val OP_CAPTURE_ARENA: Short = 0x0010
     private const val OP_CAPTURE_SCREENSHOT: Short = 0x0011
     private const val OP_EXECUTE_ACTION: Short = 0x0020
+    private const val OP_GLOBAL_ACTION: Short = 0x0021
+    private const val OP_CLEAR_CACHE: Short = 0x0022
+    private const val OP_FIND_FOCUS: Short = 0x0023
+    private const val OP_SET_SERVICE_CONFIG: Short = 0x0024
+    private const val OP_WAIT_FOR_IDLE: Short = 0x0025
+    private const val OP_SET_ROTATION: Short = 0x0026
+    private const val OP_FRAME_STATS: Short = 0x0027
+    private const val OP_EXECUTE_AND_WAIT_EVENT: Short = 0x0028
+    private const val OP_LIST_DISPLAYS: Short = 0x0029
     private const val OP_SET_RECORD_MODE: Short = 0x0030
     private const val OP_EVENT_TOUCH_CAPTURED: Short = 0x0100
+    private const val OP_EVENT_ACCESSIBILITY: Short = 0x0103
 
     private const val NONE_IDX: Int = -1 // 0xFFFF_FFFF unsigned u32
 
     private val recordMode = AtomicBoolean(false)
+    private val streamA11yEvents = AtomicBoolean(false)
     private val lastEvdevTouchMs = AtomicLong(0L)
     private val activeOutputs = CopyOnWriteArrayList<DataOutputStream>()
     private val daemonEpochMs: Long = SystemClock.uptimeMillis()
@@ -585,7 +596,20 @@ object Main {
      */
     private fun installLiveRecorderListener(uiAuto: UiAutomation) {
         uiAuto.setOnAccessibilityEventListener { event ->
-            if (!recordMode.get() || event == null) return@setOnAccessibilityEventListener
+            if (event == null) return@setOnAccessibilityEventListener
+            if (streamA11yEvents.get()) {
+                try {
+                    val payload = encodeAccessibilityEventRecord(event).toString().toByteArray(StandardCharsets.UTF_8)
+                    for (out in activeOutputs) {
+                        try {
+                            writeFrame(out, OP_EVENT_ACCESSIBILITY, 0, FLAG_STREAM_EVENT, payload)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            if (!recordMode.get()) return@setOnAccessibilityEventListener
             val type = event.eventType
             if (type != AccessibilityEvent.TYPE_VIEW_CLICKED &&
                 type != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED &&
@@ -694,8 +718,17 @@ object Main {
                             OP_PING -> "PONG".toByteArray(StandardCharsets.UTF_8)
                             OP_DEVICE_INFO -> buildDeviceInfoJson(uiAuto)
                             OP_CAPTURE_ARENA -> captureLiveSnapshot(uiAuto, retainRefs = false).wireBytes
-                            OP_CAPTURE_SCREENSHOT -> capturePngScreenshot(uiAuto)
+                            OP_CAPTURE_SCREENSHOT -> capturePngScreenshot(uiAuto, payload)
                             OP_EXECUTE_ACTION -> executeAtomicActionJson(uiAuto, payload)
+                            OP_GLOBAL_ACTION -> executeGlobalActionRpc(uiAuto, payload)
+                            OP_CLEAR_CACHE -> executeClearCacheRpc(uiAuto)
+                            OP_FIND_FOCUS -> executeFindFocusRpc(uiAuto, payload)
+                            OP_SET_SERVICE_CONFIG -> executeSetServiceConfigRpc(uiAuto, payload)
+                            OP_WAIT_FOR_IDLE -> executeWaitForIdleRpc(uiAuto, payload)
+                            OP_SET_ROTATION -> executeSetRotationRpc(uiAuto, payload)
+                            OP_FRAME_STATS -> executeFrameStatsRpc(uiAuto, payload)
+                            OP_EXECUTE_AND_WAIT_EVENT -> executeAndWaitEventRpc(uiAuto, payload)
+                            OP_LIST_DISPLAYS -> executeListDisplaysRpc(uiAuto)
                             OP_SET_RECORD_MODE -> {
                                 val enabled = payload.isNotEmpty() && payload[0].toInt() != 0
                                 setRecordMode(uiAuto, enabled)
@@ -717,6 +750,7 @@ object Main {
                 activeOutputs.remove(output)
                 if (activeOutputs.isEmpty()) {
                     setRecordMode(uiAuto, false)
+                    streamA11yEvents.set(false)
                 }
             }
         }
@@ -1289,6 +1323,65 @@ object Main {
                             val preHash = snap.structuralHash
                             injectSwipe(uiAuto, x1, y1, x2, y2, duration)
                             waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "global_action") {
+                            val actionName = actionObj.optString("action", "")
+                            val preHash = snap.structuralHash
+                            val ok = performNamedGlobalAction(uiAuto, actionName)
+                            if (!ok) {
+                                return buildActionResponseJson(
+                                    ok = false,
+                                    settledFrames = stableStreak,
+                                    elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                                    bounds = null,
+                                    matchedText = null,
+                                    diagnostic = "global_action '$actionName' failed or unsupported on API ${Build.VERSION.SDK_INT}",
+                                    visualSettled = visualSettled
+                                )
+                            }
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "press_key_combo") {
+                            val keyName = actionObj.optString("key", "")
+                            val keyCode = mapDeviceKeyCode(keyName)
+                                ?: return buildActionResponseJson(
+                                    ok = false,
+                                    settledFrames = stableStreak,
+                                    elapsedMs = SystemClock.uptimeMillis() - startedMs,
+                                    bounds = null,
+                                    matchedText = null,
+                                    diagnostic = "unsupported device key '$keyName'",
+                                    visualSettled = visualSettled
+                                )
+                            val metaState = actionObj.optInt("meta_state", 0)
+                            val durationMs = if (actionObj.has("duration_ms") && !actionObj.isNull("duration_ms")) {
+                                actionObj.optLong("duration_ms", 20L).coerceIn(10L, 5000L)
+                            } else {
+                                20L
+                            }
+                            val preHash = snap.structuralHash
+                            injectKeyPress(uiAuto, keyCode, durationMs, metaState)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "multi_touch_gesture") {
+                            val strokes = actionObj.optJSONArray("strokes") ?: JSONArray()
+                            val preHash = snap.structuralHash
+                            injectMultiTouchGesture(uiAuto, strokes)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "stylus_tap") {
+                            val x = actionObj.optInt("x", 0).toFloat()
+                            val y = actionObj.optInt("y", 0).toFloat()
+                            val pressure = if (actionObj.has("pressure_percent") && !actionObj.isNull("pressure_percent")) {
+                                (actionObj.optInt("pressure_percent", 100).coerceIn(1, 100)) / 100f
+                            } else {
+                                1f
+                            }
+                            val preHash = snap.structuralHash
+                            injectStylusTap(uiAuto, x, y, pressure)
+                            waitPostGestureSettle(uiAuto, preHash)
+                        } else if (op == "hover_at") {
+                            val x = actionObj.optInt("x", 0).toFloat()
+                            val y = actionObj.optInt("y", 0).toFloat()
+                            val preHash = snap.structuralHash
+                            injectHover(uiAuto, x, y)
+                            waitPostGestureSettle(uiAuto, preHash)
                         }
                         return buildActionResponseJson(
                             ok = true,
@@ -1585,8 +1678,10 @@ object Main {
         actionObj: JSONObject
     ): EvalOutcome {
         val op = actionObj.getString("op")
-        if (op == "press_back" || op == "press_key" || op == "rotary_scroll" ||
-            op == "hide_keyboard" || op == "tap_at" || op == "long_press_at" || op == "swipe_at") {
+        if (op == "press_back" || op == "press_key" || op == "press_key_combo" ||
+            op == "rotary_scroll" || op == "hide_keyboard" || op == "tap_at" ||
+            op == "long_press_at" || op == "swipe_at" || op == "global_action" ||
+            op == "multi_touch_gesture" || op == "stylus_tap" || op == "hover_at") {
             return EvalOutcome(satisfiedNoElement = true)
         }
 
@@ -1863,6 +1958,58 @@ object Main {
                     live.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
             }
+            "set_selection" -> {
+                val live = target.liveRef ?: throw IllegalStateException("missing live node ref for set_selection")
+                val args = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, actionObj.optInt("start", 0))
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, actionObj.optInt("end", 0))
+                }
+                if (!live.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) {
+                    throw IllegalStateException("ACTION_SET_SELECTION failed on node")
+                }
+            }
+            "clipboard_action" -> {
+                val live = target.liveRef ?: throw IllegalStateException("missing live node ref for clipboard_action")
+                val actionId = when (actionObj.optString("action", "")) {
+                    "copy" -> AccessibilityNodeInfo.ACTION_COPY
+                    "cut" -> AccessibilityNodeInfo.ACTION_CUT
+                    "paste" -> AccessibilityNodeInfo.ACTION_PASTE
+                    else -> throw IllegalArgumentException("unsupported clipboard_action '${actionObj.optString("action", "")}'")
+                }
+                if (!live.performAction(actionId)) {
+                    throw IllegalStateException("clipboard AccessibilityNodeInfo action failed")
+                }
+            }
+            "node_action" -> {
+                val live = target.liveRef ?: throw IllegalStateException("missing live node ref for node_action")
+                val kind = actionObj.optString("action", "")
+                val actionId = when (kind) {
+                    "expand" -> AccessibilityNodeInfo.ACTION_EXPAND
+                    "collapse" -> AccessibilityNodeInfo.ACTION_COLLAPSE
+                    "dismiss" -> AccessibilityNodeInfo.ACTION_DISMISS
+                    "select" -> AccessibilityNodeInfo.ACTION_SELECT
+                    "scroll_forward" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    "scroll_backward" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                    else -> throw IllegalArgumentException("unsupported node_action '$kind'")
+                }
+                if (!live.performAction(actionId)) {
+                    throw IllegalStateException("node_action '$kind' returned false")
+                }
+            }
+            "custom_action" -> {
+                val live = target.liveRef ?: throw IllegalStateException("missing live node ref for custom_action")
+                val wanted = actionObj.optString("action_label", "")
+                val match = live.actionList.firstOrNull { a ->
+                    val lbl = a.label?.toString()
+                    (lbl != null && (lbl == wanted || lbl.equals(wanted, ignoreCase = true))) ||
+                        a.id.toString() == wanted
+                } ?: throw IllegalStateException(
+                    "custom action '$wanted' not found (available: ${live.actionList.map { "${it.id}:${it.label}" }})"
+                )
+                if (!live.performAction(match.id)) {
+                    throw IllegalStateException("custom action '$wanted' (id=${match.id}) returned false")
+                }
+            }
         }
     }
 
@@ -1981,12 +2128,375 @@ object Main {
         return candidates[0]
     }
 
-    private fun capturePngScreenshot(uiAuto: UiAutomation): ByteArray {
-        val bmp = uiAuto.takeScreenshot() ?: return ByteArray(0)
+    private fun capturePngScreenshot(uiAuto: UiAutomation, @Suppress("UNUSED_PARAMETER") payload: ByteArray): ByteArray {
+        val finalBmp = uiAuto.takeScreenshot() ?: return ByteArray(0)
         val out = ByteArrayOutputStream(65536)
-        bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
-        bmp.recycle()
+        finalBmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+        finalBmp.recycle()
         return out.toByteArray()
+    }
+
+    private fun injectEvent(uiAuto: UiAutomation, event: android.view.InputEvent, sync: Boolean = true, waitForAnimations: Boolean = false) {
+        if (waitForAnimations && Build.VERSION.SDK_INT >= 33) {
+            try {
+                val m = UiAutomation::class.java.getMethod(
+                    "injectInputEvent",
+                    android.view.InputEvent::class.java,
+                    Boolean::class.javaPrimitiveType,
+                    Boolean::class.javaPrimitiveType
+                )
+                m.invoke(uiAuto, event, sync, true)
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        uiAuto.injectInputEvent(event, sync)
+    }
+
+    private fun performNamedGlobalAction(uiAuto: UiAutomation, name: String): Boolean {
+        val actionId = when (name.trim().lowercase()) {
+            "back" -> AccessibilityService.GLOBAL_ACTION_BACK
+            "home" -> AccessibilityService.GLOBAL_ACTION_HOME
+            "recents", "app_switch" -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+            "quick_settings" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+            "power_dialog" -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+            "toggle_split_screen", "split_screen" -> AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
+            "lock_screen", "lock" -> if (Build.VERSION.SDK_INT >= 28) AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN else return false
+            "take_screenshot", "screenshot" -> if (Build.VERSION.SDK_INT >= 28) AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT else return false
+            "dismiss_notification_shade", "dismiss_notifications" -> {
+                if (Build.VERSION.SDK_INT >= 31) AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else return false
+            }
+            else -> throw IllegalArgumentException("unsupported global_action '$name'")
+        }
+        return uiAuto.performGlobalAction(actionId)
+    }
+
+    private fun executeGlobalActionRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val name = req.getString("action")
+        val ok = performNamedGlobalAction(uiAuto, name)
+        return JSONObject().put("ok", ok).put("action", name).toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeClearCacheRpc(uiAuto: UiAutomation): ByteArray {
+        var cleared = false
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                val m = UiAutomation::class.java.getMethod("clearCache")
+                cleared = (m.invoke(uiAuto) as? Boolean) ?: true
+            } catch (_: Throwable) {
+            }
+        }
+        return JSONObject().put("ok", cleared).toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeFindFocusRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val focusName = if (payload.isNotEmpty()) {
+            JSONObject(String(payload, StandardCharsets.UTF_8)).optString("kind", "input")
+        } else {
+            "input"
+        }
+        val focusType = when (focusName.lowercase()) {
+            "accessibility", "a11y" -> AccessibilityNodeInfo.FOCUS_ACCESSIBILITY
+            else -> AccessibilityNodeInfo.FOCUS_INPUT
+        }
+        val node = try {
+            uiAuto.findFocus(focusType)
+        } catch (_: Throwable) {
+            null
+        }
+        val out = JSONObject()
+        try {
+            if (node == null) {
+                out.put("found", false)
+                    .put("test_id", JSONObject.NULL)
+                    .put("label", JSONObject.NULL)
+                    .put("text", JSONObject.NULL)
+                    .put("role", JSONObject.NULL)
+                    .put("bounds", JSONObject.NULL)
+                    .put("window_id", JSONObject.NULL)
+            } else {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                out.put("found", true)
+                    .put("test_id", extractNodeTestId(node) ?: JSONObject.NULL)
+                    .put("label", node.contentDescription?.toString() ?: JSONObject.NULL)
+                    .put("text", node.text?.toString() ?: JSONObject.NULL)
+                    .put("role", roleSnakeName(classifyRole(node.className?.toString())))
+                    .put(
+                        "bounds",
+                        JSONObject()
+                            .put("x", rect.left.coerceIn(-32768, 32767))
+                            .put("y", rect.top.coerceIn(-32768, 32767))
+                            .put("w", rect.width().coerceIn(0, 32767))
+                            .put("h", rect.height().coerceIn(0, 32767))
+                    )
+                    .put("window_id", node.windowId)
+            }
+        } finally {
+            if (Build.VERSION.SDK_INT < 34) {
+                @Suppress("DEPRECATION")
+                try { node?.recycle() } catch (_: Throwable) {}
+            }
+        }
+        return out.toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeSetServiceConfigRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val info = uiAuto.serviceInfo ?: AccessibilityServiceInfo()
+        var f = info.flags
+        if (req.has("include_not_important_views") && !req.isNull("include_not_important_views")) {
+            f = if (req.getBoolean("include_not_important_views")) {
+                f or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            } else {
+                f and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
+            }
+        }
+        if (req.has("report_view_ids") && !req.isNull("report_view_ids")) {
+            f = if (req.getBoolean("report_view_ids")) {
+                f or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            } else {
+                f and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS.inv()
+            }
+        }
+        if (req.has("retrieve_interactive_windows") && !req.isNull("retrieve_interactive_windows")) {
+            f = if (req.getBoolean("retrieve_interactive_windows")) {
+                f or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            } else {
+                f and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS.inv()
+            }
+        }
+        if (req.has("enable_accessibility_volume") && !req.isNull("enable_accessibility_volume")) {
+            f = if (req.getBoolean("enable_accessibility_volume")) {
+                f or AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME
+            } else {
+                f and AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME.inv()
+            }
+        }
+        info.flags = f
+        if (req.has("event_types_mask") && !req.isNull("event_types_mask")) {
+            info.eventTypes = req.getInt("event_types_mask")
+        }
+        uiAuto.serviceInfo = info
+        if (req.has("stream_events") && !req.isNull("stream_events")) {
+            streamA11yEvents.set(req.getBoolean("stream_events"))
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("flags", info.flags)
+            .put("event_types_mask", info.eventTypes)
+            .put("stream_events", streamA11yEvents.get())
+            .toString()
+            .toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeWaitForIdleRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val idleMs = req.optLong("idle_timeout_ms", 250L).coerceIn(10L, 10_000L)
+        val globalMs = req.optLong("timeout_ms", 5000L).coerceIn(idleMs, 60_000L)
+        var timedOut = false
+        try {
+            uiAuto.waitForIdle(idleMs, globalMs)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            timedOut = true
+        }
+        return JSONObject().put("ok", !timedOut).put("timed_out", timedOut).toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeSetRotationRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val rotName = req.getString("rotation").lowercase()
+        val rotConst = when (rotName) {
+            "freeze_0", "0", "portrait" -> UiAutomation.ROTATION_FREEZE_0
+            "freeze_90", "90", "landscape", "landscape_left" -> UiAutomation.ROTATION_FREEZE_90
+            "freeze_180", "180", "portrait_upside_down" -> UiAutomation.ROTATION_FREEZE_180
+            "freeze_270", "270", "landscape_right" -> UiAutomation.ROTATION_FREEZE_270
+            "freeze_current", "freeze", "lock" -> UiAutomation.ROTATION_FREEZE_CURRENT
+            "unfreeze", "auto", "unlock" -> UiAutomation.ROTATION_UNFREEZE
+            else -> throw IllegalArgumentException("unsupported rotation '$rotName'")
+        }
+        val ok = uiAuto.setRotation(rotConst)
+        return JSONObject().put("ok", ok).put("rotation", rotName).toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeFrameStatsRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val op = req.getString("op")
+        val out = JSONObject()
+        when (op) {
+            "clear_animation" -> {
+                uiAuto.clearWindowAnimationFrameStats()
+                out.put("ok", true).put("refresh_period_ns", 0L).put("frame_count", 0)
+            }
+            "get_animation" -> {
+                val stats = uiAuto.windowAnimationFrameStats
+                out.put("ok", stats != null)
+                if (stats != null) {
+                    val ts = JSONArray()
+                    for (i in 0 until stats.frameCount) ts.put(stats.getFramePresentedTimeNano(i))
+                    out.put("refresh_period_ns", stats.refreshPeriodNano)
+                        .put("frame_count", stats.frameCount)
+                        .put("timestamps_ns", ts)
+                        .put("rendered_timestamps_ns", JSONArray())
+                } else {
+                    out.put("refresh_period_ns", 0L).put("frame_count", 0)
+                        .put("timestamps_ns", JSONArray()).put("rendered_timestamps_ns", JSONArray())
+                }
+            }
+            "clear_content" -> {
+                val winId = req.optInt("window_id", uiAuto.windows.firstOrNull { it.isActive }?.id ?: -1)
+                val ok = if (winId >= 0) uiAuto.clearWindowContentFrameStats(winId) else false
+                out.put("ok", ok).put("refresh_period_ns", 0L).put("frame_count", 0)
+            }
+            "get_content" -> {
+                val winId = req.optInt("window_id", uiAuto.windows.firstOrNull { it.isActive }?.id ?: -1)
+                val stats = if (winId >= 0) uiAuto.getWindowContentFrameStats(winId) else null
+                out.put("ok", stats != null)
+                if (stats != null) {
+                    val posted = JSONArray()
+                    val rendered = JSONArray()
+                    for (i in 0 until stats.frameCount) {
+                        posted.put(stats.getFramePostedTimeNano(i))
+                        rendered.put(stats.getFrameReadyTimeNano(i))
+                    }
+                    out.put("refresh_period_ns", stats.refreshPeriodNano)
+                        .put("frame_count", stats.frameCount)
+                        .put("timestamps_ns", posted)
+                        .put("rendered_timestamps_ns", rendered)
+                } else {
+                    out.put("refresh_period_ns", 0L).put("frame_count", 0)
+                        .put("timestamps_ns", JSONArray()).put("rendered_timestamps_ns", JSONArray())
+                }
+            }
+            else -> throw IllegalArgumentException("unsupported frame_stats op '$op'")
+        }
+        return out.toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun encodeAccessibilityEventRecord(event: AccessibilityEvent): JSONObject {
+        val texts = JSONArray()
+        for (c in event.text) {
+            texts.put(c.toString())
+        }
+        return JSONObject()
+            .put("event_type", event.eventType)
+            .put("event_type_name", AccessibilityEvent.eventTypeToString(event.eventType))
+            .put("package_name", event.packageName?.toString() ?: JSONObject.NULL)
+            .put("class_name", event.className?.toString() ?: JSONObject.NULL)
+            .put("text", texts)
+            .put("content_description", event.contentDescription?.toString() ?: JSONObject.NULL)
+            .put("event_time_ms", event.eventTime)
+    }
+
+    private fun matchesEventFilter(event: AccessibilityEvent, filter: JSONObject): Boolean {
+        if (filter.has("event_type") && !filter.isNull("event_type")) {
+            if (event.eventType != filter.getInt("event_type")) return false
+        }
+        if (filter.has("package_name") && !filter.isNull("package_name")) {
+            val exp = filter.getString("package_name")
+            if (event.packageName?.toString() != exp) return false
+        }
+        if (filter.has("class_name") && !filter.isNull("class_name")) {
+            val exp = filter.getString("class_name")
+            if (event.className?.toString()?.contains(exp) != true) return false
+        }
+        if (filter.has("text_contains") && !filter.isNull("text_contains")) {
+            val sub = filter.getString("text_contains")
+            val combined = event.text.joinToString(" ") { it.toString() } +
+                " " + (event.contentDescription?.toString() ?: "")
+            if (!combined.contains(sub)) return false
+        }
+        return true
+    }
+
+    private fun executeAndWaitEventRpc(uiAuto: UiAutomation, payload: ByteArray): ByteArray {
+        val req = JSONObject(String(payload, StandardCharsets.UTF_8))
+        val filter = req.optJSONObject("filter") ?: JSONObject()
+        val timeoutMs = req.optLong("timeout_ms", 5000L).coerceIn(50L, 60_000L)
+        val actionPayload = if (req.has("action") && !req.isNull("action")) {
+            req.getJSONObject("action").toString().toByteArray(StandardCharsets.UTF_8)
+        } else {
+            null
+        }
+        var actionFailure: String? = null
+        val ev = try {
+            uiAuto.executeAndWaitForEvent(
+                {
+                    if (actionPayload != null) {
+                        val respBytes = executeAtomicActionJson(uiAuto, actionPayload)
+                        val resp = JSONObject(String(respBytes, StandardCharsets.UTF_8))
+                        if (!resp.optBoolean("ok", true)) {
+                            actionFailure = resp.optString("diagnostic", "inline action failed")
+                        }
+                    }
+                },
+                { e -> e != null && matchesEventFilter(e, filter) },
+                timeoutMs
+            )
+        } catch (_: java.util.concurrent.TimeoutException) {
+            val suffix = actionFailure?.let { " (inline action error: $it)" } ?: ""
+            throw IllegalStateException("executeAndWaitForEvent timed out after ${timeoutMs}ms$suffix")
+        }
+        if (actionFailure != null) {
+            throw IllegalStateException("executeAndWaitForEvent inline action failed: $actionFailure")
+        }
+        return encodeAccessibilityEventRecord(ev).toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun windowTypeName(t: Int): String = when (t) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> "application"
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "input_method"
+        AccessibilityWindowInfo.TYPE_SYSTEM -> "system"
+        AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> "accessibility_overlay"
+        AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> "split_screen_divider"
+        else -> "unknown_$t"
+    }
+
+    private fun executeListDisplaysRpc(uiAuto: UiAutomation): ByteArray {
+        val displaysJson = JSONArray()
+        fun serializeWindow(win: AccessibilityWindowInfo): JSONObject {
+            val r = Rect()
+            win.getBoundsInScreen(r)
+            val title = if (Build.VERSION.SDK_INT >= 24) win.title?.toString() else null
+            val pkg = try { win.root?.packageName?.toString() } catch (_: Throwable) { null }
+            return JSONObject()
+                .put("window_id", win.id)
+                .put("window_type", windowTypeName(win.type))
+                .put("layer", win.layer)
+                .put("title", title ?: JSONObject.NULL)
+                .put("package_name", pkg ?: JSONObject.NULL)
+                .put(
+                    "bounds",
+                    JSONObject()
+                        .put("x", r.left.coerceIn(-32768, 32767))
+                        .put("y", r.top.coerceIn(-32768, 32767))
+                        .put("w", r.width().coerceIn(0, 32767))
+                        .put("h", r.height().coerceIn(0, 32767))
+                )
+                .put("focused", win.isFocused)
+                .put("active", win.isActive)
+        }
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            val sparse = uiAuto.windowsOnAllDisplays
+            for (i in 0 until sparse.size()) {
+                val dispId = sparse.keyAt(i)
+                val wins = JSONArray()
+                for (w in sparse.valueAt(i) ?: emptyList()) {
+                    wins.put(serializeWindow(w))
+                }
+                displaysJson.put(JSONObject().put("display_id", dispId).put("windows", wins))
+            }
+        } else {
+            val wins = JSONArray()
+            for (w in uiAuto.windows) {
+                wins.put(serializeWindow(w))
+            }
+            displaysJson.put(JSONObject().put("display_id", Display.DEFAULT_DISPLAY).put("windows", wins))
+        }
+        return displaysJson.toString().toByteArray(StandardCharsets.UTF_8)
     }
 
     private fun injectTap(uiAuto: UiAutomation, x: Float, y: Float) {
@@ -2146,7 +2656,106 @@ object Main {
         else -> null
     }
 
-    private fun injectKeyPress(uiAuto: UiAutomation, keyCode: Int, durationMs: Long = 20L) {
+    private fun injectMultiTouchGesture(uiAuto: UiAutomation, strokesArr: JSONArray) {
+        val count = strokesArr.length().coerceIn(0, 10)
+        if (count == 0) return
+        data class Pt(val x: Float, val y: Float, val t: Long)
+        val strokes = ArrayList<List<Pt>>(count)
+        var maxT = 0L
+        for (i in 0 until count) {
+            val ptsArr = strokesArr.getJSONObject(i).optJSONArray("points") ?: continue
+            val ptCount = ptsArr.length().coerceIn(0, 500)
+            val pts = ArrayList<Pt>(ptCount)
+            for (j in 0 until ptCount) {
+                val p = ptsArr.getJSONObject(j)
+                val t = p.optLong("t_ms", j * 16L).coerceIn(0L, 10_000L)
+                if (t > maxT) maxT = t
+                pts.add(Pt(p.optInt("x", 0).toFloat(), p.optInt("y", 0).toFloat(), t))
+            }
+            if (pts.isNotEmpty()) strokes.add(pts)
+        }
+        if (strokes.isEmpty()) return
+
+        fun interp(pts: List<Pt>, t: Long): Pair<Float, Float> {
+            if (t <= pts.first().t) return pts.first().x to pts.first().y
+            if (t >= pts.last().t) return pts.last().x to pts.last().y
+            for (k in 0 until pts.size - 1) {
+                val a = pts[k]
+                val b = pts[k + 1]
+                if (t in a.t..b.t) {
+                    val span = (b.t - a.t).coerceAtLeast(1L).toFloat()
+                    val f = (t - a.t).toFloat() / span
+                    return (a.x + (b.x - a.x) * f) to (a.y + (b.y - a.y) * f)
+                }
+            }
+            return pts.last().x to pts.last().y
+        }
+
+        val props = Array(strokes.size) { idx ->
+            MotionEvent.PointerProperties().apply { id = idx; toolType = MotionEvent.TOOL_TYPE_FINGER }
+        }
+        fun coordsAt(t: Long): Array<MotionEvent.PointerCoords> = Array(strokes.size) { idx ->
+            val (px, py) = interp(strokes[idx], t)
+            MotionEvent.PointerCoords().apply { x = px; y = py; pressure = 1f; size = 1f }
+        }
+
+        val downTime = SystemClock.uptimeMillis()
+        val c0 = coordsAt(0L)
+        val down0 = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 1, arrayOf(props[0]), arrayOf(c0[0]), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        injectEvent(uiAuto, down0, true)
+        down0.recycle()
+
+        for (i in 1 until strokes.size) {
+            val action = MotionEvent.ACTION_POINTER_DOWN or (i shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, i + 1, props.copyOfRange(0, i + 1), c0.copyOfRange(0, i + 1), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            injectEvent(uiAuto, ev, true)
+            ev.recycle()
+        }
+
+        val steps = (maxT / 16L).toInt().coerceIn(2, 120)
+        for (s in 1..steps) {
+            val t = (maxT * s) / steps
+            Thread.sleep((maxT / steps).coerceIn(4L, 32L))
+            val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, strokes.size, props, coordsAt(t), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            injectEvent(uiAuto, move, true)
+            move.recycle()
+        }
+
+        val cEnd = coordsAt(maxT)
+        for (i in strokes.size - 1 downTo 1) {
+            val action = MotionEvent.ACTION_POINTER_UP or (i shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, i + 1, props.copyOfRange(0, i + 1), cEnd.copyOfRange(0, i + 1), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            injectEvent(uiAuto, ev, true)
+            ev.recycle()
+        }
+        val up0 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 1, arrayOf(props[0]), arrayOf(cEnd[0]), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        injectEvent(uiAuto, up0, true)
+        up0.recycle()
+    }
+
+    private fun injectStylusTap(uiAuto: UiAutomation, x: Float, y: Float, pressure: Float) {
+        val downTime = SystemClock.uptimeMillis()
+        val p = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_STYLUS }
+        val c = MotionEvent.PointerCoords().apply { this.x = x; this.y = y; this.pressure = pressure; size = 0.2f }
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 1, arrayOf(p), arrayOf(c), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+        injectEvent(uiAuto, down, true)
+        down.recycle()
+        Thread.sleep(24L)
+        val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 1, arrayOf(p), arrayOf(c), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0)
+        injectEvent(uiAuto, up, true)
+        up.recycle()
+    }
+
+    private fun injectHover(uiAuto: UiAutomation, x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        val p = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
+        val c = MotionEvent.PointerCoords().apply { this.x = x; this.y = y }
+        val ev = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, 1, arrayOf(p), arrayOf(c), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0)
+        injectEvent(uiAuto, ev, true)
+        ev.recycle()
+    }
+
+    private fun injectKeyPress(uiAuto: UiAutomation, keyCode: Int, durationMs: Long = 20L, metaState: Int = 0) {
         val now = SystemClock.uptimeMillis()
         val source = when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP,
@@ -2157,25 +2766,25 @@ object Main {
             else -> InputDevice.SOURCE_KEYBOARD
         }
         val down = KeyEvent(
-            now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
+            now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState,
             KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source
         )
-        uiAuto.injectInputEvent(down, true)
+        injectEvent(uiAuto, down, true)
         if (durationMs >= 450L) {
             Thread.sleep(durationMs.coerceAtMost(5000L))
             val repeat = KeyEvent(
-                now, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, keyCode, 1, 0,
+                now, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, keyCode, 1, metaState,
                 KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_LONG_PRESS, source
             )
-            uiAuto.injectInputEvent(repeat, true)
+            injectEvent(uiAuto, repeat, true)
         } else {
             Thread.sleep(durationMs.coerceAtLeast(10L))
         }
         val up = KeyEvent(
-            now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, 0,
+            now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, keyCode, 0, metaState,
             KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, source
         )
-        uiAuto.injectInputEvent(up, true)
+        injectEvent(uiAuto, up, true)
     }
 
     private fun injectRotaryScroll(uiAuto: UiAutomation, delta: Float) {

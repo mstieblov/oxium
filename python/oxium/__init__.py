@@ -199,6 +199,67 @@ class ElementLocator:
             {"op": "expect", "condition": "not_to_be_visible"}, timeout_ms=timeout_ms
         )
 
+    def set_selection(
+        self, start: int, end: int, *, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        return self._act(
+            {"op": "set_selection", "start": int(start), "end": int(end)},
+            timeout_ms=timeout_ms,
+        )
+
+    def copy(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "clipboard_action", "action": "copy"}, timeout_ms=timeout_ms
+        )
+
+    def cut(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "clipboard_action", "action": "cut"}, timeout_ms=timeout_ms
+        )
+
+    def paste(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "clipboard_action", "action": "paste"}, timeout_ms=timeout_ms
+        )
+
+    def expand(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "node_action", "action": "expand"}, timeout_ms=timeout_ms
+        )
+
+    def collapse(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "node_action", "action": "collapse"}, timeout_ms=timeout_ms
+        )
+
+    def dismiss(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "node_action", "action": "dismiss"}, timeout_ms=timeout_ms
+        )
+
+    def select(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "node_action", "action": "select"}, timeout_ms=timeout_ms
+        )
+
+    def scroll_forward(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "node_action", "action": "scroll_forward"}, timeout_ms=timeout_ms
+        )
+
+    def scroll_backward(self, *, timeout_ms: int | None = None) -> dict[str, Any]:
+        return self._act(
+            {"op": "node_action", "action": "scroll_backward"}, timeout_ms=timeout_ms
+        )
+
+    def custom_action(
+        self, action_label: str, *, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        return self._act(
+            {"op": "custom_action", "action_label": action_label},
+            timeout_ms=timeout_ms,
+        )
+
     def _act(
         self, action: dict[str, Any], *, timeout_ms: int | None = None
     ) -> dict[str, Any]:
@@ -495,6 +556,142 @@ class AppDriver:
         raw = self._session.act_json(
             json.dumps({"kind": "test_id", "value": "__rotary_scroll__"}),
             json.dumps({"op": "rotary_scroll", "delta": int(delta)}),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def perform_global_action(self, action: str) -> bool:
+        """Executes a `UiAutomation.performGlobalAction` (e.g. `back`, `home`, `recents`, `notifications`, `quick_settings`, `power_dialog`, `toggle_split_screen`, `lock_screen`, `take_screenshot`, `dismiss_notification_shade`)."""
+        return self._session.perform_global_action(action)
+
+    def clear_cache(self) -> bool:
+        """Clears Android's `UiAutomation` accessibility node cache (API 33+)."""
+        return self._session.clear_cache()
+
+    def find_focus(self, kind: str = "input") -> dict[str, Any]:
+        """Returns the currently focused element via `UiAutomation.findFocus` (`input` or `accessibility`)."""
+        return json.loads(self._session.find_focus_json(kind))
+
+    def set_service_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Dynamically updates `AccessibilityServiceInfo` flags, `event_types_mask`, and `stream_events`."""
+        return json.loads(self._session.set_service_config_json(json.dumps(config)))
+
+    def wait_for_idle(
+        self, *, idle_timeout_ms: int = 250, timeout_ms: int = 5000
+    ) -> bool:
+        """Waits for Android accessibility event stream idleness (`UiAutomation.waitForIdle`)."""
+        return self._session.wait_for_idle(idle_timeout_ms, timeout_ms)
+
+    def set_rotation(self, rotation: str) -> bool:
+        """Freezes or unfreezes screen rotation via `UiAutomation.setRotation` (`freeze_0`, `freeze_90`, `freeze_180`, `freeze_270`, `freeze_current`, `unfreeze`)."""
+        return self._session.set_rotation(rotation)
+
+    def frame_stats(
+        self, op: str, *, window_id: int | None = None
+    ) -> dict[str, Any]:
+        """Gets or clears frame stats (`get_animation`, `clear_animation`, `get_content`, `clear_content`)."""
+        return json.loads(self._session.frame_stats_json(op, window_id))
+
+    def execute_and_wait_for_event(
+        self,
+        event_filter: dict[str, Any],
+        *,
+        timeout_ms: int = 5000,
+        selector: dict[str, Any] | None = None,
+        action: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Runs an optional inline action and waits for a matching `AccessibilityEvent`."""
+        sel_json = json.dumps(selector) if selector is not None else None
+        act_json = json.dumps(action) if action is not None else None
+        return json.loads(
+            self._session.execute_and_wait_for_event_json(
+                json.dumps(event_filter), timeout_ms, sel_json, act_json
+            )
+        )
+
+    def take_accessibility_events(self) -> list[dict[str, Any]]:
+        """Drains unsolicited `AccessibilityEvent` records received while `stream_events` is enabled."""
+        return json.loads(self._session.take_accessibility_events_json())
+
+    def list_displays(self) -> list[dict[str, Any]]:
+        """Lists windows across all displays (`UiAutomation.getWindowsOnAllDisplays`)."""
+        return json.loads(self._session.list_displays_json())
+
+    def grant_permission_as_user(
+        self, permission: str, user_id: int, app_id: str | None = None
+    ) -> None:
+        """Grants a runtime permission for a specific Android user/work profile."""
+        self._session.grant_permission_as_user(permission, user_id, app_id)
+
+    def revoke_permission_as_user(
+        self, permission: str, user_id: int, app_id: str | None = None
+    ) -> None:
+        """Revokes a runtime permission for a specific Android user/work profile."""
+        self._session.revoke_permission_as_user(permission, user_id, app_id)
+
+    def press_key_combo(
+        self,
+        key: str,
+        meta_state: int,
+        *,
+        duration_ms: int | None = None,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Injects a key press with an Android `KeyEvent` `meta_state` bitmask (e.g. `META_CTRL_ON`)."""
+        payload: dict[str, Any] = {
+            "op": "press_key_combo",
+            "key": key,
+            "meta_state": int(meta_state),
+        }
+        if duration_ms is not None:
+            payload["duration_ms"] = int(duration_ms)
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__device_key__"}),
+            json.dumps(payload),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def multi_touch_gesture(
+        self,
+        strokes: list[dict[str, Any]],
+        *,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Injects an arbitrary multi-finger touch gesture (`strokes=[{'points': [{'x': ..., 'y': ..., 't_ms': ...}]}]`)."""
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__gesture__"}),
+            json.dumps({"op": "multi_touch_gesture", "strokes": strokes}),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def stylus_tap(
+        self,
+        x: int,
+        y: int,
+        *,
+        pressure_percent: int | None = None,
+        timeout_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Injects a stylus tap (`TOOL_TYPE_STYLUS`, `SOURCE_STYLUS`)."""
+        payload: dict[str, Any] = {"op": "stylus_tap", "x": int(x), "y": int(y)}
+        if pressure_percent is not None:
+            payload["pressure_percent"] = int(pressure_percent)
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__stylus__"}),
+            json.dumps(payload),
+            timeout_ms,
+        )
+        return json.loads(raw)
+
+    def hover_at(
+        self, x: int, y: int, *, timeout_ms: int | None = None
+    ) -> dict[str, Any]:
+        """Injects a mouse/pointer hover move event (`ACTION_HOVER_MOVE`, `SOURCE_MOUSE`)."""
+        raw = self._session.act_json(
+            json.dumps({"kind": "test_id", "value": "__hover__"}),
+            json.dumps({"op": "hover_at", "x": int(x), "y": int(y)}),
             timeout_ms,
         )
         return json.loads(raw)
