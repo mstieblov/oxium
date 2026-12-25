@@ -69,3 +69,64 @@ assert app.get_clipboard() == "SAVE20"
 # Creates the baseline PNG on first run, then fails with AssertionError if diff exceeds threshold
 diff_ratio = app.to_match_screenshot("tests/baselines/dashboard.png", max_diff_ratio=0.01)
 ```
+
+---
+
+## Android `UiAutomation` Parity Controls
+
+Oxium's Android `app_process` micro-daemon exposes the full `android.app.UiAutomation` surface directly over its binary socket:
+
+```python
+# 1. Global actions (all 10 AccessibilityService GLOBAL_ACTION_* constants)
+app.perform_global_action("quick_settings")
+app.perform_global_action("dismiss_notification_shade")
+app.perform_global_action("toggle_split_screen")
+
+# 2. Focus, node cache & multi-display windows
+focused = app.find_focus("input")  # "input" | "accessibility"
+app.clear_cache()                  # API 33+
+displays = app.list_displays()     # getWindowsOnAllDisplays (API 30+ fallback)
+
+# 3. Rotation, idle wait & runtime service config
+app.set_rotation("freeze_90")      # freeze_0 | freeze_90 | freeze_180 | freeze_270 | freeze_current | unfreeze
+app.set_rotation("unfreeze")
+app.wait_for_idle(idle_timeout_ms=250, timeout_ms=5000)
+app.set_service_config({
+    "include_not_important_views": True,
+    "stream_events": True,
+})
+events = app.take_accessibility_events()
+
+# 4. Event-driven wait (executeAndWaitForEvent)
+ev = app.execute_and_wait_for_event(
+    {"text_contains": "Saved"},
+    timeout_ms=5000,
+    selector={"kind": "test_id", "value": "save_btn"},
+    action={"op": "tap"},
+)
+
+# 5. Window animation & content frame stats
+anim_stats = app.frame_stats("get_animation")
+app.frame_stats("clear_animation")
+content_stats = app.frame_stats("get_content", window_id=1)
+
+# 6. Key combos, arbitrary multi-touch, stylus & hover
+app.press_key_combo("enter", meta_state=4096)  # META_CTRL_ON
+app.multi_touch_gesture([
+    {"points": [{"x": 300, "y": 800, "t_ms": 0}, {"x": 200, "y": 800, "t_ms": 200}]},
+    {"points": [{"x": 700, "y": 800, "t_ms": 0}, {"x": 800, "y": 800, "t_ms": 200}]},
+])
+app.stylus_tap(540, 1200, pressure_percent=80)
+app.hover_at(540, 900)
+
+# 7. AccessibilityNodeInfo selection, clipboard, state & custom actions
+field = app.id("bio_input")
+field.set_selection(0, 5)
+field.copy()
+field.paste()
+app.id("details_card").expand()
+app.id("details_card").collapse()
+app.id("feed_list").scroll_forward()
+app.id("feed_list").scroll_backward()
+app.id("inbox_row").custom_action("Archive")
+```

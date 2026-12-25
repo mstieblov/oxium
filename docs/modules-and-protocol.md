@@ -12,7 +12,8 @@ Zero-overhead wire framing, UI arena layout, selector evaluation, and dependency
 - **`frame.rs` (`FrameHeader`, `WireFrame`):**
   - Exact **16-byte** Little-Endian header (`magic: 0x4F58` `"OX"`, `version: 1`, `flags`, `request_id: u32`, `opcode: u16`, `reserved: u16`, `payload_len: u32`).
   - Payloads `>= 512` bytes are compressed automatically with LZ4 (`FLAG_LZ4_COMPRESSED`) and guarded against decompression bombs (`MAX_FRAME_PAYLOAD_BYTES = 16 MiB`).
-  - `request_id == 0` with `FLAG_STREAM_EVENT` multiplexes unsolicited device touch/crash telemetry over the same socket as active RPC requests.
+  - `request_id == 0` with `FLAG_STREAM_EVENT` multiplexes unsolicited device touch/crash/accessibility telemetry (`EventTouchCaptured = 0x0100`, `EventViewSettled = 0x0101`, `EventAppCrash = 0x0102`, `EventAccessibility = 0x0103`) over the same socket as active RPC requests.
+  - Core RPC opcodes: `Ping (0x0001)`, `DeviceInfo (0x0002)`, `CaptureArena (0x0010)`, `CaptureScreenshot (0x0011)`, `ExecuteAction (0x0020)`, `GlobalAction (0x0021)`, `ClearCache (0x0022)`, `FindFocus (0x0023)`, `SetServiceConfig (0x0024)`, `WaitForIdle (0x0025)`, `SetRotation (0x0026)`, `FrameStats (0x0027)`, `ExecuteAndWaitEvent (0x0028)`, `ListDisplays (0x0029)`, and `SetRecordMode (0x0030)`.
 - **`arena.rs` (`FlatUiNode`, `StringPool`, `UiArenaSnapshot`):**
   - Exact **48-byte** `#[repr(C)]` node record (`parent_idx`, `first_child_idx`, `next_sibling_idx`, `flags`, `role`, `window_layer`, `opacity_q8`, `bounds: RectI16`, `test_id_str`, `label_str`, `text_str`, `placeholder_str`, `native_class_str`).
   - Strict decode-time validation ensures zero out-of-bounds indices or invalid UTF-8 slices.
@@ -55,5 +56,5 @@ Model Context Protocol JSON-RPC 2.0 `stdio` server exposing 10 tools and 3 resou
 Zero-logic `PyO3` `abi3-py310` native extension releasing the Python GIL (`py.detach`) on every blocking Tokio operation, paired with the `pytest11` fixture & failure-reporting plugin.
 
 ### 10. Native On-Device Micro-Daemons (`agents/*`)
-- **`agents/android-daemon` (`Main.kt`):** Runs under ADB `shell` (`UID 2000`) via `app_process`, binds `UiAutomationConnection` across all interactive windows without resigning APKs, serializes `AccessibilityNodeInfo` directly to Little-Endian `OXUI` byte buffers, and captures PNG screenshots via `UiAutomation.takeScreenshot()`.
+- **`agents/android-daemon` (`Main.kt`):** Runs under ADB `shell` (`UID 2000`) via `app_process`, binds `UiAutomationConnection` across all interactive windows without resigning APKs, serializes `AccessibilityNodeInfo` directly to Little-Endian `OXUI` byte buffers, captures PNG screenshots via `UiAutomation.takeScreenshot()`, and implements full `android.app.UiAutomation` parity (all 10 `GLOBAL_ACTION_*`, `clearCache`, `findFocus`, dynamic `setServiceInfo` + event streaming, `waitForIdle`, `setRotation`, window/animation frame stats, `executeAndWaitForEvent`, `getWindowsOnAllDisplays`, key combos, N-finger multi-touch gestures, stylus/hover input, and `AccessibilityNodeInfo` selection/clipboard/state/custom actions).
 - **`agents/ios-daemon` (`OxiumDaemonServer.swift`):** Swift binary frame server designed for prebuilt `XCTest` runner bundles.
