@@ -5,6 +5,18 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- **iOS `XCTest` Daemon Parity (`agents/ios-daemon`, `oxium-core`):**
+  - Added `opGlobalAction (0x0021)` (`home` via `XCUIDevice.shared.press(.home)`, `back` via nav-bar button / edge-pop gesture), `opFindFocus (0x0023)` (from captured focused node), and `opSetRotation (0x0026)` (`XCUIDevice.shared.orientation` for portrait/landscape/upside-down variants) in `OxiumDaemonServer.swift`.
+  - Added `drag_to` (`XCUICoordinate.press(forDuration:thenDragTo:)`), `press_key` (`home`, `volume_up`, `volume_down`, `back`, `enter`), `press_key_combo` (`XCUIElement.typeKey(_:modifierFlags:)`), `clipboard_action` (`copy` / `cut` / `paste`), and `pickerWheel` support in `set_value`.
+  - Fixed `set_value` slider lookup to match by `target.testId` / `target.label` instead of blindly selecting `app.sliders.firstMatch`.
+  - Expanded `hide_keyboard` button matching (`Done`, `return`, `Search`, `Go`, `Send`, `Next`, `Dismiss`, `Hide keyboard`).
+  - Wired `OxiumSession::set_orientation` and `OxiumSession::send_to_background` to the iOS daemon RPCs instead of returning `Unsupported`.
+  - Updated Platform Support Matrix and docs with verified `XCTest` capabilities and explicit limitations.
+
 ## [0.8.1] - 2026-12-25
 
 ### Added

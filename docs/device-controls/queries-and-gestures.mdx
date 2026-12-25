@@ -140,3 +140,8 @@ app.id("inbox_row").custom_action("Archive")
 - `wait_for_idle()` clamps `idle_timeout_ms` (`10..=10_000`) and `timeout_ms` (`idle..=60_000`); `execute_and_wait_for_event()` clamps `timeout_ms` (`50..=60_000`).
 - `multi_touch_gesture()` clamps to `<= 10` strokes, `<= 500` points/stroke, and `t_ms <= 10_000`.
 - `stream_events: True` resets automatically when the last daemon client disconnects and is capped at `1024` buffered events on the host.
+
+### iOS `XCTest` Support & Limitations
+
+- Supported in `OxiumDaemonServer.swift`: `tap`, `double_tap`, `long_press`, `swipe`, `pinch`, `drag_to`, `set_value` (sliders matched by `testId`/`label` + picker wheels), `type_text` (`ime_action`), `clear_text`, `scroll_until_visible`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, `press_back`, `press_key` (`home`, `volume_up`, `volume_down`, `back`, `enter`), `press_key_combo` (`typeKey(_:modifierFlags:)`), `clipboard_action` (`copy`/`cut`/`paste`), `perform_global_action` (`home`/`back`), `find_focus`, and `set_rotation` (`freeze_0/90/180/270` via `XCUIDevice.shared.orientation`).
+- Not exposed by Apple's public `XCTest` APIs: `clear_cache`, `wait_for_idle(idleMs, timeoutMs)`, `frame_stats`, global accessibility event streaming (`execute_and_wait_for_event` / `take_accessibility_events`), arbitrary N-finger `multi_touch_gesture`, `stylus_tap`, `hover_at`, and system chrome actions (`quick_settings`, `notifications`, `power_dialog`, `toggle_split_screen`, `lock_screen`, `dismiss_notification_shade`).

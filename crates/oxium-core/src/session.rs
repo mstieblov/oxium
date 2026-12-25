@@ -624,9 +624,21 @@ impl OxiumSession {
                     .await?;
                 Ok(())
             }
-            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
-                "set_orientation on iOS requires daemon orientation support (Phase 3)".to_owned(),
-            )),
+            RuntimeBackend::Ios { .. } => {
+                let cmd = match orientation {
+                    DeviceOrientation::Portrait => RotationCommand::Freeze0,
+                    DeviceOrientation::LandscapeLeft => RotationCommand::Freeze90,
+                    DeviceOrientation::PortraitUpsideDown => RotationCommand::Freeze180,
+                    DeviceOrientation::LandscapeRight => RotationCommand::Freeze270,
+                };
+                let ok = self.agent.set_rotation(cmd).await?;
+                if !ok {
+                    return Err(OxiumError::Unsupported(
+                        "iOS daemon rejected set_rotation request".to_owned(),
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -764,10 +776,24 @@ impl OxiumSession {
                 }
                 Ok(())
             }
-            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
-                "send_to_background on iOS requires daemon home/background support (Phase 3)"
-                    .to_owned(),
-            )),
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let ok = self.agent.global_action(GlobalActionKind::Home).await?;
+                if !ok {
+                    return Err(OxiumError::Unsupported(
+                        "iOS daemon rejected global_action 'home' for send_to_background"
+                            .to_owned(),
+                    ));
+                }
+                if let Some(ms) = duration_ms {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    if let Some(u) = udid {
+                        let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                        let proxy_url = self.proxy.proxy_url();
+                        ios.launch_app(u, bid, Some(&proxy_url)).await?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
