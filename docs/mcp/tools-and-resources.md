@@ -1,15 +1,17 @@
 ---
 title: MCP Tools & Resources
-description: Complete parameter reference for all 15 oxium mcp tools and 3 live MCP resources.
+description: Complete parameter reference for all 17 oxium mcp tools and 3 live MCP resources.
 ---
 
-`oxium mcp` exposes **15 tools** (or **11 core tools** with `--profile core`) and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs. All JSON responses are emitted in compact form to minimize token usage.
+`oxium mcp` exposes **17 tools** (or **13 core tools** with `--profile core`, **7 inspection/session tools** with `--read-only`) and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs. All JSON responses are emitted in compact form to minimize token usage. Pass `--workspace-root <DIR>` to sandbox host file reads/writes when pairing Oxium with third-party MCP servers.
 
 ## Tools Overview
 
 | Tool | What it does |
 | :--- | :--- |
 | `oxium_session_connect` | Connects to `"virtual"`, `"android"`, or `"ios"` and starts the isolated NetMock proxy. |
+| `oxium_session_status` | Reports connection status, device metadata, network mode, active profile, read-only state, and recorded step count. |
+| `oxium_disconnect` | Disconnects the active session and clears recorded steps and cached UI snapshots. |
 | `oxium_inspect_ui` | Captures the `FlatUiNode` arena and returns visible elements with `recommended_selector` hints. |
 | `oxium_query_element` | Queries a single selector against the live arena and returns state flags, text, label, count, and bounds. |
 | `oxium_screenshot` | Returns a live device screenshot as multimodal `image/png` content. |
@@ -102,6 +104,7 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 | `duration_ms` | `integer` | Gesture or long-press duration in milliseconds. |
 | `max_swipes` | `integer` | Maximum swipe attempts for `scroll_until_visible`. |
 | `timeout_ms` | `integer` | Per-action timeout override in milliseconds. |
+| `record` | `boolean` | Set `false` during manual debugging to skip appending to the spec draft (default `true`). |
 | `include_ui` | `"none" \| "diff" \| "full"` | Optionally include post-action UI diff or full digest (default `"none"`). |
 
 **Supported `action` values:**

@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -19,6 +21,27 @@ use tokio::io::{
 };
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+const MAX_RPC_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const MAX_BATCH_STEPS: usize = 100;
+const MAX_VERIFIED_STEPS: usize = 500;
+const SENSITIVE_BODY_KEYS: &[&str] = &[
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "token",
+    "password",
+    "passwd",
+    "secret",
+    "client_secret",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "set-cookie",
+    "private_key",
+    "session_id",
+    "jwt",
+];
 
 #[derive(Debug, Deserialize)]
 struct JsonRpcRequest {
@@ -86,6 +109,8 @@ impl McpProfile {
 pub struct OxiumMcpServer {
     default_config_path: PathBuf,
     profile: McpProfile,
+    read_only: bool,
+    workspace_root: Option<PathBuf>,
     session: Option<OxiumSession>,
     last_failed_connect_error: Option<String>,
     verified_steps: Vec<RecordedTouchEvent>,
@@ -101,11 +126,49 @@ impl OxiumMcpServer {
         Self {
             default_config_path: default_config_path.into(),
             profile,
+            read_only: false,
+            workspace_root: None,
             session: None,
             last_failed_connect_error: None,
             verified_steps: Vec::new(),
             last_ui_digest_elements: None,
         }
+    }
+
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
+    }
+
+    pub fn with_workspace_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.workspace_root = Some(root.into());
+        self
+    }
+
+    fn tool_allowed(&self, name: &str) -> Result<(), String> {
+        if !self.profile.allows_tool(name) {
+            return Err(format!(
+                "tool '{name}' is disabled in '{}' profile; restart oxium mcp with --profile all",
+                self.profile.as_str()
+            ));
+        }
+        if self.read_only && !is_read_only_safe_tool(name) {
+            return Err(format!(
+                "tool '{name}' is disabled in --read-only mode"
+            ));
+        }
+        Ok(())
+    }
+
+    fn resolve_host_path(&self, raw: &str, allow_missing: bool) -> Result<PathBuf, String> {
+        resolve_host_path_with_root(self.workspace_root.as_deref(), raw, allow_missing)
+    }
+
+    fn push_verified_step(&mut self, event: RecordedTouchEvent) {
+        if self.verified_steps.len() >= MAX_VERIFIED_STEPS {
+            self.verified_steps.remove(0);
+        }
+        self.verified_steps.push(event);
     }
 
     /// Runs the MCP JSON-RPC 2.0 newline-delimited `stdio` transport loop.
@@ -123,10 +186,31 @@ impl OxiumMcpServer {
         let mut line = String::new();
         loop {
             line.clear();
-            let n = reader.read_line(&mut line).await?;
-            if n == 0 {
+            let Some(raw_line) = read_bounded_line(&mut reader, MAX_RPC_FRAME_BYTES).await? else {
                 break;
+            };
+            if raw_line.is_none() {
+                let err_reply = JsonRpcResponse {
+                    jsonrpc: "2.0",
+                    id: Value::Null,
+                    result: None,
+                    error: Some(JsonRpcErrorObj {
+                        code: -32600,
+                        message: format!(
+                            "Request exceeds maximum frame size ({MAX_RPC_FRAME_BYTES} bytes)"
+                        ),
+                    }),
+                };
+                let encoded = serde_json::to_vec(&err_reply)?;
+                writer.write_all(&encoded).await?;
+                writer.write_all(b"\n").await?;
+                writer.flush().await?;
+                continue;
             }
+            line = match raw_line {
+                Some(s) => s,
+                None => continue,
+            };
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
@@ -138,7 +222,7 @@ impl OxiumMcpServer {
                     && hdr_name.trim().eq_ignore_ascii_case("content-length")
                 {
                     match hdr_val.trim().parse::<usize>() {
-                        Ok(content_len) if content_len <= 16 * 1024 * 1024 => {
+                        Ok(content_len) if content_len <= MAX_RPC_FRAME_BYTES => {
                             let mut hdr_line = String::new();
                             loop {
                                 hdr_line.clear();
@@ -213,7 +297,7 @@ impl OxiumMcpServer {
                 "instructions": "Use `oxium_session_connect` (or call `oxium_inspect_ui` directly to auto-connect), inspect live compact UI selectors with `oxium_inspect_ui`, stub or inspect backend calls via `oxium_network_stub` / `oxium_network_inspect`, execute verified actions via `oxium_act`, and emit deterministic pytest + WireMock specs with `oxium_generate_spec`."
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": mcp_tool_schemas_for_profile(self.profile) })),
+            "tools/list" => Ok(json!({ "tools": mcp_tool_schemas_for_options(self.profile, self.read_only) })),
             "tools/call" => Ok(self.dispatch_tool_call(&req.params).await),
             "resources/list" => Ok(json!({
                 "resources": [
@@ -274,7 +358,9 @@ impl OxiumMcpServer {
                 .map_err(|e| e.to_string())?;
             self.session = Some(sess);
         }
-        Ok(self.session.as_ref().unwrap())
+        self.session
+            .as_ref()
+            .ok_or_else(|| "no active mobile session".to_owned())
     }
 
     async fn dispatch_resource_read(&mut self, params: &Value) -> Result<Value, (i32, String)> {
@@ -338,19 +424,55 @@ impl OxiumMcpServer {
     }
 
     async fn execute_tool(&mut self, name: &str, args: &Value) -> Result<Vec<Value>, String> {
-        if !self.profile.allows_tool(name) {
-            return Err(format!(
-                "tool '{name}' is disabled in '{}' profile; restart oxium mcp with --profile all",
-                self.profile.as_str()
-            ));
-        }
+        self.tool_allowed(name)?;
         match name {
+            "oxium_session_status" => {
+                let mut status = json!({
+                    "connected": self.session.is_some(),
+                    "verified_step_count": self.verified_steps.len(),
+                    "profile": self.profile.as_str(),
+                    "read_only": self.read_only,
+                });
+                if let Some(ref root) = self.workspace_root {
+                    status["workspace_root"] = json!(root.to_string_lossy());
+                }
+                if let Some(ref sess) = self.session {
+                    status["device_id"] = json!(sess.handshake().device_id);
+                    status["platform"] = json!(sess.handshake().platform);
+                    status["os_version"] = json!(sess.handshake().os_version);
+                    status["screen"] = json!([
+                        sess.handshake().screen_width,
+                        sess.handshake().screen_height
+                    ]);
+                    status["mitm_proxy_url"] = json!(sess.proxy().proxy_url());
+                    status["network_mode"] = json!(sess.store().mode());
+                } else if let Some(ref err) = self.last_failed_connect_error {
+                    status["last_error"] = json!(err);
+                }
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": json_text(&status)?
+                })])
+            }
+
+            "oxium_disconnect" => {
+                self.session = None;
+                self.last_failed_connect_error = None;
+                self.verified_steps.clear();
+                self.last_ui_digest_elements = None;
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": "{\"ok\":true,\"connected\":false}"
+                })])
+            }
+
             "oxium_session_connect" => {
                 let target_str = args["target"].as_str().unwrap_or("virtual");
-                let config_path = args["config_path"]
-                    .as_str()
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| self.default_config_path.clone());
+                let config_path = if let Some(raw_cfg) = args["config_path"].as_str() {
+                    self.resolve_host_path(raw_cfg, false)?
+                } else {
+                    self.default_config_path.clone()
+                };
                 let mut cfg = if config_path.exists() {
                     OxiumConfig::from_file(&config_path).map_err(|e| e.to_string())?
                 } else {
@@ -408,7 +530,7 @@ impl OxiumMcpServer {
                 self.last_ui_digest_elements = None;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&summary).unwrap()
+                    "text": json_text(&summary)?
                 })])
             }
 
@@ -421,7 +543,7 @@ impl OxiumMcpServer {
                 let digest = self.build_and_cache_ui_digest(&arena, &opts);
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&digest).unwrap()
+                    "text": json_text(&digest)?
                 })])
             }
 
@@ -446,7 +568,7 @@ impl OxiumMcpServer {
                 let out = self.execute_single_act(args).await?;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&out).unwrap()
+                    "text": json_text(&out)?
                 })])
             }
 
@@ -456,6 +578,12 @@ impl OxiumMcpServer {
                     .ok_or_else(|| "oxium_act_batch requires a 'steps' array".to_owned())?;
                 if steps.is_empty() {
                     return Err("oxium_act_batch 'steps' array must not be empty".to_owned());
+                }
+                if steps.len() > MAX_BATCH_STEPS {
+                    return Err(format!(
+                        "oxium_act_batch exceeds maximum of {MAX_BATCH_STEPS} steps (got {})",
+                        steps.len()
+                    ));
                 }
                 let stop_on_error = args["stop_on_error"].as_bool().unwrap_or(true);
                 let include_ui = args["include_ui"].as_str().unwrap_or("none");
@@ -502,7 +630,7 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&payload).unwrap()
+                    "text": json_text(&payload)?
                 })])
             }
 
@@ -526,10 +654,18 @@ impl OxiumMcpServer {
                 if opts.include_ws {
                     let all_ws = sess.store().ws_hub().captured_frames();
                     let total_ws = all_ws.len();
-                    let ws_frames: Vec<_> = if let Some(limit) = opts.limit {
-                        all_ws.into_iter().rev().take(limit).rev().collect()
-                    } else {
-                        all_ws
+                    let ws_frames: Vec<Value> = {
+                        let iter = if let Some(limit) = opts.limit {
+                            all_ws.into_iter().rev().take(limit).rev().collect::<Vec<_>>()
+                        } else {
+                            all_ws
+                        };
+                        iter.into_iter()
+                            .map(|mut f| {
+                                f.payload_text = redact_body_string(&f.payload_text);
+                                serde_json::to_value(f).unwrap_or(Value::Null)
+                            })
+                            .collect()
                     };
                     payload["ws_frame_count"] = json!(ws_frames.len());
                     payload["total_ws_frames"] = json!(total_ws);
@@ -537,7 +673,7 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&payload).unwrap()
+                    "text": json_text(&payload)?
                 })])
             }
 
@@ -560,10 +696,10 @@ impl OxiumMcpServer {
                         }
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string(&json!({
+                            "text": json_text(&json!({
                                 "channel_id": ch.id,
                                 "url_path": ch.url_path,
-                            })).unwrap()
+                            }))?
                         })])
                     }
                     "push_json" | "push_text" => {
@@ -666,11 +802,11 @@ impl OxiumMcpServer {
 
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&json!({
+                    "text": json_text(&json!({
                         "registered_stub_id": stub_id,
                         "method": method,
                         "url_path": url_path
-                    })).unwrap()
+                    }))?
                 })])
             }
 
@@ -706,12 +842,14 @@ impl OxiumMcpServer {
 
                 let mut written_files = Vec::new();
                 if let Some(spec_p) = out_spec_path {
+                    let safe_spec_p = self.resolve_host_path(spec_p, true)?;
                     let mocks_p = out_mocks_dir.unwrap_or("tests/recorded/mocks");
+                    let safe_mocks_p = self.resolve_host_path(mocks_p, true)?;
                     let paths = recorder
                         .write_to_disk_with_lang(
                             &artifacts,
-                            Path::new(spec_p),
-                            Path::new(mocks_p),
+                            &safe_spec_p,
+                            &safe_mocks_p,
                             lang,
                         )
                         .map_err(|e| e.to_string())?;
@@ -740,7 +878,7 @@ impl OxiumMcpServer {
 
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&resp).unwrap()
+                    "text": json_text(&resp)?
                 })])
             }
 
@@ -760,6 +898,7 @@ impl OxiumMcpServer {
                 let op = args["op"]
                     .as_str()
                     .ok_or_else(|| "missing 'op' parameter".to_owned())?;
+                let ws_root = self.workspace_root.clone();
                 let sess = self.ensure_session().await?;
                 let mut payload = json!({ "ok": true, "op": op });
                 match op {
@@ -782,9 +921,8 @@ impl OxiumMcpServer {
                         let p = args["app_path"]
                             .as_str()
                             .ok_or_else(|| "install requires 'app_path'".to_owned())?;
-                        sess.install_app(Path::new(p))
-                            .await
-                            .map_err(|e| e.to_string())?;
+                        let safe_p = resolve_host_path_with_root(ws_root.as_deref(), p, false)?;
+                        sess.install_app(&safe_p).await.map_err(|e| e.to_string())?;
                     }
                     "uninstall" => {
                         sess.uninstall_app(args["app_id"].as_str())
@@ -834,7 +972,7 @@ impl OxiumMcpServer {
                         let post_landmark = sess.capture_arena().await.ok().and_then(|post| {
                             pick_transition_landmark(pre_arena.as_ref(), &post, &back_sel)
                         });
-                        self.verified_steps.push(RecordedTouchEvent {
+                        self.push_verified_step(RecordedTouchEvent {
                             mono_ms,
                             x: 0,
                             y: 0,
@@ -847,7 +985,7 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&payload).unwrap()
+                    "text": json_text(&payload)?
                 })])
             }
 
@@ -855,6 +993,7 @@ impl OxiumMcpServer {
                 let op = args["op"]
                     .as_str()
                     .ok_or_else(|| "missing 'op' parameter".to_owned())?;
+                let ws_root = self.workspace_root.clone();
                 let sess = self.ensure_session().await?;
                 let mut payload = json!({ "ok": true, "op": op });
                 match op {
@@ -1018,7 +1157,8 @@ impl OxiumMcpServer {
                         let remote = args["remote_path"]
                             .as_str()
                             .ok_or_else(|| "push_file requires 'remote_path'".to_owned())?;
-                        sess.push_file(Path::new(local), remote, args["app_id"].as_str())
+                        let safe_local = resolve_host_path_with_root(ws_root.as_deref(), local, false)?;
+                        sess.push_file(&safe_local, remote, args["app_id"].as_str())
                             .await
                             .map_err(|e| e.to_string())?;
                     }
@@ -1029,7 +1169,8 @@ impl OxiumMcpServer {
                         let local = args["local_path"]
                             .as_str()
                             .ok_or_else(|| "pull_file requires 'local_path'".to_owned())?;
-                        sess.pull_file(remote, Path::new(local), args["app_id"].as_str())
+                        let safe_local = resolve_host_path_with_root(ws_root.as_deref(), local, true)?;
+                        sess.pull_file(remote, &safe_local, args["app_id"].as_str())
                             .await
                             .map_err(|e| e.to_string())?;
                     }
@@ -1037,8 +1178,9 @@ impl OxiumMcpServer {
                         let local = args["local_path"]
                             .as_str()
                             .ok_or_else(|| "add_media requires 'local_path'".to_owned())?;
+                        let safe_local = resolve_host_path_with_root(ws_root.as_deref(), local, false)?;
                         let uri = sess
-                            .add_media(Path::new(local), args["remote_dir"].as_str())
+                            .add_media(&safe_local, args["remote_dir"].as_str())
                             .await
                             .map_err(|e| e.to_string())?;
                         payload["media_uri"] = json!(uri);
@@ -1060,7 +1202,7 @@ impl OxiumMcpServer {
                 }
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&payload).unwrap()
+                    "text": json_text(&payload)?
                 })])
             }
 
@@ -1072,18 +1214,18 @@ impl OxiumMcpServer {
                         let cond = sess.network_conditions();
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string(&cond).unwrap()
+                            "text": serde_json::to_string(&cond).map_err(|e| e.to_string())?
                         })])
                     }
                     "clear" => {
                         sess.clear_network_conditions();
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string(&json!({
+                            "text": json_text(&json!({
                                 "ok": true,
                                 "op": "clear",
                                 "conditions": sess.network_conditions()
-                            })).unwrap()
+                            }))?
                         })])
                     }
                     "set" => {
@@ -1097,11 +1239,11 @@ impl OxiumMcpServer {
                         sess.set_network_conditions(cond.clone());
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string(&json!({
+                            "text": json_text(&json!({
                                 "ok": true,
                                 "op": "set",
                                 "conditions": cond
-                            })).unwrap()
+                            }))?
                         })])
                     }
                     other => Err(format!(
@@ -1119,7 +1261,7 @@ impl OxiumMcpServer {
                     .map_err(|e| e.to_string())?;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&info).unwrap()
+                    "text": serde_json::to_string(&info).map_err(|e| e.to_string())?
                 })])
             }
 
@@ -1127,20 +1269,21 @@ impl OxiumMcpServer {
                 let baseline_path = args["baseline_path"]
                     .as_str()
                     .ok_or_else(|| "missing 'baseline_path' parameter".to_owned())?;
+                let safe_baseline = self.resolve_host_path(baseline_path, true)?;
                 let max_diff_ratio = args["max_diff_ratio"].as_f64().unwrap_or(0.0);
                 let sess = self.ensure_session().await?;
                 let diff_ratio = sess
-                    .compare_screenshot_baseline(Path::new(baseline_path), max_diff_ratio)
+                    .compare_screenshot_baseline(&safe_baseline, max_diff_ratio)
                     .await
                     .map_err(|e| e.to_string())?;
                 Ok(vec![json!({
                     "type": "text",
-                    "text": serde_json::to_string(&json!({
+                    "text": json_text(&json!({
                         "ok": true,
                         "baseline_path": baseline_path,
                         "diff_ratio": diff_ratio,
                         "max_diff_ratio": max_diff_ratio,
-                    })).unwrap()
+                    }))?
                 })])
             }
 
@@ -1203,15 +1346,18 @@ impl OxiumMcpServer {
             (resp, mono_ms, post_landmark, captured_post)
         };
 
-        let (cx, cy) = resp.matched_bounds.map_or((0, 0), |b| b.center());
-        self.verified_steps.push(RecordedTouchEvent {
-            mono_ms,
-            x: cx,
-            y: cy,
-            action: action.clone(),
-            selector: selector.clone(),
-            post_landmark,
-        });
+        let record = args["record"].as_bool().unwrap_or(true);
+        if record {
+            let (cx, cy) = resp.matched_bounds.map_or((0, 0), |b| b.center());
+            self.push_verified_step(RecordedTouchEvent {
+                mono_ms,
+                x: cx,
+                y: cy,
+                action: action.clone(),
+                selector: selector.clone(),
+                post_landmark,
+            });
+        }
 
         let mut out = json!({
             "ok": resp.ok,
@@ -1357,6 +1503,173 @@ impl NetworkInspectOptions {
     }
 }
 
+fn json_text(value: &Value) -> Result<String, String> {
+    serde_json::to_string(value).map_err(|e| format!("JSON serialization error: {e}"))
+}
+
+fn is_read_only_safe_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "oxium_session_connect"
+            | "oxium_session_status"
+            | "oxium_disconnect"
+            | "oxium_inspect_ui"
+            | "oxium_query_element"
+            | "oxium_screenshot"
+            | "oxium_network_inspect"
+    )
+}
+
+/// Reads a single `\n`-terminated line up to `max_bytes`.
+/// Returns:
+/// - `Ok(None)` on EOF before any bytes were read.
+/// - `Ok(Some(None))` when a line exceeded `max_bytes` (drains through the next `\n`).
+/// - `Ok(Some(Some(line)))` on success.
+async fn read_bounded_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> std::io::Result<Option<Option<String>>> {
+    let mut buf = Vec::new();
+    let mut overflow = false;
+    loop {
+        let avail = reader.fill_buf().await?;
+        if avail.is_empty() {
+            if buf.is_empty() && !overflow {
+                return Ok(None);
+            }
+            break;
+        }
+        if let Some(pos) = avail.iter().position(|&b| b == b'\n') {
+            let chunk = &avail[..=pos];
+            if !overflow && buf.len() + chunk.len() <= max_bytes {
+                buf.extend_from_slice(chunk);
+            } else {
+                overflow = true;
+            }
+            let consume = pos + 1;
+            reader.consume(consume);
+            break;
+        } else {
+            let len = avail.len();
+            if !overflow && buf.len() + len <= max_bytes {
+                buf.extend_from_slice(avail);
+            } else {
+                overflow = true;
+            }
+            reader.consume(len);
+        }
+    }
+    if overflow {
+        return Ok(Some(None));
+    }
+    String::from_utf8(buf)
+        .map(|s| Some(Some(s)))
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+fn resolve_host_path_with_root(
+    root: Option<&Path>,
+    raw: &str,
+    allow_missing: bool,
+) -> Result<PathBuf, String> {
+    if raw.contains('\0') {
+        return Err("path must not contain NUL bytes".to_owned());
+    }
+    let candidate = PathBuf::from(raw);
+    let Some(root) = root else {
+        return Ok(candidate);
+    };
+    let canon_root = std::fs::canonicalize(root)
+        .map_err(|e| format!("failed to canonicalize workspace root '{}': {e}", root.display()))?;
+    let joined = if candidate.is_absolute() {
+        candidate
+    } else {
+        canon_root.join(candidate)
+    };
+    let resolved = if allow_missing {
+        canonicalize_with_missing_tail(&joined)?
+    } else {
+        std::fs::canonicalize(&joined)
+            .map_err(|e| format!("path '{}' cannot be accessed: {e}", raw))?
+    };
+    if !resolved.starts_with(&canon_root) {
+        return Err(format!(
+            "path '{}' escapes configured workspace root '{}'",
+            raw,
+            canon_root.display()
+        ));
+    }
+    Ok(resolved)
+}
+
+fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, String> {
+    if path.exists() {
+        return std::fs::canonicalize(path)
+            .map_err(|e| format!("path '{}' cannot be canonicalized: {e}", path.display()));
+    }
+    let mut missing = Vec::new();
+    let mut cur = path;
+    loop {
+        if let Some(name) = cur.file_name() {
+            missing.push(name.to_os_string());
+        } else {
+            return Err(format!("invalid path '{}'", path.display()));
+        }
+        let Some(parent) = cur.parent() else {
+            return Err(format!(
+                "cannot resolve existing ancestor for '{}'",
+                path.display()
+            ));
+        };
+        if parent.exists() {
+            let mut base = std::fs::canonicalize(parent).map_err(|e| {
+                format!(
+                    "ancestor '{}' cannot be canonicalized: {e}",
+                    parent.display()
+                )
+            })?;
+            for part in missing.into_iter().rev() {
+                if part == ".." {
+                    base.pop();
+                } else if part != "." {
+                    base.push(part);
+                }
+            }
+            return Ok(base);
+        }
+        cur = parent;
+    }
+}
+
+fn redact_sensitive_json_fields(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (k, v) in map.iter_mut() {
+                let lower = k.to_ascii_lowercase();
+                if SENSITIVE_BODY_KEYS.iter().any(|s| lower == *s || lower.ends_with(&format!("_{s}"))) {
+                    *v = Value::String("[REDACTED]".to_owned());
+                } else {
+                    redact_sensitive_json_fields(v);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                redact_sensitive_json_fields(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn redact_body_string(body: &str) -> String {
+    if let Ok(mut parsed) = serde_json::from_str::<Value>(body) {
+        redact_sensitive_json_fields(&mut parsed);
+        return serde_json::to_string(&parsed).unwrap_or_else(|_| body.to_owned());
+    }
+    body.to_owned()
+}
+
 fn truncate_body(body: &str, max_bytes: usize) -> (String, bool) {
     if max_bytes == 0 || body.len() <= max_bytes {
         return (body.to_owned(), false);
@@ -1434,12 +1747,14 @@ fn format_redacted_exchanges(
                     })
                     .collect();
                 item["request_headers"] = json!(safe_req_headers);
-                let (req_txt, req_trunc) = truncate_body(&ex.request_body, opts.max_body_bytes);
+                let safe_req_body = redact_body_string(&ex.request_body);
+                let (req_txt, req_trunc) = truncate_body(&safe_req_body, opts.max_body_bytes);
                 item["request_body"] = json!(req_txt);
                 if req_trunc {
                     item["request_body_truncated"] = json!(true);
                 }
-                let (resp_txt, resp_trunc) = truncate_body(&ex.response_body, opts.max_body_bytes);
+                let safe_resp_body = redact_body_string(&ex.response_body);
+                let (resp_txt, resp_trunc) = truncate_body(&safe_resp_body, opts.max_body_bytes);
                 item["response_body"] = json!(resp_txt);
                 if resp_trunc {
                     item["response_body_truncated"] = json!(true);
@@ -2067,19 +2382,43 @@ fn pick_transition_landmark(
     None
 }
 
-fn mcp_tool_schemas_for_profile(profile: McpProfile) -> Vec<Value> {
+fn mcp_tool_schemas_for_options(profile: McpProfile, read_only: bool) -> Vec<Value> {
     mcp_tool_schemas()
         .into_iter()
         .filter(|t| {
             t["name"]
                 .as_str()
-                .is_some_and(|name| profile.allows_tool(name))
+                .is_some_and(|name| profile.allows_tool(name) && (!read_only || is_read_only_safe_tool(name)))
         })
         .collect()
 }
 
 fn mcp_tool_schemas() -> Vec<Value> {
     vec![
+        json!({
+            "name": "oxium_session_status",
+            "description": "Report current session connection status, device metadata, network mode, profile, read-only state, and recorded step count without modifying state.",
+            "annotations": {
+                "title": "Session Status",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "oxium_disconnect",
+            "description": "Disconnect the active mobile session and clear recorded steps and cached UI snapshots.",
+            "annotations": {
+                "title": "Disconnect Session",
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
+            "inputSchema": { "type": "object", "properties": {} }
+        }),
         json!({
             "name": "oxium_session_connect",
             "description": "Connect Oxium to a mobile runtime ('virtual', 'android', or 'ios') and start its isolated MITM WireMock proxy.",
@@ -2188,6 +2527,7 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "duration_ms": { "type": "integer", "description": "Gesture duration in ms for long_press / swipe / scroll_until_visible / pinch / drag_to / long_press_at / swipe_at" },
                     "max_swipes": { "type": "integer", "description": "Maximum swipe iterations for scroll_until_visible" },
                     "timeout_ms": { "type": "integer" },
+                    "record": { "type": "boolean", "default": true, "description": "Set false during manual debugging to skip appending to the spec draft" },
                     "include_ui": { "type": "string", "enum": ["none", "diff", "full"], "default": "none", "description": "Optionally include post-action UI diff or full digest to save a turn" }
                 }
             }
@@ -2527,14 +2867,14 @@ mod tests {
             .await
             .unwrap();
 
-        // 2. List tools -> 15 agentic tools exposed
+        // 2. List tools -> 17 agentic tools exposed
         let list = rpc(
             &mut client_w,
             &mut client_lines,
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 17);
 
         // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
         let ui = rpc(
@@ -3163,8 +3503,9 @@ mod tests {
     async fn mcp_tool_annotations_and_remaining_tools_coverage() {
         // 1. Every tool must declare explicit boolean MCP safety annotations
         let tools = mcp_tool_schemas();
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 17);
         let read_only_expected = [
+            "oxium_session_status",
             "oxium_inspect_ui",
             "oxium_screenshot",
             "oxium_network_inspect",
@@ -3387,7 +3728,7 @@ mod tests {
             json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(core_list["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(core_list["result"]["tools"].as_array().unwrap().len(), 13);
         let blocked = rpc(
             &mut c_w,
             &mut c_lines,
@@ -3567,5 +3908,158 @@ mod tests {
         drop(client_w);
         drop(client_lines);
         server_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn mcp_hardening_sandbox_redaction_readonly_bounds_and_session_tools() {
+        // 1. JSON body secret redaction (nested objects + arrays + *_token suffixes)
+        let raw_body = r#"{"user":"alice","access_token":"secret123","nested":{"password":"pw","items":[{"api_key":"k1","safe":"ok"}]}}"#;
+        let redacted = redact_body_string(raw_body);
+        let parsed: Value = serde_json::from_str(&redacted).unwrap();
+        assert_eq!(parsed["user"], "alice");
+        assert_eq!(parsed["access_token"], "[REDACTED]");
+        assert_eq!(parsed["nested"]["password"], "[REDACTED]");
+        assert_eq!(parsed["nested"]["items"][0]["api_key"], "[REDACTED]");
+        assert_eq!(parsed["nested"]["items"][0]["safe"], "ok");
+
+        // 2. Bounded newline reader rejects oversized lines cleanly without OOM
+        let mut big = vec![b'a'; 128];
+        big.push(b'\n');
+        let mut big_reader = BufReader::new(&big[..]);
+        let res = read_bounded_line(&mut big_reader, 64).await.unwrap();
+        assert_eq!(res, Some(None));
+        let eof = read_bounded_line(&mut big_reader, 64).await.unwrap();
+        assert_eq!(eof, None);
+
+        // 3. Workspace root sandboxing blocks path traversal outside configured root
+        let ws = std::env::temp_dir().join(format!("oxium-mcp-ws-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&ws);
+        std::fs::create_dir_all(&ws).unwrap();
+        let mcp_sandbox = OxiumMcpServer::new("nonexistent-oxium.toml").with_workspace_root(&ws);
+        let esc = mcp_sandbox.resolve_host_path("../outside.py", true);
+        assert!(esc.is_err());
+        assert!(esc.unwrap_err().contains("escapes configured workspace root"));
+        let ok_rel = mcp_sandbox.resolve_host_path("tests/test_ok.py", true);
+        assert!(ok_rel.is_ok());
+        let nul = mcp_sandbox.resolve_host_path("bad\0path", true);
+        assert!(nul.is_err());
+        let _ = std::fs::remove_dir_all(&ws);
+
+        // 4. --read-only mode filters tools/list to 7 safe tools and blocks mutations
+        let (ro_c, ro_s) = tokio::io::duplex(256 * 1024);
+        let (ro_sr, ro_sw) = tokio::io::split(ro_s);
+        let (ro_cr, mut ro_cw) = tokio::io::split(ro_c);
+        let mut ro_lines = BufReader::new(ro_cr);
+        let ro_task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml").with_read_only(true);
+            mcp.serve_stream(BufReader::new(ro_sr), ro_sw).await.unwrap();
+        });
+        async fn rpc(
+            w: &mut (impl AsyncWrite + Unpin),
+            r: &mut (impl AsyncBufRead + Unpin),
+            req: Value,
+        ) -> Value {
+            let mut line = serde_json::to_vec(&req).unwrap();
+            line.push(b'\n');
+            w.write_all(&line).await.unwrap();
+            w.flush().await.unwrap();
+            let mut out = String::new();
+            r.read_line(&mut out).await.unwrap();
+            serde_json::from_str(&out).unwrap()
+        }
+        let ro_list = rpc(
+            &mut ro_cw,
+            &mut ro_lines,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        )
+        .await;
+        assert_eq!(ro_list["result"]["tools"].as_array().unwrap().len(), 7);
+        let ro_block = rpc(
+            &mut ro_cw,
+            &mut ro_lines,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"oxium_act","arguments":{"action":"press_back"}}}),
+        )
+        .await;
+        assert_eq!(ro_block["result"]["isError"], true);
+        assert!(
+            ro_block["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("--read-only")
+        );
+        ro_cw.shutdown().await.unwrap();
+        drop(ro_cw);
+        drop(ro_lines);
+        ro_task.await.unwrap();
+
+        // 5. Session status, disconnect, batch cap, and record:false
+        let (c_io, s_io) = tokio::io::duplex(256 * 1024);
+        let (s_r, s_w) = tokio::io::split(s_io);
+        let (c_r, mut c_w) = tokio::io::split(c_io);
+        let mut c_lines = BufReader::new(c_r);
+        let task = tokio::spawn(async move {
+            let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+            mcp.serve_stream(BufReader::new(s_r), s_w).await.unwrap();
+        });
+
+        let st0_resp = rpc(
+            &mut c_w,
+            &mut c_lines,
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"oxium_session_status","arguments":{}}}),
+        )
+        .await;
+        let st0: Value = serde_json::from_str(
+            st0_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(st0["connected"], false);
+
+        // record:false skips adding to verified_steps
+        let unrec_resp = rpc(
+            &mut c_w,
+            &mut c_lines,
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"oxium_act","arguments":{"action":"press_back","record":false}}}),
+        )
+        .await;
+        let unrec: Value = serde_json::from_str(
+            unrec_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(unrec["verified_step_count"], 0);
+
+        // Oversized oxium_act_batch rejected
+        let too_many: Vec<Value> = (0..=MAX_BATCH_STEPS)
+            .map(|_| json!({"action":"press_back"}))
+            .collect();
+        let batch_err = rpc(
+            &mut c_w,
+            &mut c_lines,
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"oxium_act_batch","arguments":{"steps":too_many}}}),
+        )
+        .await;
+        assert_eq!(batch_err["result"]["isError"], true);
+        assert!(
+            batch_err["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("exceeds maximum")
+        );
+
+        let disc_resp = rpc(
+            &mut c_w,
+            &mut c_lines,
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"oxium_disconnect","arguments":{}}}),
+        )
+        .await;
+        let disc: Value = serde_json::from_str(
+            disc_resp["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(disc["connected"], false);
+
+        c_w.shutdown().await.unwrap();
+        drop(c_w);
+        drop(c_lines);
+        task.await.unwrap();
     }
 }
