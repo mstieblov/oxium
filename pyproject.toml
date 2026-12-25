@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "oxium"
-version = "0.7.0"
+version = "0.8.0"
 description = "High-reliability Rust mobile automation & MITM/WireMock engine for Native and React Native (Android & iOS)"
 readme = "README.md"
 requires-python = ">=3.10"

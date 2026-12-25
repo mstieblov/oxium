@@ -5,6 +5,18 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-25
+
+### Added
+
+- **Full `android.app.UiAutomation` & `AccessibilityNodeInfo` Parity (`oxium-protocol`, `agents/android-daemon`, `oxium-core`, `oxium-adb`, `oxium-py`, `python/oxium`):**
+  - Added binary opcodes `GlobalAction (0x0021)`, `ClearCache (0x0022)`, `FindFocus (0x0023)`, `SetServiceConfig (0x0024)`, `WaitForIdle (0x0025)`, `SetRotation (0x0026)`, `FrameStats (0x0027)`, `ExecuteAndWaitEvent (0x0028)`, `ListDisplays (0x0029)`, and unsolicited `EventAccessibility (0x0103)` while keeping `FrameHeader` (`16B`) and `FlatUiNode` (`48B`) layouts unchanged.
+  - Added Android daemon support for all 10 `GLOBAL_ACTION_*` constants, `clearCache()` (API 33+), `findFocus`, dynamic `setServiceInfo` + event streaming, `waitForIdle`, `setRotation` (freeze/unfreeze), window animation/content frame stats, `executeAndWaitForEvent` (with timeout & inline error propagation), and `getWindowsOnAllDisplays`.
+  - Added `AtomicAction` variants: `GlobalAction`, `PressKeyCombo` (`meta_state`), `MultiTouchGesture`, `StylusTap`, `HoverAt`, `SetSelection`, `ClipboardAction` (`copy`, `cut`, `paste`), `NodeAction` (`expand`, `collapse`, `dismiss`, `select`, `scroll_forward`, `scroll_backward`), and `CustomAction` (by label or numeric ID).
+  - Added multi-user / work-profile permission helpers `grant_permission_as_user` and `revoke_permission_as_user` (`pm grant/revoke --user <uid>`).
+  - Exposed all new APIs on `NativeSession`, `AppDriver`, `ElementLocator`, `_oxium.pyi`, recorder codegen (`oxium-recorder`), and MCP action formatting (`oxium-mcp`), and rebuilt/synced `oxium-agent.dex`.
+  - Updated API reference, device-control guides, Platform Support Matrix, and wire protocol docs.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
