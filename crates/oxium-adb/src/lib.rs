@@ -570,6 +570,56 @@ impl AdbClient {
         Ok(())
     }
 
+    /// Grants a runtime Android permission for a specific user / work profile (`pm grant --user <uid>`).
+    pub async fn grant_permission_as_user(
+        &self,
+        serial: &str,
+        package: &str,
+        permission: &str,
+        user_id: u32,
+    ) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let clean_perm = sanitize_shell_token(permission);
+        let out = self
+            .shell(
+                serial,
+                &format!("pm grant --user {user_id} '{clean_pkg}' '{clean_perm}'"),
+            )
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.contains("Exception") || trimmed.contains("Failure") || trimmed.contains("Error") {
+            return Err(AdbError::Fail(format!(
+                "pm grant --user {user_id} failed for {clean_pkg} {clean_perm}: {trimmed}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Revokes a runtime Android permission for a specific user / work profile (`pm revoke --user <uid>`).
+    pub async fn revoke_permission_as_user(
+        &self,
+        serial: &str,
+        package: &str,
+        permission: &str,
+        user_id: u32,
+    ) -> Result<(), AdbError> {
+        let clean_pkg = sanitize_shell_token(package);
+        let clean_perm = sanitize_shell_token(permission);
+        let out = self
+            .shell(
+                serial,
+                &format!("pm revoke --user {user_id} '{clean_pkg}' '{clean_perm}'"),
+            )
+            .await?;
+        let trimmed = out.trim();
+        if trimmed.contains("Exception") || trimmed.contains("Failure") || trimmed.contains("Error") {
+            return Err(AdbError::Fail(format!(
+                "pm revoke --user {user_id} failed for {clean_pkg} {clean_perm}: {trimmed}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Resets all runtime permissions for `package` (`pm reset-permissions -p <package>`).
     pub async fn reset_permissions(&self, serial: &str, package: &str) -> Result<(), AdbError> {
         let clean_pkg = sanitize_shell_token(package);

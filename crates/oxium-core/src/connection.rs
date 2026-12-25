@@ -4,8 +4,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use oxium_protocol::{
-    ActionRequest, ActionResponse, DeviceHandshake, Opcode, ProtocolError, RecordedTouchEvent,
-    UiArenaSnapshot, WireFrame, flags, read_frame, write_frame,
+    AccessibilityEventRecord, ActionRequest, ActionResponse, DeviceHandshake, DisplayInfo,
+    FocusInfo, FocusKind, FrameStatsRequest, FrameStatsResponse, GlobalActionKind, Opcode,
+    ProtocolError, RecordedTouchEvent, RotationCommand, ServiceConfigRequest, UiArenaSnapshot,
+    WaitForEventRequest, WireFrame, flags, read_frame, write_frame,
 };
 use parking_lot::Mutex;
 use thiserror::Error;
@@ -32,6 +34,7 @@ pub struct AgentConnection {
     writer: AsyncMutex<Box<dyn AsyncWrite + Send + Unpin>>,
     pending: Arc<Mutex<HashMap<u32, oneshot::Sender<WireFrame>>>>,
     recorded_touches: Arc<Mutex<Vec<RecordedTouchEvent>>>,
+    a11y_events: Arc<Mutex<Vec<AccessibilityEventRecord>>>,
     next_req_id: AtomicU32,
     reader_task: JoinHandle<()>,
 }
@@ -55,23 +58,43 @@ impl AgentConnection {
             Arc::new(Mutex::new(HashMap::new()));
         let recorded_touches: Arc<Mutex<Vec<RecordedTouchEvent>>> =
             Arc::new(Mutex::new(Vec::new()));
+        let a11y_events: Arc<Mutex<Vec<AccessibilityEventRecord>>> =
+            Arc::new(Mutex::new(Vec::new()));
 
         let pending_reader = Arc::clone(&pending);
         let touches_reader = Arc::clone(&recorded_touches);
+        let a11y_reader = Arc::clone(&a11y_events);
 
         let reader_task = tokio::spawn(async move {
             while let Ok(frame) = read_frame(&mut reader).await {
                 if frame.header.request_id == 0
                     && (frame.header.flags & flags::STREAM_EVENT) != 0
                 {
-                    if matches!(frame.header.opcode_enum(), Ok(Opcode::EventTouchCaptured))
-                        && let Ok(bytes) = frame.decode_payload()
-                        && let Ok(mut ev) = serde_json::from_slice::<RecordedTouchEvent>(&bytes)
-                    {
-                        if let Some(epoch) = host_epoch {
-                            ev.mono_ms = epoch.elapsed().as_millis() as u64;
+                    match frame.header.opcode_enum() {
+                        Ok(Opcode::EventTouchCaptured) => {
+                            if let Ok(bytes) = frame.decode_payload()
+                                && let Ok(mut ev) =
+                                    serde_json::from_slice::<RecordedTouchEvent>(&bytes)
+                            {
+                                if let Some(epoch) = host_epoch {
+                                    ev.mono_ms = epoch.elapsed().as_millis() as u64;
+                                }
+                                touches_reader.lock().push(ev);
+                            }
                         }
-                        touches_reader.lock().push(ev);
+                        Ok(Opcode::EventAccessibility) => {
+                            if let Ok(bytes) = frame.decode_payload()
+                                && let Ok(ev) =
+                                    serde_json::from_slice::<AccessibilityEventRecord>(&bytes)
+                            {
+                                let mut q = a11y_reader.lock();
+                                if q.len() >= 1024 {
+                                    q.remove(0);
+                                }
+                                q.push(ev);
+                            }
+                        }
+                        _ => {}
                     }
                     continue;
                 }
@@ -89,6 +112,7 @@ impl AgentConnection {
             writer: AsyncMutex::new(Box::new(writer)),
             pending,
             recorded_touches,
+            a11y_events,
             next_req_id: AtomicU32::new(1),
             reader_task,
         }
@@ -169,6 +193,92 @@ impl AgentConnection {
 
     pub fn take_recorded_touches(&self) -> Vec<RecordedTouchEvent> {
         std::mem::take(&mut *self.recorded_touches.lock())
+    }
+
+    pub fn take_accessibility_events(&self) -> Vec<AccessibilityEventRecord> {
+        std::mem::take(&mut *self.a11y_events.lock())
+    }
+
+    pub async fn global_action(&self, action: GlobalActionKind) -> Result<bool, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "action": action }))?;
+        let raw = self.request_raw(Opcode::GlobalAction, &payload, 3_000).await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+    }
+
+    pub async fn clear_cache(&self) -> Result<bool, TransportError> {
+        let raw = self.request_raw(Opcode::ClearCache, &[], 3_000).await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+    }
+
+    pub async fn find_focus(&self, kind: FocusKind) -> Result<FocusInfo, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "kind": kind }))?;
+        let raw = self.request_raw(Opcode::FindFocus, &payload, 3_000).await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    pub async fn set_service_config(
+        &self,
+        config: &ServiceConfigRequest,
+    ) -> Result<serde_json::Value, TransportError> {
+        let payload = serde_json::to_vec(config)?;
+        let raw = self
+            .request_raw(Opcode::SetServiceConfig, &payload, 3_000)
+            .await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    pub async fn wait_for_idle(
+        &self,
+        idle_timeout_ms: u64,
+        timeout_ms: u64,
+    ) -> Result<bool, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "idle_timeout_ms": idle_timeout_ms,
+            "timeout_ms": timeout_ms,
+        }))?;
+        let rpc_deadline = timeout_ms.saturating_add(2_000);
+        let raw = self
+            .request_raw(Opcode::WaitForIdle, &payload, rpc_deadline)
+            .await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+    }
+
+    pub async fn set_rotation(&self, rotation: RotationCommand) -> Result<bool, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "rotation": rotation }))?;
+        let raw = self
+            .request_raw(Opcode::SetRotation, &payload, 3_000)
+            .await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+    }
+
+    pub async fn frame_stats(
+        &self,
+        req: &FrameStatsRequest,
+    ) -> Result<FrameStatsResponse, TransportError> {
+        let payload = serde_json::to_vec(req)?;
+        let raw = self.request_raw(Opcode::FrameStats, &payload, 3_000).await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    pub async fn execute_and_wait_for_event(
+        &self,
+        req: &WaitForEventRequest,
+    ) -> Result<AccessibilityEventRecord, TransportError> {
+        let payload = serde_json::to_vec(req)?;
+        let rpc_deadline = req.timeout_ms.saturating_add(2_000);
+        let raw = self
+            .request_raw(Opcode::ExecuteAndWaitEvent, &payload, rpc_deadline)
+            .await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    pub async fn list_displays(&self) -> Result<Vec<DisplayInfo>, TransportError> {
+        let raw = self.request_raw(Opcode::ListDisplays, &[], 3_000).await?;
+        Ok(serde_json::from_slice(&raw)?)
     }
 }
 

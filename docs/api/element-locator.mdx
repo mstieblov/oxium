@@ -235,3 +235,13 @@ In Python, `ElementLocator` also provides shorthand `.assert_visible(timeout_ms=
 - `pinch(scale, *, duration_ms=300, timeout_ms=None)` — Two-finger pinch/zoom (`2.0` = zoom in 200%, `0.5` = zoom out 50%).
 - `drag_to(target, *, duration_ms=400, timeout_ms=None)` — Drag from this element to `target`.
 - `set_value(value, *, timeout_ms=None)` — Set slider, stepper, or picker value.
+
+### Node Selection, Clipboard & Accessibility Actions (Python)
+
+Direct `AccessibilityNodeInfo` actions executed atomically on the matched node:
+
+- `set_selection(start, end, *, timeout_ms=None)` — Set text selection range (`ACTION_SET_SELECTION`).
+- `copy(*, timeout_ms=None)` / `cut(*, timeout_ms=None)` / `paste(*, timeout_ms=None)` — Clipboard edit actions (`ACTION_COPY`, `ACTION_CUT`, `ACTION_PASTE`).
+- `expand(*, timeout_ms=None)` / `collapse(*, timeout_ms=None)` / `dismiss(*, timeout_ms=None)` / `select(*, timeout_ms=None)` — Standard semantic node state actions.
+- `scroll_forward(*, timeout_ms=None)` / `scroll_backward(*, timeout_ms=None)` — Direct scrollable container paging (`ACTION_SCROLL_FORWARD` / `ACTION_SCROLL_BACKWARD`).
+- `custom_action(action_label, *, timeout_ms=None)` — Invoke a custom `AccessibilityAction` by label (exact or case-insensitive) or numeric action ID (Jetpack Compose `customActions`).

@@ -116,3 +116,14 @@ def test_deny_then_allow_system_dialog(app):
 ### Troubleshooting
 - **Android `SecurityException` or `Unknown permission`:** Only *dangerous* runtime permissions declared in the app's `AndroidManifest.xml` can be granted/revoked with `pm grant`/`pm revoke`.
 - **iOS `simctl privacy`:** Requires a booted Simulator UDID; physical devices require user/MDM prompts.
+
+---
+
+## 5. Multi-User & Work Profile Permissions (Android)
+
+For managed work profiles or secondary Android users (`--user <uid>`), use the user-scoped helpers:
+
+```python
+app.grant_permission_as_user("camera", user_id=10)
+app.revoke_permission_as_user("camera", user_id=10)
+```

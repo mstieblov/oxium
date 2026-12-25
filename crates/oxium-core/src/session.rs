@@ -9,9 +9,11 @@ use oxium_netmock::{
     CaError, MitmCa, MitmProxyServer, NetworkConditions, WireMockError, WireMockStore,
 };
 use oxium_protocol::{
-    ActionRequest, ActionResponse, AppState, AtomicAction, DeviceHandshake, DeviceOrientation,
-    ElementInfo, NetworkExpectation, PlatformKind, RecordedTouchEvent, Selector, UiArenaSnapshot,
-    WindowLayer, render_arena_wireframe_png,
+    AccessibilityEventFilter, AccessibilityEventRecord, ActionRequest, ActionResponse, AppState,
+    AtomicAction, DeviceHandshake, DeviceOrientation, DisplayInfo, ElementInfo, FocusInfo,
+    FocusKind, FrameStatsRequest, FrameStatsResponse, GlobalActionKind, NetworkExpectation,
+    PlatformKind, RecordedTouchEvent, RotationCommand, Selector, ServiceConfigRequest,
+    UiArenaSnapshot, WaitForEventRequest, WindowLayer, render_arena_wireframe_png,
 };
 use oxium_reporter::{
     ActionStepTrace, ArtifactPolicy, CompletedTestRecord, FlightRecorder, ReporterError,
@@ -1395,6 +1397,139 @@ impl OxiumSession {
         .await
     }
 
+    /// Executes a system-wide `UiAutomation.performGlobalAction` directly on the daemon.
+    pub async fn perform_global_action(
+        &self,
+        action: GlobalActionKind,
+    ) -> Result<bool, OxiumError> {
+        Ok(self.agent.global_action(action).await?)
+    }
+
+    /// Clears the `UiAutomation` accessibility node cache (API 33+).
+    pub async fn clear_cache(&self) -> Result<bool, OxiumError> {
+        Ok(self.agent.clear_cache().await?)
+    }
+
+    /// Queries the currently focused node via `UiAutomation.findFocus(FOCUS_INPUT | FOCUS_ACCESSIBILITY)`.
+    pub async fn find_focus(&self, kind: FocusKind) -> Result<FocusInfo, OxiumError> {
+        Ok(self.agent.find_focus(kind).await?)
+    }
+
+    /// Updates `AccessibilityServiceInfo` flags/event types and event streaming dynamically at runtime.
+    pub async fn set_service_config(
+        &self,
+        config: &ServiceConfigRequest,
+    ) -> Result<serde_json::Value, OxiumError> {
+        Ok(self.agent.set_service_config(config).await?)
+    }
+
+    /// Waits for Android accessibility event stream idleness (`UiAutomation.waitForIdle`).
+    pub async fn wait_for_idle(
+        &self,
+        idle_timeout_ms: u64,
+        timeout_ms: u64,
+    ) -> Result<bool, OxiumError> {
+        Ok(self.agent.wait_for_idle(idle_timeout_ms, timeout_ms).await?)
+    }
+
+    /// Sets or unfreezes screen rotation via `UiAutomation.setRotation`.
+    pub async fn set_rotation(&self, rotation: RotationCommand) -> Result<bool, OxiumError> {
+        Ok(self.agent.set_rotation(rotation).await?)
+    }
+
+    /// Reads or clears window animation/content frame stats (`UiAutomation` frame stats APIs).
+    pub async fn frame_stats(
+        &self,
+        req: &FrameStatsRequest,
+    ) -> Result<FrameStatsResponse, OxiumError> {
+        Ok(self.agent.frame_stats(req).await?)
+    }
+
+    /// Executes an optional action and waits for a matching `AccessibilityEvent` (`UiAutomation.executeAndWaitForEvent`).
+    pub async fn execute_and_wait_for_event(
+        &self,
+        action: Option<(Selector, AtomicAction, Option<u64>)>,
+        filter: AccessibilityEventFilter,
+        timeout_ms: u64,
+    ) -> Result<AccessibilityEventRecord, OxiumError> {
+        let action_req = action.map(|(selector, act, tmo)| ActionRequest {
+            selector,
+            action: act,
+            timeout_ms: tmo.unwrap_or(timeout_ms),
+            quiescence_frames: self.config.project.quiescence_frames,
+            quiescence_mode: self.config.project.quiescence_mode,
+            visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
+        });
+        let req = WaitForEventRequest {
+            action: action_req,
+            filter,
+            timeout_ms,
+        };
+        Ok(self.agent.execute_and_wait_for_event(&req).await?)
+    }
+
+    /// Drains any unsolicited `AccessibilityEvent` records received while `stream_events` is enabled.
+    pub fn take_accessibility_events(&self) -> Vec<AccessibilityEventRecord> {
+        self.agent.take_accessibility_events()
+    }
+
+    /// Lists windows across all connected displays (`UiAutomation.getWindowsOnAllDisplays`).
+    pub async fn list_displays(&self) -> Result<Vec<DisplayInfo>, OxiumError> {
+        Ok(self.agent.list_displays().await?)
+    }
+
+    /// Grants a runtime Android permission for a specific user/work profile (`pm grant --user <uid>`).
+    pub async fn grant_permission_as_user(
+        &self,
+        permission: &str,
+        user_id: u32,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.grant_permission(permission);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                let normalized = normalize_permission_for_android(permission);
+                adb.grant_permission_as_user(serial, pkg, normalized, user_id)
+                    .await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "grant_permission_as_user is only supported on Android and VirtualLoopback"
+                    .to_owned(),
+            )),
+        }
+    }
+
+    /// Revokes a runtime Android permission for a specific user/work profile (`pm revoke --user <uid>`).
+    pub async fn revoke_permission_as_user(
+        &self,
+        permission: &str,
+        user_id: u32,
+        app_id: Option<&str>,
+    ) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Virtual(ctrl) => {
+                ctrl.revoke_permission(permission);
+                Ok(())
+            }
+            RuntimeBackend::Android { adb, serial, .. } => {
+                let pkg = app_id.unwrap_or(&self.config.app.android.package);
+                let normalized = normalize_permission_for_android(permission);
+                adb.revoke_permission_as_user(serial, pkg, normalized, user_id)
+                    .await?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "revoke_permission_as_user is only supported on Android and VirtualLoopback"
+                    .to_owned(),
+            )),
+        }
+    }
+
     pub async fn capture_arena(&self) -> Result<UiArenaSnapshot, OxiumError> {
         Ok(self.agent.capture_arena().await?)
     }
@@ -2470,5 +2605,70 @@ mod android_regression_tests {
         assert!(session.network_conditions().offline);
         session.reset_test_scope();
         assert!(!session.network_conditions().offline);
+    }
+
+    #[tokio::test]
+    async fn uiautomation_parity_rpcs_roundtrip() {
+        let cfg = OxiumConfig::default();
+        let session = OxiumSession::connect(cfg, TargetDevice::VirtualLoopback)
+            .await
+            .unwrap();
+
+        assert!(session.perform_global_action(GlobalActionKind::QuickSettings).await.unwrap());
+        assert!(session.clear_cache().await.unwrap());
+        let focus = session.find_focus(FocusKind::Input).await.unwrap();
+        assert!(!focus.found);
+        let svc = session
+            .set_service_config(&ServiceConfigRequest {
+                include_not_important_views: Some(true),
+                stream_events: Some(true),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(svc.get("ok").and_then(|v| v.as_bool()), Some(true));
+        assert!(session.wait_for_idle(50, 500).await.unwrap());
+        assert!(session.set_rotation(RotationCommand::Unfreeze).await.unwrap());
+
+        let stats = session
+            .frame_stats(&FrameStatsRequest {
+                op: "get_animation".to_owned(),
+                window_id: None,
+            })
+            .await
+            .unwrap();
+        assert!(stats.ok);
+        assert_eq!(stats.refresh_period_ns, 16_666_666);
+
+        let ev = session
+            .execute_and_wait_for_event(
+                Some((
+                    Selector::test_id("__system_back__"),
+                    AtomicAction::GlobalAction {
+                        action: GlobalActionKind::Back,
+                    },
+                    Some(1_000),
+                )),
+                AccessibilityEventFilter::default(),
+                1_000,
+            )
+            .await
+            .unwrap();
+        assert_eq!(ev.event_type_name, "TYPE_WINDOW_STATE_CHANGED");
+
+        let displays = session.list_displays().await.unwrap();
+        assert_eq!(displays.len(), 1);
+        assert_eq!(displays[0].display_id, 0);
+        assert!(!displays[0].windows.is_empty());
+
+        session
+            .grant_permission_as_user("camera", 10, Some("com.example.shop"))
+            .await
+            .unwrap();
+        session
+            .revoke_permission_as_user("camera", 10, Some("com.example.shop"))
+            .await
+            .unwrap();
+        assert!(session.take_accessibility_events().is_empty());
     }
 }

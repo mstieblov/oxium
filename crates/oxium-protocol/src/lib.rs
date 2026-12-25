@@ -13,9 +13,12 @@ pub use frame::{
     WireFrame, flags, read_frame, write_frame,
 };
 pub use rpc::{
-    ActionRequest, ActionResponse, AppState, AtomicAction, DeviceHandshake, DeviceKey,
-    DeviceOrientation, ElementInfo, ExpectCondition, ImeAction, NetworkExpectation, PlatformKind,
-    QuiescenceMode, RecordedTouchEvent, default_visual_settle_cap_ms,
+    AccessibilityEventFilter, AccessibilityEventRecord, ActionRequest, ActionResponse, AppState,
+    AtomicAction, ClipboardActionKind, DeviceHandshake, DeviceKey, DeviceOrientation, DisplayInfo,
+    DisplayWindowInfo, ElementInfo, ExpectCondition, FocusInfo, FocusKind, FrameStatsRequest,
+    FrameStatsResponse, GesturePoint, GlobalActionKind, ImeAction, NetworkExpectation,
+    NodeActionKind, PlatformKind, PointerGestureStroke, QuiescenceMode, RecordedTouchEvent,
+    RotationCommand, ServiceConfigRequest, WaitForEventRequest, default_visual_settle_cap_ms,
 };
 pub use selector::{Selector, synthesize_resilient_selector};
 pub use screenshot::render_arena_wireframe_png;
@@ -599,5 +602,62 @@ mod tests {
         // 5-cell caret change exceeds 4-cell tolerance even in TextInput -> NOT settled
         caret[4] = 200;
         assert!(!is_roi_luma_settled(&base, &caret, true));
+    }
+
+    #[test]
+    fn uiautomation_parity_actions_serde_roundtrip_without_tag_collision() {
+        let actions = vec![
+            AtomicAction::GlobalAction {
+                action: GlobalActionKind::QuickSettings,
+            },
+            AtomicAction::GlobalAction {
+                action: GlobalActionKind::DismissNotificationShade,
+            },
+            AtomicAction::PressKeyCombo {
+                key: DeviceKey::Enter,
+                meta_state: 4096, // META_CTRL_ON
+                duration_ms: Some(100),
+            },
+            AtomicAction::MultiTouchGesture {
+                strokes: vec![PointerGestureStroke {
+                    points: vec![
+                        GesturePoint { x: 100, y: 200, t_ms: 0 },
+                        GesturePoint { x: 300, y: 400, t_ms: 120 },
+                    ],
+                }],
+            },
+            AtomicAction::StylusTap {
+                x: 240,
+                y: 360,
+                pressure_percent: Some(75),
+            },
+            AtomicAction::HoverAt { x: 500, y: 600 },
+            AtomicAction::SetSelection { start: 2, end: 8 },
+            AtomicAction::ClipboardAction {
+                action: ClipboardActionKind::Copy,
+            },
+            AtomicAction::NodeAction {
+                action: NodeActionKind::ScrollForward,
+            },
+            AtomicAction::CustomAction {
+                action_label: "Archive".to_owned(),
+            },
+        ];
+
+        for action in actions {
+            let json = serde_json::to_string(&action).unwrap();
+            let decoded: AtomicAction = serde_json::from_str(&json).unwrap();
+            assert_eq!(decoded, action, "roundtrip failed for {json}");
+        }
+
+        assert_eq!(
+            GlobalActionKind::from_name("split_screen"),
+            Some(GlobalActionKind::ToggleSplitScreen)
+        );
+        assert_eq!(
+            RotationCommand::from_name("unfreeze"),
+            Some(RotationCommand::Unfreeze)
+        );
+        assert_eq!(FocusKind::from_name("a11y"), Some(FocusKind::Accessibility));
     }
 }

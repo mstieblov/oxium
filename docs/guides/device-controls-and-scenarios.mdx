@@ -345,8 +345,16 @@ if webview:
 | Clipboard (`get_clipboard`, `set_clipboard`) | ⚠️ `Unsupported` (daemon pending) | ✅ `simctl pbcopy/pbpaste` | ✅ |
 | Keyboard (`is_keyboard_visible`, `hide_keyboard`) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ |
 | Element queries (`info`, `text`, `is_visible`, `is_enabled`, `is_checked`, `count`, `bounds`) | ✅ Live arena | ✅ Live arena | ✅ |
-| Gestures (`pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `ime_action`) | Protocol + codegen ready* | Protocol + codegen ready* | Protocol ready* |
+| Gestures (`pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `ime_action`) | ✅ On-device (`Main.kt`) | Protocol + codegen ready* | ✅ |
+| `UiAutomation` global actions (`perform_global_action`) | ✅ All 10 `GLOBAL_ACTION_*` | ⚠️ `Unsupported` | ✅ |
+| Focus, cache & multi-display (`find_focus`, `clear_cache`, `list_displays`) | ✅ (`API 30–33+` fallbacks) | ⚠️ `Unsupported` | ✅ |
+| Rotation freeze/unfreeze (`set_rotation`) & `wait_for_idle` | ✅ | ⚠️ `Unsupported` | ✅ |
+| Accessibility events (`execute_and_wait_for_event`, `take_accessibility_events`, `set_service_config`) | ✅ | ⚠️ `Unsupported` | ✅ |
+| Frame stats (`frame_stats`: animation & content) | ✅ | ⚠️ `Unsupported` | ✅ |
+| Multi-user permissions (`grant_permission_as_user`, `revoke_permission_as_user`) | ✅ `pm --user <uid>` | ⚠️ `Unsupported` | ✅ |
+| Key combos, multi-touch, stylus & hover (`press_key_combo`, `multi_touch_gesture`, `stylus_tap`, `hover_at`) | ✅ | Protocol ready* | ✅ |
+| Node actions (`set_selection`, `copy`, `cut`, `paste`, `expand`, `collapse`, `dismiss`, `select`, `scroll_forward/backward`, `custom_action`) | ✅ | Protocol ready* | ✅ |
 | Screenshot baseline (`to_match_screenshot`) | ✅ | ✅ | ✅ |
 | WebView context discovery (`contexts`, `switch_context`) | ✅ `@webview_devtools_remote_*` | `["NATIVE"]` only | ✅ |
 
-\* Wire protocol variants (`oxium-protocol`), causal recorder codegen (`oxium-recorder`), and Python/Node APIs are ready; on-device Android/iOS daemon handlers (`agents/android-daemon`, `agents/ios-daemon`) and CDP WebSocket execution are the final hardware follow-up.
+\* Wire protocol variants (`oxium-protocol`), causal recorder codegen (`oxium-recorder`), and Python/Node APIs are ready; iOS daemon handlers (`agents/ios-daemon`) and CDP WebSocket execution are the final hardware follow-up.

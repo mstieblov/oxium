@@ -314,6 +314,55 @@ fn render_pytest_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                     key.as_snake_case()
                 ));
             }
+            AtomicAction::GlobalAction { action } => {
+                out.push_str(&format!(
+                    "    app.perform_global_action({:?})\n",
+                    action.as_snake_case()
+                ));
+            }
+            AtomicAction::PressKeyCombo {
+                key,
+                meta_state,
+                duration_ms: Some(ms),
+            } => {
+                out.push_str(&format!(
+                    "    app.act_json(selector_json, {{\"op\": \"press_key_combo\", \"key\": {:?}, \"meta_state\": {meta_state}, \"duration_ms\": {ms}}})\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::PressKeyCombo {
+                key,
+                meta_state,
+                duration_ms: None,
+            } => {
+                out.push_str(&format!(
+                    "    app.act_json(selector_json, {{\"op\": \"press_key_combo\", \"key\": {:?}, \"meta_state\": {meta_state}}})\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::MultiTouchGesture { .. } => {
+                out.push_str("    # Multi-touch gesture recorded\n");
+            }
+            AtomicAction::StylusTap { x, y, .. } => {
+                out.push_str(&format!("    app.tap_at({x}, {y})  # stylus\n"));
+            }
+            AtomicAction::HoverAt { x, y } => {
+                out.push_str(&format!("    # hover_at({x}, {y})\n"));
+            }
+            AtomicAction::SetSelection { start, end } => {
+                out.push_str(&format!("    # set_selection({start}, {end}) on {expr}\n"));
+            }
+            AtomicAction::ClipboardAction { action } => {
+                out.push_str(&format!("    # clipboard_action({action:?}) on {expr}\n"));
+            }
+            AtomicAction::NodeAction { action } => {
+                out.push_str(&format!("    # node_action({action:?}) on {expr}\n"));
+            }
+            AtomicAction::CustomAction { action_label } => {
+                out.push_str(&format!(
+                    "    # custom_action({action_label:?}) on {expr}\n"
+                ));
+            }
             AtomicAction::AssertVisible
             | AtomicAction::Expect {
                 condition: ExpectCondition::ToBeVisible,
@@ -499,6 +548,45 @@ fn render_typescript_spec(test_name: &str, steps: &[CorrelatedStep]) -> String {
                 out.push_str(&format!(
                     "  await {expr}.focusWithDpad({:?}, {{ maxSteps: {max_steps} }});\n",
                     key.as_snake_case()
+                ));
+            }
+            AtomicAction::GlobalAction { action } => {
+                out.push_str(&format!(
+                    "  await app.performGlobalAction({:?});\n",
+                    action.as_snake_case()
+                ));
+            }
+            AtomicAction::PressKeyCombo {
+                key,
+                meta_state,
+                ..
+            } => {
+                out.push_str(&format!(
+                    "  // pressKeyCombo({:?}, metaState={meta_state})\n",
+                    key.as_snake_case()
+                ));
+            }
+            AtomicAction::MultiTouchGesture { .. } => {
+                out.push_str("  // Multi-touch gesture recorded\n");
+            }
+            AtomicAction::StylusTap { x, y, .. } => {
+                out.push_str(&format!("  await app.tapAt({x}, {y}); // stylus\n"));
+            }
+            AtomicAction::HoverAt { x, y } => {
+                out.push_str(&format!("  // hoverAt({x}, {y})\n"));
+            }
+            AtomicAction::SetSelection { start, end } => {
+                out.push_str(&format!("  // setSelection({start}, {end}) on {expr}\n"));
+            }
+            AtomicAction::ClipboardAction { action } => {
+                out.push_str(&format!("  // clipboardAction({action:?}) on {expr}\n"));
+            }
+            AtomicAction::NodeAction { action } => {
+                out.push_str(&format!("  // nodeAction({action:?}) on {expr}\n"));
+            }
+            AtomicAction::CustomAction { action_label } => {
+                out.push_str(&format!(
+                    "  // customAction({action_label:?}) on {expr}\n"
                 ));
             }
             AtomicAction::AssertVisible

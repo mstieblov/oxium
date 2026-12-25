@@ -254,6 +254,245 @@ pub enum ImeAction {
     Go,
 }
 
+/// System-wide global accessibility actions backed by `UiAutomation.performGlobalAction`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlobalActionKind {
+    Back,
+    Home,
+    Recents,
+    Notifications,
+    QuickSettings,
+    PowerDialog,
+    ToggleSplitScreen,
+    LockScreen,
+    TakeScreenshot,
+    DismissNotificationShade,
+}
+
+impl GlobalActionKind {
+    pub fn as_snake_case(self) -> &'static str {
+        match self {
+            Self::Back => "back",
+            Self::Home => "home",
+            Self::Recents => "recents",
+            Self::Notifications => "notifications",
+            Self::QuickSettings => "quick_settings",
+            Self::PowerDialog => "power_dialog",
+            Self::ToggleSplitScreen => "toggle_split_screen",
+            Self::LockScreen => "lock_screen",
+            Self::TakeScreenshot => "take_screenshot",
+            Self::DismissNotificationShade => "dismiss_notification_shade",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "back" => Some(Self::Back),
+            "home" => Some(Self::Home),
+            "recents" | "app_switch" => Some(Self::Recents),
+            "notifications" => Some(Self::Notifications),
+            "quick_settings" => Some(Self::QuickSettings),
+            "power_dialog" => Some(Self::PowerDialog),
+            "toggle_split_screen" | "split_screen" => Some(Self::ToggleSplitScreen),
+            "lock_screen" | "lock" => Some(Self::LockScreen),
+            "take_screenshot" | "screenshot" => Some(Self::TakeScreenshot),
+            "dismiss_notification_shade" | "dismiss_notifications" => {
+                Some(Self::DismissNotificationShade)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Target focus type for `UiAutomation.findFocus`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusKind {
+    Input,
+    Accessibility,
+}
+
+impl FocusKind {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "input" => Some(Self::Input),
+            "accessibility" | "a11y" => Some(Self::Accessibility),
+            _ => None,
+        }
+    }
+}
+
+/// Result returned by `find_focus` (`Opcode::FindFocus`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FocusInfo {
+    pub found: bool,
+    pub test_id: Option<String>,
+    pub label: Option<String>,
+    pub text: Option<String>,
+    pub role: Option<String>,
+    pub bounds: Option<RectI16>,
+    pub window_id: Option<i32>,
+}
+
+/// Rotation command for `UiAutomation.setRotation` (`Opcode::SetRotation`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RotationCommand {
+    Freeze0,
+    Freeze90,
+    Freeze180,
+    Freeze270,
+    FreezeCurrent,
+    Unfreeze,
+}
+
+impl RotationCommand {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "0" | "freeze_0" | "portrait" => Some(Self::Freeze0),
+            "90" | "freeze_90" | "landscape" | "landscape_left" => Some(Self::Freeze90),
+            "180" | "freeze_180" | "portrait_upside_down" | "reverse_portrait" => {
+                Some(Self::Freeze180)
+            }
+            "270" | "freeze_270" | "landscape_right" | "reverse_landscape" => {
+                Some(Self::Freeze270)
+            }
+            "freeze_current" | "freeze" | "lock" => Some(Self::FreezeCurrent),
+            "unfreeze" | "auto" | "unlock" => Some(Self::Unfreeze),
+            _ => None,
+        }
+    }
+}
+
+/// Runtime `AccessibilityServiceInfo` configuration (`Opcode::SetServiceConfig`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceConfigRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_not_important_views: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_view_ids: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retrieve_interactive_windows: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enable_accessibility_volume: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_types_mask: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_events: Option<bool>,
+}
+
+/// Request for `UiAutomation` frame stats (`Opcode::FrameStats`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameStatsRequest {
+    /// One of `"get_animation"`, `"clear_animation"`, `"get_content"`, `"clear_content"`.
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<i32>,
+}
+
+/// Response returned by `Opcode::FrameStats`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameStatsResponse {
+    pub ok: bool,
+    pub refresh_period_ns: u64,
+    pub frame_count: usize,
+    #[serde(default)]
+    pub timestamps_ns: Vec<i64>,
+    #[serde(default)]
+    pub rendered_timestamps_ns: Vec<i64>,
+}
+
+/// Metadata for a single window across all displays (`Opcode::ListDisplays`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayWindowInfo {
+    pub window_id: i32,
+    pub window_type: String,
+    pub layer: i32,
+    pub title: Option<String>,
+    pub package_name: Option<String>,
+    pub bounds: RectI16,
+    pub focused: bool,
+    pub active: bool,
+}
+
+/// Display entry returned by `getWindowsOnAllDisplays` (`Opcode::ListDisplays`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayInfo {
+    pub display_id: i32,
+    pub windows: Vec<DisplayWindowInfo>,
+}
+
+/// Filter used by `executeAndWaitForEvent` (`Opcode::ExecuteAndWaitEvent`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessibilityEventFilter {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_type: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_contains: Option<String>,
+}
+
+/// Captured `AccessibilityEvent` streamed or returned by `executeAndWaitForEvent`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessibilityEventRecord {
+    pub event_type: i32,
+    pub event_type_name: String,
+    pub package_name: Option<String>,
+    pub class_name: Option<String>,
+    #[serde(default)]
+    pub text: Vec<String>,
+    pub content_description: Option<String>,
+    pub event_time_ms: i64,
+}
+
+/// Request for `Opcode::ExecuteAndWaitEvent`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct WaitForEventRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<ActionRequest>,
+    pub filter: AccessibilityEventFilter,
+    pub timeout_ms: u64,
+}
+
+/// Point inside a multi-touch gesture stroke.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GesturePoint {
+    pub x: i16,
+    pub y: i16,
+    pub t_ms: u32,
+}
+
+/// One finger stroke inside `AtomicAction::MultiTouchGesture`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PointerGestureStroke {
+    pub points: Vec<GesturePoint>,
+}
+
+/// Clipboard edit action on a focused / targeted `AccessibilityNodeInfo`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardActionKind {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// Standard `AccessibilityNodeInfo` actions not covered by touch gestures.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeActionKind {
+    Expand,
+    Collapse,
+    Dismiss,
+    Select,
+    ScrollForward,
+    ScrollBackward,
+}
+
 /// Snapshot metadata returned by arena-backed element queries (`text`, `bounds`, `is_visible`, etc.).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElementInfo {
@@ -330,6 +569,34 @@ pub enum AtomicAction {
     RotaryScroll { delta: i16 },
     /// Android TV / D-pad navigation: presses `key` up to `max_steps` times until target is focused.
     FocusWithDpad { key: DeviceKey, max_steps: u8 },
+    /// System-wide accessibility action (`UiAutomation.performGlobalAction`).
+    GlobalAction { action: GlobalActionKind },
+    /// Hardware/keyboard press with explicit Android `KeyEvent` `meta_state` bitmask (e.g. `META_CTRL_ON`).
+    PressKeyCombo {
+        key: DeviceKey,
+        meta_state: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u32>,
+    },
+    /// Arbitrary N-finger touch gesture using simultaneous `MotionEvent` pointers.
+    MultiTouchGesture { strokes: Vec<PointerGestureStroke> },
+    /// Stylus tap (`TOOL_TYPE_STYLUS`, `SOURCE_STYLUS`).
+    StylusTap {
+        x: i16,
+        y: i16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pressure_percent: Option<u8>,
+    },
+    /// Mouse/pointer hover event (`ACTION_HOVER_MOVE`, `SOURCE_MOUSE`).
+    HoverAt { x: i16, y: i16 },
+    /// Sets text selection range on the matched node (`ACTION_SET_SELECTION`).
+    SetSelection { start: i32, end: i32 },
+    /// Executes `ACTION_COPY`, `ACTION_CUT`, or `ACTION_PASTE` on the matched node.
+    ClipboardAction { action: ClipboardActionKind },
+    /// Executes `ACTION_EXPAND`, `ACTION_COLLAPSE`, `ACTION_DISMISS`, `ACTION_SELECT`, `ACTION_SCROLL_FORWARD/BACKWARD`.
+    NodeAction { action: NodeActionKind },
+    /// Invokes a custom `AccessibilityAction` by label (e.g. Jetpack Compose `customActions`).
+    CustomAction { action_label: String },
     AssertVisible,
     AssertNotVisible,
     Expect {

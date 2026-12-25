@@ -4,7 +4,11 @@ use std::sync::Arc;
 
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_netmock::{NetworkConditions, NetworkMode, WireMockMapping, WsServerCommand};
-use oxium_protocol::{AtomicAction, DeviceOrientation, NetworkExpectation, PlatformKind, Selector};
+use oxium_protocol::{
+    AccessibilityEventFilter, AtomicAction, DeviceOrientation, FocusKind, FrameStatsRequest,
+    GlobalActionKind, NetworkExpectation, PlatformKind, RotationCommand, Selector,
+    ServiceConfigRequest,
+};
 use oxium_recorder::CausalRecorder;
 use pyo3::exceptions::{PyAssertionError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
@@ -737,6 +741,175 @@ impl PyOxiumSession {
         let rt = Arc::clone(&self.rt);
         py.detach(|| rt.block_on(inner.start_recording()))
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn perform_global_action(&self, py: Python<'_>, action: &str) -> PyResult<bool> {
+        let parsed = GlobalActionKind::from_name(action).ok_or_else(|| {
+            PyValueError::new_err(format!("unsupported global action '{action}'"))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.perform_global_action(parsed)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn clear_cache(&self, py: Python<'_>) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.clear_cache()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (kind = "input"))]
+    pub fn find_focus_json(&self, py: Python<'_>, kind: &str) -> PyResult<String> {
+        let parsed = FocusKind::from_name(kind).ok_or_else(|| {
+            PyValueError::new_err(format!(
+                "invalid focus kind '{kind}' (expected 'input' or 'accessibility')"
+            ))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let info = py
+            .detach(|| rt.block_on(inner.find_focus(parsed)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&info).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_service_config_json(&self, py: Python<'_>, config_json: &str) -> PyResult<String> {
+        let cfg: ServiceConfigRequest = serde_json::from_str(config_json)
+            .map_err(|e| PyValueError::new_err(format!("invalid service config json: {e}")))?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let resp = py
+            .detach(|| rt.block_on(inner.set_service_config(&cfg)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&resp).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (idle_timeout_ms = 250, timeout_ms = 5000))]
+    pub fn wait_for_idle(
+        &self,
+        py: Python<'_>,
+        idle_timeout_ms: u64,
+        timeout_ms: u64,
+    ) -> PyResult<bool> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.wait_for_idle(idle_timeout_ms, timeout_ms)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn set_rotation(&self, py: Python<'_>, rotation: &str) -> PyResult<bool> {
+        let parsed = RotationCommand::from_name(rotation).ok_or_else(|| {
+            PyValueError::new_err(format!("invalid rotation '{rotation}'"))
+        })?;
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        py.detach(|| rt.block_on(inner.set_rotation(parsed)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (op, window_id = None))]
+    pub fn frame_stats_json(
+        &self,
+        py: Python<'_>,
+        op: &str,
+        window_id: Option<i32>,
+    ) -> PyResult<String> {
+        let req = FrameStatsRequest {
+            op: op.to_owned(),
+            window_id,
+        };
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let resp = py
+            .detach(|| rt.block_on(inner.frame_stats(&req)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&resp).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (filter_json, timeout_ms = 5000, selector_json = None, action_json = None))]
+    pub fn execute_and_wait_for_event_json(
+        &self,
+        py: Python<'_>,
+        filter_json: &str,
+        timeout_ms: u64,
+        selector_json: Option<&str>,
+        action_json: Option<&str>,
+    ) -> PyResult<String> {
+        let filter: AccessibilityEventFilter = serde_json::from_str(filter_json)
+            .map_err(|e| PyValueError::new_err(format!("invalid event filter json: {e}")))?;
+        let action_opt = match (selector_json, action_json) {
+            (Some(s), Some(a)) => {
+                let sel: Selector = serde_json::from_str(s)
+                    .map_err(|e| PyValueError::new_err(format!("invalid selector json: {e}")))?;
+                let act: AtomicAction = serde_json::from_str(a)
+                    .map_err(|e| PyValueError::new_err(format!("invalid action json: {e}")))?;
+                Some((sel, act, Some(timeout_ms)))
+            }
+            (None, None) => None,
+            _ => {
+                return Err(PyValueError::new_err(
+                    "selector_json and action_json must both be provided or both omitted",
+                ));
+            }
+        };
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let ev = py
+            .detach(|| rt.block_on(inner.execute_and_wait_for_event(action_opt, filter, timeout_ms)))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&ev).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn take_accessibility_events_json(&self) -> PyResult<String> {
+        let events = self.inner.take_accessibility_events();
+        serde_json::to_string(&events).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    pub fn list_displays_json(&self, py: Python<'_>) -> PyResult<String> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let displays = py
+            .detach(|| rt.block_on(inner.list_displays()))
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&displays).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (permission, user_id, app_id = None))]
+    pub fn grant_permission_as_user(
+        &self,
+        py: Python<'_>,
+        permission: &str,
+        user_id: u32,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let perm = permission.to_owned();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| {
+            rt.block_on(inner.grant_permission_as_user(&perm, user_id, owned_app.as_deref()))
+        })
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (permission, user_id, app_id = None))]
+    pub fn revoke_permission_as_user(
+        &self,
+        py: Python<'_>,
+        permission: &str,
+        user_id: u32,
+        app_id: Option<&str>,
+    ) -> PyResult<()> {
+        let inner = Arc::clone(&self.inner);
+        let rt = Arc::clone(&self.rt);
+        let perm = permission.to_owned();
+        let owned_app = app_id.map(str::to_owned);
+        py.detach(|| {
+            rt.block_on(inner.revoke_permission_as_user(&perm, user_id, owned_app.as_deref()))
+        })
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))
     }
 
     /// Simulates a physical screen tap `(x, y)` on the VirtualLoopback device for E2E recorder verification.
