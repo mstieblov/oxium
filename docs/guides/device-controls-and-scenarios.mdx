@@ -323,6 +323,12 @@ if webview:
 
 ---
 
+## 13. Android `UiAutomation` Parity Controls
+
+Oxium's Android `app_process` micro-daemon implements full `android.app.UiAutomation` parity over its binary socket (global actions, focus, node cache, multi-display windows, rotation freeze/unfreeze, `wait_for_idle`, frame stats, `execute_and_wait_for_event`, event streaming, key combos, N-finger gestures, stylus/hover, multi-user permissions, and `AccessibilityNodeInfo` selection/clipboard/state/custom actions). See [Queries, Gestures, Clipboard & Visual Diff](/device-controls/queries-and-gestures/#android-uiautomation-parity-controls) for full examples and API-level fallbacks.
+
+---
+
 ## Platform Support Matrix
 
 | Capability | Android (ADB) | iOS Simulator (`simctl`) | VirtualLoopback |

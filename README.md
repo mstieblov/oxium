@@ -57,7 +57,7 @@ Android & iOS · Native & React Native · Python & TypeScript.
     </td>
     <td width="50%" valign="top">
       <strong>Built-in MCP</strong><br />
-      <sub><code>oxium mcp</code> serves compact semantic UI digests and live stubbing over stdio.</sub>
+      <sub><code>oxium mcp</code> serves compact semantic UI digests, live stubbing, and full <code>UiAutomation</code> parity actions over stdio.</sub>
     </td>
   </tr>
 </table>

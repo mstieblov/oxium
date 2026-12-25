@@ -19,7 +19,7 @@ description: Complete parameter reference for all 17 oxium mcp tools and 3 live 
 | `oxium_act` | Runs one quiescence-gated action or assertion (including gestures, coordinate actions, and `ime_action`), appends it to the spec draft, and optionally returns a post-action UI diff (`include_ui`). |
 | `oxium_act_batch` | Executes an ordered sequence of `oxium_act` steps in a single tool call to reduce LLM round-trips. |
 | `oxium_app_lifecycle` | Launches, terminates, clears, installs, uninstalls, activates, backgrounds, queries state, deep-links, or navigates back in the target app. |
-| `oxium_device_control` | Controls permissions, orientation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, and WebView contexts. |
+| `oxium_device_control` | Controls permissions (incl. multi-user), orientation, rotation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, WebView contexts, global actions, focus, node cache, frame stats, displays, and accessibility event waiting/streaming. |
 | `oxium_network_inspect` | Lists intercepted HTTP/HTTPS exchanges (auth headers redacted, status, latency, matched stub, bodies). |
 | `oxium_network_stub` | Registers or overrides a NetMock HTTP/HTTPS stub or ordered retry sequence. |
 | `oxium_network_conditions` | Sets, gets, or clears hermetic per-device network throttling (`offline`, `latency_ms`, bandwidth, packet loss). |
@@ -85,9 +85,17 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 | :--- | :--- | :--- |
 | `action` | `string` (**required**) | One of the supported actions or assertions listed below. |
 | `by` | `string` | Selector strategy: `"id"`, `"test_id"`, `"text"`, `"text_contains"`, `"label"`, `"placeholder"`, or `"role"`. |
-| `value` | `string` | Selector value (optional for `press_back`, `press_key`, and `rotary_scroll`). |
+| `value` | `string` | Selector value (optional for `press_back`, `press_key`, `press_key_combo`, `rotary_scroll`, `global_action`, `multi_touch_gesture`, `stylus_tap`, `hover_at`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`). |
 | `role_text` | `string` | Optional visible-text filter when `by` is `"role"`. |
-| `key` | `string` | Device key name for `press_key` or `focus_with_dpad`. |
+| `key` | `string` | Device key name for `press_key`, `press_key_combo`, or `focus_with_dpad`. |
+| `meta_state` | `integer` | Android `KeyEvent` `metaState` bitmask for `press_key_combo` (e.g. `4096` = `META_CTRL_ON`). |
+| `global_action` | `string` | System action for `global_action`: `"back"`, `"home"`, `"recents"`, `"notifications"`, `"quick_settings"`, `"power_dialog"`, `"toggle_split_screen"`, `"lock_screen"`, `"take_screenshot"`, or `"dismiss_notification_shade"`. |
+| `strokes` | `array<object>` | Array of finger strokes (`[{ points: [{ x, y, t_ms }] }]`) for `multi_touch_gesture` (capped at `<= 10` strokes, `<= 500` points/stroke, `t_ms <= 10000`). |
+| `pressure_percent` | `integer` | Optional stylus pressure (`1..=100`) for `stylus_tap`. |
+| `start`, `end` | `integer` | Selection indices for `set_selection`. |
+| `clipboard_op` | `string` | Node clipboard op for `clipboard_action`: `"copy"`, `"cut"`, or `"paste"`. |
+| `node_op` | `string` | Node semantic op for `node_action`: `"expand"`, `"collapse"`, `"dismiss"`, `"select"`, `"scroll_forward"`, or `"scroll_backward"`. |
+| `action_label` | `string` | Custom `AccessibilityAction` label (exact/case-insensitive) or numeric action ID for `custom_action`. |
 | `delta` | `integer` | Signed rotary scroll delta for `rotary_scroll` (Android `AXIS_SCROLL`: positive scrolls up, negative scrolls down). |
 | `max_steps` | `integer` | Max D-pad presses for `focus_with_dpad` (default `15`). |
 | `text` | `string` | Text to type or assert. |
@@ -135,7 +143,9 @@ Single `op`-dispatched tool for device controls and scenario simulation:
 - **Clipboard & keyboard:** `set_clipboard` (`text`), `get_clipboard`, `is_keyboard_visible`, `hide_keyboard`
 - **Files & media:** `push_file` (`local_path`, `remote_path`, `app_id`), `pull_file` (`remote_path`, `local_path`, `app_id`), `add_media` (`local_path`, `remote_dir`)
 - **WebView contexts:** `list_contexts`, `switch_context` (`context`)
-- **`UiAutomation` parity:** `perform_global_action` (`action`), `clear_cache`, `find_focus` (`kind`), `set_service_config` (`config`), `wait_for_idle` (`idle_timeout_ms`, `timeout_ms`), `set_rotation` (`rotation`), `frame_stats` (`stats_op`, `window_id`), `execute_and_wait_for_event` (`filter`, `timeout_ms`, `action_args`), `take_accessibility_events`, `list_displays`, `grant_permission_as_user` (`permission`, `user_id`, `app_id`), `revoke_permission_as_user` (`permission`, `user_id`, `app_id`)
+- **`UiAutomation` parity:** `perform_global_action` (`action`), `clear_cache`, `find_focus` (`kind`: `"input" \| "accessibility"`), `set_service_config` (`config`), `wait_for_idle` (`idle_timeout_ms`, `timeout_ms`), `set_rotation` (`rotation`: `"freeze_0" \| "freeze_90" \| "freeze_180" \| "freeze_270" \| "freeze_current" \| "unfreeze"`), `frame_stats` (`stats_op`: `"get_animation" \| "clear_animation" \| "get_content" \| "clear_content"`, optional `window_id`), `execute_and_wait_for_event` (`filter`, `timeout_ms`, optional inline `action_args`), `take_accessibility_events`, `list_displays`, `grant_permission_as_user` (`permission`, `user_id`, optional `app_id`), `revoke_permission_as_user` (`permission`, `user_id`, optional `app_id`).
+
+> **Hardening bounds:** `wait_for_idle` clamps `idle_timeout_ms` to `10..=10_000` and `timeout_ms` to `idle..=60_000`; `execute_and_wait_for_event` clamps `timeout_ms` to `50..=60_000`; `multi_touch_gesture` clamps to `<= 10` strokes, `<= 500` points/stroke, and `t_ms <= 10_000`. Streamed accessibility events (`stream_events: true`) are automatically disabled when the last client disconnects and ring-buffered at `1024` entries on the host.
 
 ---
 
