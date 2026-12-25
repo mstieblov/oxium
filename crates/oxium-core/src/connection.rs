@@ -280,6 +280,45 @@ impl AgentConnection {
         let raw = self.request_raw(Opcode::ListDisplays, &[], 3_000).await?;
         Ok(serde_json::from_slice(&raw)?)
     }
+
+    pub async fn get_rotation(&self) -> Result<String, TransportError> {
+        let raw = self.request_raw(Opcode::GetRotation, &[], 3_000).await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val
+            .get("orientation")
+            .and_then(|v| v.as_str())
+            .unwrap_or("portrait")
+            .to_owned())
+    }
+
+    pub async fn get_app_state(&self, app_id: Option<&str>) -> Result<String, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "app_id": app_id }))?;
+        let raw = self.request_raw(Opcode::GetAppState, &payload, 3_000).await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val
+            .get("state")
+            .and_then(|v| v.as_str())
+            .unwrap_or("not_running")
+            .to_owned())
+    }
+
+    pub async fn set_appearance(&self, dark: bool) -> Result<bool, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "dark": dark }))?;
+        let raw = self
+            .request_raw(Opcode::SetAppearance, &payload, 3_000)
+            .await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+    }
+
+    pub async fn reset_permission(&self, service: &str) -> Result<bool, TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "service": service }))?;
+        let raw = self
+            .request_raw(Opcode::ResetPermission, &payload, 3_000)
+            .await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
+    }
 }
 
 impl Drop for AgentConnection {

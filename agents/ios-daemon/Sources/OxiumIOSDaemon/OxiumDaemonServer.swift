@@ -30,6 +30,11 @@ public final class OxiumDaemonServer: @unchecked Sendable {
     public static let opGlobalAction: UInt16 = 0x0021
     public static let opFindFocus: UInt16 = 0x0023
     public static let opSetRotation: UInt16 = 0x0026
+    public static let opListDisplays: UInt16 = 0x0029
+    public static let opGetRotation: UInt16 = 0x002A
+    public static let opGetAppState: UInt16 = 0x002B
+    public static let opSetAppearance: UInt16 = 0x002C
+    public static let opResetPermission: UInt16 = 0x002D
     public static let opSetRecordMode: UInt16 = 0x0030
     public static let opEventTouchCaptured: UInt16 = 0x0100
 
@@ -305,6 +310,16 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             return try executeFindFocusRpc()
         case Self.opSetRotation:
             return try executeSetRotationRpc(payload)
+        case Self.opListDisplays:
+            return try executeListDisplaysRpc()
+        case Self.opGetRotation:
+            return try executeGetRotationRpc()
+        case Self.opGetAppState:
+            return try executeGetAppStateRpc(payload)
+        case Self.opSetAppearance:
+            return try executeSetAppearanceRpc(payload)
+        case Self.opResetPermission:
+            return try executeResetPermissionRpc(payload)
         case Self.opSetRecordMode:
             recordMode = !(payload.first == 0 || payload.isEmpty)
             #if canImport(Network)
@@ -427,6 +442,123 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let ok = false
         #endif
         return try JSONSerialization.data(withJSONObject: ["ok": ok, "rotation": rotation])
+    }
+
+    private func executeListDisplaysRpc() throws -> Data {
+        #if canImport(XCTest) && os(iOS)
+        let displays: [[String: Any]] = onMainThreadSync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let bundle = targetBundleId ?? ""
+            var out: [[String: Any]] = []
+            for (idx, screen) in XCUIScreen.screens.enumerated() {
+                let bounds = screen.screenshot().image.size
+                let win: [String: Any] = [
+                    "window_id": idx + 1,
+                    "window_type": "application",
+                    "layer": 0,
+                    "title": idx == 0 ? "MainScreen" : "ExternalScreen\(idx)",
+                    "package_name": bundle.isEmpty ? NSNull() : bundle,
+                    "bounds": [
+                        "x": 0,
+                        "y": 0,
+                        "w": Int(max(0, min(32767, bounds.width))),
+                        "h": Int(max(0, min(32767, bounds.height)))
+                    ],
+                    "focused": idx == 0,
+                    "active": idx == 0 && app.state == .runningForeground
+                ]
+                out.append(["display_id": idx, "windows": [win]])
+            }
+            return out
+        }
+        return try JSONSerialization.data(withJSONObject: displays)
+        #else
+        return try JSONSerialization.data(withJSONObject: [])
+        #endif
+    }
+
+    private func executeGetRotationRpc() throws -> Data {
+        #if canImport(XCTest) && os(iOS)
+        let orientation: String = onMainThreadSync {
+            switch XCUIDevice.shared.orientation {
+            case .portrait: return "portrait"
+            case .landscapeLeft: return "landscape_left"
+            case .portraitUpsideDown: return "portrait_upside_down"
+            case .landscapeRight: return "landscape_right"
+            default: return "portrait"
+            }
+        }
+        #else
+        let orientation = "portrait"
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["orientation": orientation])
+    }
+
+    private func executeGetAppStateRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let requestedId = (obj["app_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let bundleId = requestedId ?? targetBundleId
+        #if canImport(XCTest) && os(iOS)
+        let stateStr: String = onMainThreadSync {
+            let app = bundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            switch app.state {
+            case .runningForeground: return "running_in_foreground"
+            case .runningBackground, .runningBackgroundSuspended: return "running_in_background"
+            case .notRunning: return "not_running"
+            default: return "not_running"
+            }
+        }
+        #else
+        let stateStr = "not_running"
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["state": stateStr])
+    }
+
+    private func executeSetAppearanceRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let dark = (obj["dark"] as? Bool) ?? false
+        #if canImport(XCTest) && os(iOS)
+        let ok: Bool = onMainThreadSync {
+            if #available(iOS 15.0, *) {
+                XCUIDevice.shared.appearance = dark ? .dark : .light
+                return true
+            }
+            return false
+        }
+        #else
+        let ok = false
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["ok": ok])
+    }
+
+    private func executeResetPermissionRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let service = ((obj["service"] as? String) ?? "").lowercased()
+        #if canImport(XCTest) && os(iOS)
+        let ok: Bool = onMainThreadSync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let resource: XCUIProtectedResource?
+            switch service {
+            case "camera": resource = .camera
+            case "photos", "media": resource = .photos
+            case "location", "location_when_in_use", "location-always", "location_always": resource = .location
+            case "microphone", "audio": resource = .microphone
+            case "contacts": resource = .contacts
+            case "calendar": resource = .calendar
+            case "reminders": resource = .reminders
+            case "bluetooth": resource = .bluetooth
+            case "health": resource = .health
+            case "media_library": resource = .mediaLibrary
+            default: resource = nil
+            }
+            guard let res = resource else { return false }
+            app.resetAuthorizationStatus(for: res)
+            return true
+        }
+        #else
+        let ok = false
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["ok": ok, "service": service])
     }
 
     private func performIosGlobalAction(_ action: String) -> Bool {
@@ -1248,6 +1380,18 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let textInput = (actionObj["text"] as? String) ?? ""
         let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
         let imeAction = actionObj["ime_action"] as? String
+        let clipboardKind = (actionObj["action"] as? String) ?? ""
+        let targetQueryKey = target.testId ?? target.label ?? ""
+        // Resolve `drag_to` destination BEFORE entering `@MainActor` closure so `actionObj` is never sent across isolation boundaries (Swift 6 safe).
+        var dragDst: (x: Double, y: Double)? = nil
+        if op == "drag_to",
+           let dstSel = actionObj["target"] as? [String: Any],
+           let snap = try? captureArenaOnMainThread(),
+           let dstIdx = resolveSelector(snap: snap, sel: dstSel).first {
+            let dstNode = snap.nodes[dstIdx]
+            dragDst = (Double(dstNode.x) + Double(dstNode.w) / 2.0, Double(dstNode.y) + Double(dstNode.h) / 2.0)
+        }
+        let resolvedDragDst = dragDst
         onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
@@ -1265,41 +1409,49 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                 pt.press(forDuration: 0.02, thenDragTo: dst)
             case "pinch":
                 let scale = max(0.1, min(5.0, scalePct / 100.0))
-                let el = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", target.testId ?? "")).firstMatch
+                let el = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", targetQueryKey)).firstMatch
                 if el.exists {
                     el.pinch(withScale: CGFloat(scale), velocity: scale >= 1.0 ? 1.0 : -1.0)
                 }
             case "drag_to":
-                if let dstSel = actionObj["target"] as? [String: Any],
-                   let snap = try? captureArenaOnMainThread(),
-                   let dstIdx = resolveSelector(snap: snap, sel: dstSel).first {
-                    let dstNode = snap.nodes[dstIdx]
-                    let dstX = Double(dstNode.x) + Double(dstNode.w) / 2.0
-                    let dstY = Double(dstNode.y) + Double(dstNode.h) / 2.0
-                    let dst = origin.withOffset(CGVector(dx: dstX, dy: dstY))
+                if let d = resolvedDragDst {
+                    let dst = origin.withOffset(CGVector(dx: d.x, dy: d.y))
                     let holdSec = max(0.05, min(2.0, Double(durationMs) / 1000.0 * 0.25))
                     pt.press(forDuration: holdSec, thenDragTo: dst)
                 }
             case "set_value":
-                let queryKey = target.testId ?? target.label ?? ""
                 if let pos = Double(setValueStr) {
-                    let slider = !queryKey.isEmpty
-                        ? app.sliders.matching(NSPredicate(format: "identifier == %@ OR label == %@", queryKey, queryKey)).firstMatch
+                    let slider = !targetQueryKey.isEmpty
+                        ? app.sliders.matching(NSPredicate(format: "identifier == %@ OR label == %@", targetQueryKey, targetQueryKey)).firstMatch
                         : app.sliders.firstMatch
                     let targetSlider = slider.exists ? slider : app.sliders.firstMatch
                     if targetSlider.exists {
                         targetSlider.adjust(toNormalizedSliderPosition: CGFloat(max(0.0, min(1.0, pos))))
                     }
                 } else if !setValueStr.isEmpty {
-                    let wheel = app.pickerWheels.firstMatch
-                    if wheel.exists {
-                        wheel.adjust(toPickerWheelValue: setValueStr)
+                    let wheel = !targetQueryKey.isEmpty
+                        ? app.pickerWheels.matching(NSPredicate(format: "identifier == %@ OR label == %@", targetQueryKey, targetQueryKey)).firstMatch
+                        : app.pickerWheels.firstMatch
+                    let targetWheel = wheel.exists ? wheel : app.pickerWheels.firstMatch
+                    if targetWheel.exists {
+                        targetWheel.adjust(toPickerWheelValue: setValueStr)
                     }
                 }
             case "clipboard_action":
-                let kind = (actionObj["action"] as? String) ?? ""
                 pt.tap()
-                switch kind {
+                let menuLabel: String
+                switch clipboardKind {
+                case "copy": menuLabel = "Copy"
+                case "cut": menuLabel = "Cut"
+                case "paste": menuLabel = "Paste"
+                default: return
+                }
+                let menuItem = app.menuItems[menuLabel]
+                if menuItem.exists && menuItem.isHittable {
+                    menuItem.tap()
+                    return
+                }
+                switch clipboardKind {
                 case "copy":
                     app.typeKey("c", modifierFlags: .command)
                 case "cut":

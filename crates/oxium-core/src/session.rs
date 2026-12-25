@@ -600,9 +600,16 @@ impl OxiumSession {
                 Ok(())
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
+                if let Some(svc) = service {
+                    let normalized = normalize_permission_for_ios(svc);
+                    if self.agent.reset_permission(normalized).await.unwrap_or(false) {
+                        return Ok(());
+                    }
+                }
                 let u = udid.as_deref().ok_or_else(|| {
                     OxiumError::Unsupported(
-                        "reset_permissions requires an iOS Simulator UDID".to_owned(),
+                        "reset_permissions requires an iOS Simulator UDID or a single daemon-supported service"
+                            .to_owned(),
                     )
                 })?;
                 let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
@@ -651,9 +658,10 @@ impl OxiumSession {
                 Ok(DeviceOrientation::from_android_user_rotation(rot)
                     .unwrap_or(DeviceOrientation::Portrait))
             }
-            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
-                "get_orientation on iOS requires daemon orientation support (Phase 3)".to_owned(),
-            )),
+            RuntimeBackend::Ios { .. } => {
+                let raw = self.agent.get_rotation().await?;
+                Ok(DeviceOrientation::from_name(&raw).unwrap_or(DeviceOrientation::Portrait))
+            }
         }
     }
 
@@ -869,16 +877,20 @@ impl OxiumSession {
                 Ok(state)
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
-                let u = udid.as_deref().ok_or_else(|| {
-                    OxiumError::Unsupported(
-                        "get_app_state requires an iOS Simulator UDID".to_owned(),
-                    )
-                })?;
                 let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
-                if !ios.is_app_installed(u, bid).await? {
+                if let Some(u) = udid.as_deref()
+                    && !ios.is_app_installed(u, bid).await?
+                {
                     return Ok(AppState::NotInstalled);
                 }
-                Ok(AppState::NotRunning)
+                let raw = self.agent.get_app_state(Some(bid)).await?;
+                let state = match raw.as_str() {
+                    "running_in_foreground" => AppState::RunningInForeground,
+                    "running_in_background" => AppState::RunningInBackground,
+                    "not_installed" => AppState::NotInstalled,
+                    _ => AppState::NotRunning,
+                };
+                Ok(state)
             }
         }
     }
@@ -930,9 +942,13 @@ impl OxiumSession {
                 Ok(())
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
+                if self.agent.set_appearance(dark).await.unwrap_or(false) {
+                    return Ok(());
+                }
                 let u = udid.as_deref().ok_or_else(|| {
                     OxiumError::Unsupported(
-                        "set_appearance requires an iOS Simulator UDID".to_owned(),
+                        "set_appearance requires iOS 15+ daemon support or a Simulator UDID"
+                            .to_owned(),
                     )
                 })?;
                 ios.set_appearance(u, dark).await?;

@@ -648,6 +648,22 @@ where
                             let bytes = serde_json::to_vec(&displays).unwrap_or_default();
                             WireFrame::encode(Opcode::ListDisplays, req_id, flags::RESPONSE, &bytes)
                         }
+                        Opcode::GetRotation => {
+                            let bytes = serde_json::to_vec(&json!({ "orientation": "portrait" })).unwrap_or_default();
+                            WireFrame::encode(Opcode::GetRotation, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::GetAppState => {
+                            let bytes = serde_json::to_vec(&json!({ "state": "running_in_foreground" })).unwrap_or_default();
+                            WireFrame::encode(Opcode::GetAppState, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::SetAppearance => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::SetAppearance, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::ResetPermission => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::ResetPermission, req_id, flags::RESPONSE, &bytes)
+                        }
                         Opcode::ExecuteAction => {
                             match serde_json::from_slice::<ActionRequest>(&payload) {
                                 Ok(req) => {
