@@ -612,7 +612,9 @@ def test_mcp_stub_override_stateful_retry_codegen_and_hermetic_replay(tmp_path) 
         )
         gen_data = json.loads(gen_res["result"]["content"][0]["text"])
         assert gen_data["wiremock_stub_count"] == 2
-        assert 'expect(net).to_have_called("POST", "/v2/payments", times=2)' in gen_data["pytest_spec_code"]
+        assert "pytest_spec_code" not in gen_data
+        spec_code = spec_out.read_text(encoding="utf-8")
+        assert 'expect(net).to_have_called("POST", "/v2/payments", times=2)' in spec_code
 
         cfg_toml = tmp_path / "oxium.toml"
         cfg_toml.write_text(
