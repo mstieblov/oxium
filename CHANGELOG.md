@@ -5,6 +5,36 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-25
+
+### Added
+
+- **Token-Efficient MCP Server & Batching (`oxium-mcp`, `oxium-cli`):**
+  - Added `oxium_act_batch` to execute multiple quiescence-gated `oxium_act` steps in a single tool call, and optional `include_ui: "none" | "diff" | "full"` on both `oxium_act` and `oxium_act_batch` to avoid extra round-trips.
+  - Added optional filtering, bounding, and incremental diff parameters to `oxium_inspect_ui`: `only_interactive`, `text_contains`, `limit`, `include_bounds` (default `true`), `since_hash`, and `diff`.
+  - Added optional bounding and filtering parameters to `oxium_network_inspect`: `summary_only`, `url_contains`, `method`, `since_mono_ms`, `limit` (default `50`), `max_body_bytes` (default `4096`, `0` = unlimited, UTF-8 safe truncation with explicit `*_truncated` flags), and `include_ws`.
+  - Added `oxium mcp --profile <all|core>` (`McpProfile`) so users can expose the 13 core authoring tools (`core`) to reduce per-turn schema overhead while keeping all 17 tools enabled by default (`all`).
+  - Added `oxium_session_status` and `oxium_disconnect` tools for inspecting and closing the active session cleanly during manual debugging.
+  - Added `--workspace-root <DIR>` host path sandboxing across `config_path`, `write_spec_path`, `write_mocks_dir`, `app_path`, `local_path`, and `baseline_path`.
+  - Added `--read-only` mode to expose only the 7 non-mutating session/inspection tools when debugging alongside third-party MCP servers.
+  - Added optional `record` (default `true`) on `oxium_act` to skip recording exploratory manual steps.
+  - Added `include_code` (defaults to `false` when `write_spec_path` is provided, `true` otherwise) and `include_all_languages` (default `false`) to `oxium_generate_spec` so generated specs written to disk are not redundantly echoed back into LLM context.
+
+### Changed
+
+- **Compact MCP Responses (`oxium-mcp`):**
+  - Switched all MCP tool and resource JSON responses from `serde_json::to_string_pretty` to compact `serde_json::to_string`.
+  - Omitted `null` string fields, unused `node_idx`, and default booleans (`clickable: false`, `enabled: true`) from `build_compact_llm_ui_digest` while keeping `recommended_selector` and `bounds` intact by default.
+  - Removed duplicate enum aliases (`assert_visible`, `assert_not_visible`, `expect_not_checked`) from the `oxium_act` schema while continuing to accept them in `parse_tool_action` for backwards compatibility.
+  - Intentionally kept `oxium_screenshot` full-resolution PNG output unchanged to avoid lossy visual regression.
+
+### Fixed
+
+- **MCP Hardening & Redaction (`oxium-mcp`):**
+  - Applied `[network].redact_headers` redaction and default bounds to the `oxium://network/exchanges` resource via the shared `format_redacted_exchanges` helper.
+  - Redacted sensitive JSON keys (`access_token`, `refresh_token`, `id_token`, `token`, `password`, `passwd`, `secret`, `client_secret`, `api_key`, `apikey`, `authorization`, `cookie`, `set-cookie`, `private_key`, `session_id`, `jwt`, and `_*` suffixes) recursively inside HTTP request/response and WebSocket JSON payloads before truncation.
+  - Bounded newline-delimited JSON-RPC frames to `16 MiB`, capped `oxium_act_batch` at `100` steps, ring-buffered `verified_steps` at `500` entries, and eliminated `.unwrap()` calls in non-test code.
+
 ## [0.6.0] - 2026-12-24
 
 ### Fixed

@@ -1,20 +1,23 @@
 ---
 title: MCP Tools & Resources
-description: Complete parameter reference for all 14 oxium mcp tools and 3 live MCP resources.
+description: Complete parameter reference for all 17 oxium mcp tools and 3 live MCP resources.
 ---
 
-`oxium mcp` exposes **14 tools** and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs.
+`oxium mcp` exposes **17 tools** (or **13 core tools** with `--profile core`, **7 inspection/session tools** with `--read-only`) and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs. All JSON responses are emitted in compact form to minimize token usage. Pass `--workspace-root <DIR>` to sandbox host file reads/writes when pairing Oxium with third-party MCP servers.
 
 ## Tools Overview
 
 | Tool | What it does |
 | :--- | :--- |
 | `oxium_session_connect` | Connects to `"virtual"`, `"android"`, or `"ios"` and starts the isolated NetMock proxy. |
+| `oxium_session_status` | Reports connection status, device metadata, network mode, active profile, read-only state, and recorded step count. |
+| `oxium_disconnect` | Disconnects the active session and clears recorded steps and cached UI snapshots. |
 | `oxium_inspect_ui` | Captures the `FlatUiNode` arena and returns visible elements with `recommended_selector` hints. |
 | `oxium_query_element` | Queries a single selector against the live arena and returns state flags, text, label, count, and bounds. |
 | `oxium_screenshot` | Returns a live device screenshot as multimodal `image/png` content. |
 | `oxium_compare_screenshot` | Compares a live screenshot against a baseline PNG path (creates baseline if missing). |
-| `oxium_act` | Runs one quiescence-gated action or assertion (including gestures, coordinate actions, and `ime_action`) and appends it to the spec draft. |
+| `oxium_act` | Runs one quiescence-gated action or assertion (including gestures, coordinate actions, and `ime_action`), appends it to the spec draft, and optionally returns a post-action UI diff (`include_ui`). |
+| `oxium_act_batch` | Executes an ordered sequence of `oxium_act` steps in a single tool call to reduce LLM round-trips. |
 | `oxium_app_lifecycle` | Launches, terminates, clears, installs, uninstalls, activates, backgrounds, queries state, deep-links, or navigates back in the target app. |
 | `oxium_device_control` | Controls permissions, orientation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, and WebView contexts. |
 | `oxium_network_inspect` | Lists intercepted HTTP/HTTPS exchanges (auth headers redacted, status, latency, matched stub, bodies). |
@@ -41,7 +44,15 @@ Connects Oxium to a device target and initializes its per-session NetMock HTTPS 
 
 ### `oxium_inspect_ui`
 
-Takes no parameters. Captures the current `FlatUiNode` binary arena and returns compact visible nodes, each with a pre-computed `recommended_selector` (`app.id("...")`, `app.label("...")`, `app.role("button", text="...")`) plus the current `XXH3` layout hash. When set, elements also include compact boolean flags: `checked`, `focused`, `busy_loading`, and `web_content`.
+Captures the current `FlatUiNode` binary arena and returns compact visible nodes, each with a pre-computed `recommended_selector` (`app.id("...")`, `app.label("...")`, `app.role("button", text="...")`) plus the current `XXH3` layout hash. Null string fields and default booleans (`clickable: false`, `enabled: true`) are omitted; when set, elements include `clickable`, `enabled: false`, `checked`, `focused`, `busy_loading`, and `web_content`.
+
+Optional parameters:
+- `only_interactive` (`boolean`, default `false`): Only return clickable/input/toggle elements.
+- `text_contains` (`string`): Case-insensitive filter across `test_id`, `text`, `label`, and `placeholder`.
+- `limit` (`integer`): Maximum elements to return (sets `truncated: true` and `total_matching` when capped).
+- `include_bounds` (`boolean`, default `true`): Set `false` to omit `[x, y, w, h]` bounds.
+- `since_hash` (`string`): Returns `{ "unchanged": true, "quiescence_hash": "..." }` if unchanged.
+- `diff` (`boolean`, default `false`): Returns only `added`, `changed`, and `removed` elements since the last snapshot.
 
 Use this as your primary way to inspect screens. It runs in a few milliseconds and uses a fraction of the tokens a raw XML dump or image costs.
 
@@ -93,6 +104,8 @@ Runs a single action or assertion on-device after waiting for the 3-frame `XXH3`
 | `duration_ms` | `integer` | Gesture or long-press duration in milliseconds. |
 | `max_swipes` | `integer` | Maximum swipe attempts for `scroll_until_visible`. |
 | `timeout_ms` | `integer` | Per-action timeout override in milliseconds. |
+| `record` | `boolean` | Set `false` during manual debugging to skip appending to the spec draft (default `true`). |
+| `include_ui` | `"none" \| "diff" \| "full"` | Optionally include post-action UI diff or full digest (default `"none"`). |
 
 **Supported `action` values:**
 - Interactions: `tap`, `double_tap`, `type_text`, `clear_text`, `long_press`, `swipe`, `scroll_until_visible`, `pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, `press_back`, `press_key`, `rotary_scroll`, `focus_with_dpad`
@@ -127,9 +140,29 @@ Single `op`-dispatched tool for device controls and scenario simulation:
 
 ## Network Mocking & WebSockets
 
+### `oxium_act_batch`
+
+Executes a sequence of quiescence-gated `oxium_act` argument objects in a single tool call to reduce LLM round-trips.
+
+| Parameter | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `steps` | `array<object>` (**required**) | — | Ordered list of `oxium_act` argument objects. |
+| `stop_on_error` | `boolean` | `true` | Stop executing remaining steps on the first failure. |
+| `include_ui` | `"none" \| "diff" \| "full"` | `"none"` | Optionally attach the post-batch UI diff or full digest. |
+
 ### `oxium_network_inspect`
 
-Takes no parameters. Returns every HTTP/HTTPS exchange captured by Oxium's NetMock proxy in the current scope: method, URL, status code, latency, matched stub name, request/response bodies, and redacted headers.
+Returns HTTP/HTTPS exchanges captured by Oxium's NetMock proxy in the current scope (headers redacted, bodies UTF-8 safely truncated by `max_body_bytes` with explicit `*_truncated` flags).
+
+| Parameter | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `summary_only` | `boolean` | `false` | Omit headers and bodies for a compact listing. |
+| `url_contains` | `string` | optional | Case-insensitive URL substring filter. |
+| `method` | `string` | optional | Filter by HTTP method. |
+| `since_mono_ms` | `integer` | optional | Only return exchanges at or after this monotonic timestamp. |
+| `limit` | `integer` | `50` | Maximum most-recent exchanges / WebSocket frames to return. |
+| `max_body_bytes` | `integer` | `4096` | Max bytes per request/response body (`0` = unlimited). |
+| `include_ws` | `boolean` | `true` | Include captured WebSocket frames. |
 
 ### `oxium_network_stub`
 
@@ -188,6 +221,8 @@ Correlates all verified UI actions and captured NetMock exchanges into a ready-t
 | `language` | `"python" \| "typescript"` | `"python"` | Output language (`pytest` or `Vitest`). |
 | `write_spec_path` | `string` | optional | File path to write the spec (e.g. `"tests/test_login.py"` or `"tests/login.test.ts"`). |
 | `write_mocks_dir` | `string` | optional | Directory for generated NetMock JSON mappings. |
+| `include_code` | `boolean` | auto | Return generated code/mappings inline (defaults to `false` when `write_spec_path` is provided, `true` otherwise). |
+| `include_all_languages` | `boolean` | `false` | When `include_code` is `true`, return both Python and TypeScript specs instead of only the requested `language`. |
 
 ### `oxium_reset_scope`
 
