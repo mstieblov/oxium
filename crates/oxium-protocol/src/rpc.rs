@@ -632,6 +632,9 @@ pub struct ActionRequest {
     pub quiescence_mode: QuiescenceMode,
     #[serde(default = "default_visual_settle_cap_ms")]
     pub visual_settle_cap_ms: u64,
+    /// Optional Android API 33+ flag passed to `UiAutomation.injectInputEvent(event, sync, waitForAnimations)`.
+    #[serde(default)]
+    pub wait_for_animations: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

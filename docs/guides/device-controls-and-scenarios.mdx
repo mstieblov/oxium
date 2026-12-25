@@ -129,7 +129,7 @@ def test_landscape_layout(app):
     app.set_orientation("portrait")
 ```
 
-> On Android, `set_orientation` disables auto-rotation (`accelerometer_rotation 0`) and updates `user_rotation` (`0..=3`). On iOS, host-only `simctl` does not expose rotation; Oxium returns a typed `Unsupported` error until daemon-side rotation is enabled.
+> On Android, `set_orientation` disables auto-rotation (`accelerometer_rotation 0`) and updates `user_rotation` (`0..=3`). On iOS, `set_orientation` and `get_orientation` read/write `XCUIDevice.shared.orientation` directly via `OxiumDaemonServer.swift`.
 
 ---
 
@@ -333,15 +333,15 @@ Oxium's Android `app_process` micro-daemon implements full `android.app.UiAutoma
 
 | Capability | Android (ADB) | iOS Simulator (`simctl`) | VirtualLoopback |
 | :--- | :---: | :---: | :---: |
-| Permissions (`oxium.toml`, `grant`, `revoke`, `reset`) | ✅ `pm grant/revoke/reset-permissions` | ✅ `simctl privacy` | ✅ |
+| Permissions (`oxium.toml`, `grant`, `revoke`, `reset`) | ✅ `pm grant/revoke/reset-permissions` | ✅ `simctl privacy` + daemon `resetAuthorizationStatus(for:)` | ✅ |
 | In-app Allow / Deny dialogs | ✅ UI locators (`UID 2000`) | ✅ UI locators | ✅ |
 | File push / pull (`push_file`, `pull_file`) | ✅ Pure-Rust `SYNC` | ✅ App data container | ✅ |
 | Media seeding (`add_media`) | ✅ `SYNC` + `MEDIA_SCANNER` | ✅ `simctl addmedia` | ✅ |
-| Orientation (`set_orientation`, `get_orientation`) | ✅ `user_rotation` | ⚠️ `Unsupported` (daemon pending) | ✅ |
-| App lifecycle (`send_to_background`, `activate`, `uninstall`, `is_installed`, `app_state`) | ✅ | ✅ (except `send_to_background` daemon) | ✅ |
+| Orientation (`set_orientation`, `get_orientation`) | ✅ `user_rotation` | ✅ Both (`XCUIDevice.shared.orientation`) | ✅ |
+| App lifecycle (`send_to_background`, `activate`, `uninstall`, `is_installed`, `app_state`) | ✅ | ✅ (via `XCUIDevice.press(.home)` + `simctl`) | ✅ |
 | Device metadata (`platform`, `os_version`, `screen_width`, `screen_height`, `agent_version`) | ✅ | ✅ | ✅ |
 | Network conditions (`offline`, `latency_ms`, bandwidth, packet loss) | ✅ NetMock proxy | ✅ NetMock proxy | ✅ |
-| Appearance (`dark` / `light`) | ✅ `cmd uimode night` | ✅ `simctl ui appearance` | ✅ |
+| Appearance (`dark` / `light`) | ✅ `cmd uimode night` | ✅ `XCUIDevice.shared.appearance` (iOS 15+) + `simctl` fallback | ✅ |
 | Font scale / Locale / Timezone | ✅ | ⚠️ `Unsupported` at runtime | ✅ |
 | Geolocation (`set_location`, `clear_location`) | ⚠️ `Unsupported` (emu console pending) | ✅ `simctl location` | ✅ |
 | Push notifications (`send_push_notification`) | ⚠️ `Unsupported` (FCM hook pending) | ✅ `simctl push` | ✅ |
@@ -351,15 +351,15 @@ Oxium's Android `app_process` micro-daemon implements full `android.app.UiAutoma
 | Clipboard (`get_clipboard`, `set_clipboard`) | ⚠️ `Unsupported` (daemon pending) | ✅ `simctl pbcopy/pbpaste` | ✅ |
 | Keyboard (`is_keyboard_visible`, `hide_keyboard`) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ |
 | Element queries (`info`, `text`, `is_visible`, `is_enabled`, `is_checked`, `count`, `bounds`) | ✅ Live arena | ✅ Live arena | ✅ |
-| Gestures (`pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `ime_action`) | ✅ On-device (`Main.kt`) | Protocol + codegen ready* | ✅ |
-| `UiAutomation` global actions (`perform_global_action`) | ✅ All 10 `GLOBAL_ACTION_*` | ⚠️ `Unsupported` | ✅ |
-| Focus, cache & multi-display (`find_focus`, `clear_cache`, `list_displays`) | ✅ (`API 30–33+` fallbacks) | ⚠️ `Unsupported` | ✅ |
-| Rotation freeze/unfreeze (`set_rotation`) & `wait_for_idle` | ✅ | ⚠️ `Unsupported` | ✅ |
-| Accessibility events (`execute_and_wait_for_event`, `take_accessibility_events`, `set_service_config`) | ✅ | ⚠️ `Unsupported` | ✅ |
-| Frame stats (`frame_stats`: animation & content) | ✅ | ⚠️ `Unsupported` | ✅ |
+| Gestures (`pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `ime_action`) | ✅ On-device (`Main.kt`) | ✅ On-device (`OxiumDaemonServer.swift`) | ✅ |
+| `UiAutomation` global actions (`perform_global_action`) | ✅ All 10 `GLOBAL_ACTION_*` | ⚠️ `home` & `back` only (`XCUIDevice`) | ✅ |
+| Focus, cache & multi-display (`find_focus`, `clear_cache`, `list_displays`) | ✅ (`API 30–33+` fallbacks) | ⚠️ `find_focus` + `list_displays` (`XCUIScreen.screens`); no `clear_cache` in XCTest | ✅ |
+| Rotation freeze/unfreeze (`set_rotation`) & `wait_for_idle` | ✅ | ⚠️ `freeze_0/90/180/270` only (no XCTest `unfreeze`/`waitForIdle`) | ✅ |
+| Accessibility events (`execute_and_wait_for_event`, `take_accessibility_events`, `set_service_config`) | ✅ | ⚠️ `Unsupported` (no XCTest global event stream) | ✅ |
+| Frame stats (`frame_stats`: animation & content) | ✅ | ⚠️ `Unsupported` (no XCTest frame stats API) | ✅ |
 | Multi-user permissions (`grant_permission_as_user`, `revoke_permission_as_user`) | ✅ `pm --user <uid>` | ⚠️ `Unsupported` | ✅ |
-| Key combos, multi-touch, stylus & hover (`press_key_combo`, `multi_touch_gesture`, `stylus_tap`, `hover_at`) | ✅ | Protocol ready* | ✅ |
-| Node actions (`set_selection`, `copy`, `cut`, `paste`, `expand`, `collapse`, `dismiss`, `select`, `scroll_forward/backward`, `custom_action`) | ✅ | Protocol ready* | ✅ |
+| Key combos, multi-touch, stylus & hover (`press_key_combo`, `multi_touch_gesture`, `stylus_tap`, `hover_at`) | ✅ | ⚠️ `press_key_combo` (`typeKey`) only; no N-finger/stylus/hover in XCTest | ✅ |
+| Node actions (`set_selection`, `copy`, `cut`, `paste`, `expand`, `collapse`, `dismiss`, `select`, `scroll_forward/backward`, `custom_action`) | ✅ | ⚠️ `copy`/`cut`/`paste` (`clipboard_action`) only | ✅ |
 | Screenshot baseline (`to_match_screenshot`) | ✅ | ✅ | ✅ |
 | WebView context discovery (`contexts`, `switch_context`) | ✅ `@webview_devtools_remote_*` | `["NATIVE"]` only | ✅ |
 

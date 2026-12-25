@@ -5,6 +5,23 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- **iOS `XCTest` Daemon Parity (`agents/ios-daemon`, `oxium-protocol`, `oxium-core`):**
+  - Added opcodes `GlobalAction (0x0021)` (`home` / `back`), `FindFocus (0x0023)`, `SetRotation (0x0026)`, `ListDisplays (0x0029)` (`XCUIScreen.screens`), `GetRotation (0x002A)` (`XCUIDevice.orientation`), `GetAppState (0x002B)` (`XCUIApplication.state`), `SetAppearance (0x002C)` (`XCUIDevice.appearance`, iOS 15+), and `ResetPermission (0x002D)` (`XCUIApplication.resetAuthorizationStatus(for:)`).
+  - Added `drag_to` (Swift 6 `Sendable`-safe destination resolution), `press_key` (`home`, `volume_up`, `volume_down`, `back`, `enter`), `press_key_combo` (`XCUIElement.typeKey(_:modifierFlags:)`), `clipboard_action` (edit-menu `Copy`/`Cut`/`Paste` with `typeKey` and `UIPasteboard` fallback), and `pickerWheel` matching in `set_value`.
+  - Fixed `set_value` slider lookup to match by `target.testId` / `target.label` instead of blindly selecting `app.sliders.firstMatch`.
+  - Expanded `hide_keyboard` button matching (`Done`, `return`, `Search`, `Go`, `Send`, `Next`, `Dismiss`, `Hide keyboard`).
+  - Wired `OxiumSession::set_orientation`, `get_orientation`, `get_app_state`, `set_appearance`, `reset_permissions`, and `send_to_background` to the iOS daemon RPCs (with Simulator `simctl` fallbacks where applicable).
+  - Updated Platform Support Matrix, protocol reference, and device-control docs with verified `XCTest` capabilities and explicit limitations.
+
+- **Android `UiAutomation` Remaining Gaps (`agents/android-daemon`, `oxium-protocol`, `oxium-core`):**
+  - Added optional `display_id` targeting to `OP_CAPTURE_ARENA` (`OxiumSession::capture_arena_for_display`) using `UiAutomation.getWindowsOnAllDisplays()` on API 30+.
+  - Added `wait_for_animations: bool` (default `false`) to `ActionRequest` and threaded it into `UiAutomation.injectInputEvent(event, sync, waitForAnimations)` (API 33+ reflection fallback) via `ThreadLocal` in `Main.kt`.
+  - Rebuilt and synced `crates/oxium-core/assets/oxium-agent.dex`.
+
 ## [0.8.1] - 2026-12-25
 
 ### Added

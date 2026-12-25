@@ -600,9 +600,16 @@ impl OxiumSession {
                 Ok(())
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
+                if let Some(svc) = service {
+                    let normalized = normalize_permission_for_ios(svc);
+                    if self.agent.reset_permission(normalized).await.unwrap_or(false) {
+                        return Ok(());
+                    }
+                }
                 let u = udid.as_deref().ok_or_else(|| {
                     OxiumError::Unsupported(
-                        "reset_permissions requires an iOS Simulator UDID".to_owned(),
+                        "reset_permissions requires an iOS Simulator UDID or a single daemon-supported service"
+                            .to_owned(),
                     )
                 })?;
                 let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
@@ -624,9 +631,21 @@ impl OxiumSession {
                     .await?;
                 Ok(())
             }
-            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
-                "set_orientation on iOS requires daemon orientation support (Phase 3)".to_owned(),
-            )),
+            RuntimeBackend::Ios { .. } => {
+                let cmd = match orientation {
+                    DeviceOrientation::Portrait => RotationCommand::Freeze0,
+                    DeviceOrientation::LandscapeLeft => RotationCommand::Freeze90,
+                    DeviceOrientation::PortraitUpsideDown => RotationCommand::Freeze180,
+                    DeviceOrientation::LandscapeRight => RotationCommand::Freeze270,
+                };
+                let ok = self.agent.set_rotation(cmd).await?;
+                if !ok {
+                    return Err(OxiumError::Unsupported(
+                        "iOS daemon rejected set_rotation request".to_owned(),
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 
@@ -639,9 +658,10 @@ impl OxiumSession {
                 Ok(DeviceOrientation::from_android_user_rotation(rot)
                     .unwrap_or(DeviceOrientation::Portrait))
             }
-            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
-                "get_orientation on iOS requires daemon orientation support (Phase 3)".to_owned(),
-            )),
+            RuntimeBackend::Ios { .. } => {
+                let raw = self.agent.get_rotation().await?;
+                Ok(DeviceOrientation::from_name(&raw).unwrap_or(DeviceOrientation::Portrait))
+            }
         }
     }
 
@@ -764,10 +784,24 @@ impl OxiumSession {
                 }
                 Ok(())
             }
-            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
-                "send_to_background on iOS requires daemon home/background support (Phase 3)"
-                    .to_owned(),
-            )),
+            RuntimeBackend::Ios { ios, udid, .. } => {
+                let ok = self.agent.global_action(GlobalActionKind::Home).await?;
+                if !ok {
+                    return Err(OxiumError::Unsupported(
+                        "iOS daemon rejected global_action 'home' for send_to_background"
+                            .to_owned(),
+                    ));
+                }
+                if let Some(ms) = duration_ms {
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    if let Some(u) = udid {
+                        let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
+                        let proxy_url = self.proxy.proxy_url();
+                        ios.launch_app(u, bid, Some(&proxy_url)).await?;
+                    }
+                }
+                Ok(())
+            }
         }
     }
 
@@ -843,16 +877,20 @@ impl OxiumSession {
                 Ok(state)
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
-                let u = udid.as_deref().ok_or_else(|| {
-                    OxiumError::Unsupported(
-                        "get_app_state requires an iOS Simulator UDID".to_owned(),
-                    )
-                })?;
                 let bid = app_id.unwrap_or(&self.config.app.ios.bundle_id);
-                if !ios.is_app_installed(u, bid).await? {
+                if let Some(u) = udid.as_deref()
+                    && !ios.is_app_installed(u, bid).await?
+                {
                     return Ok(AppState::NotInstalled);
                 }
-                Ok(AppState::NotRunning)
+                let raw = self.agent.get_app_state(Some(bid)).await?;
+                let state = match raw.as_str() {
+                    "running_in_foreground" => AppState::RunningInForeground,
+                    "running_in_background" => AppState::RunningInBackground,
+                    "not_installed" => AppState::NotInstalled,
+                    _ => AppState::NotRunning,
+                };
+                Ok(state)
             }
         }
     }
@@ -904,9 +942,13 @@ impl OxiumSession {
                 Ok(())
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
+                if self.agent.set_appearance(dark).await.unwrap_or(false) {
+                    return Ok(());
+                }
                 let u = udid.as_deref().ok_or_else(|| {
                     OxiumError::Unsupported(
-                        "set_appearance requires an iOS Simulator UDID".to_owned(),
+                        "set_appearance requires iOS 15+ daemon support or a Simulator UDID"
+                            .to_owned(),
                     )
                 })?;
                 ios.set_appearance(u, dark).await?;
@@ -1459,6 +1501,7 @@ impl OxiumSession {
             quiescence_frames: self.config.project.quiescence_frames,
             quiescence_mode: self.config.project.quiescence_mode,
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
+            wait_for_animations: false,
         });
         let req = WaitForEventRequest {
             action: action_req,
@@ -1532,6 +1575,14 @@ impl OxiumSession {
 
     pub async fn capture_arena(&self) -> Result<UiArenaSnapshot, OxiumError> {
         Ok(self.agent.capture_arena().await?)
+    }
+
+    /// Captures the UI arena for a specific display ID (`UiAutomation.getWindowsOnAllDisplays`, Android API 30+).
+    pub async fn capture_arena_for_display(
+        &self,
+        display_id: i32,
+    ) -> Result<UiArenaSnapshot, OxiumError> {
+        Ok(self.agent.capture_arena_for_display(display_id).await?)
     }
 
     pub async fn capture_screenshot(&self) -> Result<Vec<u8>, OxiumError> {
@@ -1703,6 +1754,7 @@ impl OxiumSession {
             quiescence_frames: self.config.project.quiescence_frames,
             quiescence_mode: self.config.project.quiescence_mode,
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
+            wait_for_animations: false,
         };
         let resp = self.agent.execute_action(&req).await?;
         self.wait_network_quiescence(self.config.network.idle_post_action_ms)

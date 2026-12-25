@@ -27,6 +27,14 @@ public final class OxiumDaemonServer: @unchecked Sendable {
     public static let opCaptureArena: UInt16 = 0x0010
     public static let opCaptureScreenshot: UInt16 = 0x0011
     public static let opExecuteAction: UInt16 = 0x0020
+    public static let opGlobalAction: UInt16 = 0x0021
+    public static let opFindFocus: UInt16 = 0x0023
+    public static let opSetRotation: UInt16 = 0x0026
+    public static let opListDisplays: UInt16 = 0x0029
+    public static let opGetRotation: UInt16 = 0x002A
+    public static let opGetAppState: UInt16 = 0x002B
+    public static let opSetAppearance: UInt16 = 0x002C
+    public static let opResetPermission: UInt16 = 0x002D
     public static let opSetRecordMode: UInt16 = 0x0030
     public static let opEventTouchCaptured: UInt16 = 0x0100
 
@@ -296,6 +304,22 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             return try capturePngScreenshotOnMainThread()
         case Self.opExecuteAction:
             return try executeAtomicActionJson(payload)
+        case Self.opGlobalAction:
+            return try executeGlobalActionRpc(payload)
+        case Self.opFindFocus:
+            return try executeFindFocusRpc()
+        case Self.opSetRotation:
+            return try executeSetRotationRpc(payload)
+        case Self.opListDisplays:
+            return try executeListDisplaysRpc()
+        case Self.opGetRotation:
+            return try executeGetRotationRpc()
+        case Self.opGetAppState:
+            return try executeGetAppStateRpc(payload)
+        case Self.opSetAppearance:
+            return try executeSetAppearanceRpc(payload)
+        case Self.opResetPermission:
+            return try executeResetPermissionRpc(payload)
         case Self.opSetRecordMode:
             recordMode = !(payload.first == 0 || payload.isEmpty)
             #if canImport(Network)
@@ -354,9 +378,235 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             "os_version": "iOS \(systemVer)",
             "screen_width": w,
             "screen_height": h,
-            "agent_version": "0.2.0"
+            "agent_version": "0.3.0"
         ]
         return try JSONSerialization.data(withJSONObject: dict)
+    }
+
+    private func executeGlobalActionRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let action = ((obj["action"] as? String) ?? "").lowercased()
+        let ok = performIosGlobalAction(action)
+        return try JSONSerialization.data(withJSONObject: ["ok": ok, "action": action])
+    }
+
+    private func executeFindFocusRpc() throws -> Data {
+        let snap = try captureArenaOnMainThread()
+        if let n = snap.nodes.first(where: { $0.isVisible && $0.isFocused }) {
+            let dict: [String: Any] = [
+                "found": true,
+                "test_id": n.testId as Any? ?? NSNull(),
+                "label": n.label as Any? ?? NSNull(),
+                "text": n.text as Any? ?? NSNull(),
+                "role": Self.roleSnakeName(n.role),
+                "bounds": ["x": n.x, "y": n.y, "w": n.w, "h": n.h],
+                "window_id": NSNull()
+            ]
+            return try JSONSerialization.data(withJSONObject: dict)
+        }
+        let empty: [String: Any] = [
+            "found": false,
+            "test_id": NSNull(),
+            "label": NSNull(),
+            "text": NSNull(),
+            "role": NSNull(),
+            "bounds": NSNull(),
+            "window_id": NSNull()
+        ]
+        return try JSONSerialization.data(withJSONObject: empty)
+    }
+
+    private func executeSetRotationRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let rotation = ((obj["rotation"] as? String) ?? "").lowercased()
+        #if canImport(XCTest) && os(iOS)
+        let ok: Bool = onMainThreadSync {
+            switch rotation {
+            case "freeze_0", "0", "portrait":
+                XCUIDevice.shared.orientation = .portrait
+                return true
+            case "freeze_90", "90", "landscape", "landscape_left":
+                XCUIDevice.shared.orientation = .landscapeLeft
+                return true
+            case "freeze_180", "180", "portrait_upside_down", "reverse_portrait":
+                XCUIDevice.shared.orientation = .portraitUpsideDown
+                return true
+            case "freeze_270", "270", "landscape_right", "reverse_landscape":
+                XCUIDevice.shared.orientation = .landscapeRight
+                return true
+            default:
+                return false
+            }
+        }
+        #else
+        let ok = false
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["ok": ok, "rotation": rotation])
+    }
+
+    private func executeListDisplaysRpc() throws -> Data {
+        #if canImport(XCTest) && os(iOS)
+        let displays: [[String: Any]] = onMainThreadSync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let bundle = targetBundleId ?? ""
+            var out: [[String: Any]] = []
+            for (idx, screen) in XCUIScreen.screens.enumerated() {
+                let bounds = screen.screenshot().image.size
+                let win: [String: Any] = [
+                    "window_id": idx + 1,
+                    "window_type": "application",
+                    "layer": 0,
+                    "title": idx == 0 ? "MainScreen" : "ExternalScreen\(idx)",
+                    "package_name": bundle.isEmpty ? NSNull() : bundle,
+                    "bounds": [
+                        "x": 0,
+                        "y": 0,
+                        "w": Int(max(0, min(32767, bounds.width))),
+                        "h": Int(max(0, min(32767, bounds.height)))
+                    ],
+                    "focused": idx == 0,
+                    "active": idx == 0 && app.state == .runningForeground
+                ]
+                out.append(["display_id": idx, "windows": [win]])
+            }
+            return out
+        }
+        return try JSONSerialization.data(withJSONObject: displays)
+        #else
+        return try JSONSerialization.data(withJSONObject: [])
+        #endif
+    }
+
+    private func executeGetRotationRpc() throws -> Data {
+        #if canImport(XCTest) && os(iOS)
+        let orientation: String = onMainThreadSync {
+            switch XCUIDevice.shared.orientation {
+            case .portrait: return "portrait"
+            case .landscapeLeft: return "landscape_left"
+            case .portraitUpsideDown: return "portrait_upside_down"
+            case .landscapeRight: return "landscape_right"
+            default: return "portrait"
+            }
+        }
+        #else
+        let orientation = "portrait"
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["orientation": orientation])
+    }
+
+    private func executeGetAppStateRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let requestedId = (obj["app_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let bundleId = requestedId ?? targetBundleId
+        #if canImport(XCTest) && os(iOS)
+        let stateStr: String = onMainThreadSync {
+            let app = bundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            switch app.state {
+            case .runningForeground: return "running_in_foreground"
+            case .runningBackground, .runningBackgroundSuspended: return "running_in_background"
+            case .notRunning: return "not_running"
+            default: return "not_running"
+            }
+        }
+        #else
+        let stateStr = "not_running"
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["state": stateStr])
+    }
+
+    private func executeSetAppearanceRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let dark = (obj["dark"] as? Bool) ?? false
+        #if canImport(XCTest) && os(iOS)
+        let ok: Bool = onMainThreadSync {
+            if #available(iOS 15.0, *) {
+                XCUIDevice.shared.appearance = dark ? .dark : .light
+                return true
+            }
+            return false
+        }
+        #else
+        let ok = false
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["ok": ok])
+    }
+
+    private func executeResetPermissionRpc(_ payload: Data) throws -> Data {
+        let obj = (try? JSONSerialization.jsonObject(with: payload) as? [String: Any]) ?? [:]
+        let service = ((obj["service"] as? String) ?? "").lowercased()
+        #if canImport(XCTest) && os(iOS)
+        let ok: Bool = onMainThreadSync {
+            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+            let resource: XCUIProtectedResource?
+            switch service {
+            case "camera": resource = .camera
+            case "photos", "media": resource = .photos
+            case "location", "location_when_in_use", "location-always", "location_always": resource = .location
+            case "microphone", "audio": resource = .microphone
+            case "contacts": resource = .contacts
+            case "calendar": resource = .calendar
+            case "reminders": resource = .reminders
+            case "bluetooth": resource = .bluetooth
+            case "health": resource = .health
+            case "media_library": resource = .mediaLibrary
+            default: resource = nil
+            }
+            guard let res = resource else { return false }
+            app.resetAuthorizationStatus(for: res)
+            return true
+        }
+        #else
+        let ok = false
+        #endif
+        return try JSONSerialization.data(withJSONObject: ["ok": ok, "service": service])
+    }
+
+    private func performIosGlobalAction(_ action: String) -> Bool {
+        #if canImport(XCTest) && os(iOS)
+        switch action {
+        case "home":
+            onMainThreadSync { XCUIDevice.shared.press(.home) }
+            return true
+        case "back":
+            let size = onMainThreadSync { self.resolveMainScreenSize() }
+            performIosBack(screenWidth: Double(size.width), screenHeight: Double(size.height))
+            return true
+        default:
+            return false
+        }
+        #else
+        return false
+        #endif
+    }
+
+    private func performIosDeviceKey(_ key: String) -> Bool {
+        #if canImport(XCTest) && os(iOS)
+        switch key.lowercased() {
+        case "home":
+            onMainThreadSync { XCUIDevice.shared.press(.home) }
+            return true
+        case "volume_up":
+            onMainThreadSync { XCUIDevice.shared.press(.volumeUp) }
+            return true
+        case "volume_down":
+            onMainThreadSync { XCUIDevice.shared.press(.volumeDown) }
+            return true
+        case "back":
+            let size = onMainThreadSync { self.resolveMainScreenSize() }
+            performIosBack(screenWidth: Double(size.width), screenHeight: Double(size.height))
+            return true
+        case "enter":
+            onMainThreadSync {
+                let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+                app.typeText("\n")
+            }
+            return true
+        default:
+            return false
+        }
+        #else
+        return false
+        #endif
     }
 
     private struct CapturedIosNode {
@@ -655,14 +905,47 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                     }
                     if op == "press_back" {
                         performIosBack(screenWidth: Double(snap.screenWidth), screenHeight: Double(snap.screenHeight))
+                    } else if op == "global_action" {
+                        let name = (actionObj["action"] as? String) ?? ""
+                        let ok = performIosGlobalAction(name)
+                        if !ok {
+                            let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+                            return try encodeActionResponse(ok: false, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: "global_action '\(name)' is not supported by XCTest/XCUIDevice on iOS", visualSettled: visualSettled)
+                        }
+                    } else if op == "press_key" {
+                        let keyName = (actionObj["key"] as? String) ?? ""
+                        let ok = performIosDeviceKey(keyName)
+                        if !ok {
+                            let elapsed = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
+                            return try encodeActionResponse(ok: false, settled: stableStreak, elapsedMs: elapsed, node: nil, diagnostic: "press_key '\(keyName)' is not supported by XCTest/XCUIDevice on iOS", visualSettled: visualSettled)
+                        }
+                    } else if op == "press_key_combo" {
+                        #if canImport(XCTest) && os(iOS)
+                        let keyName = ((actionObj["key"] as? String) ?? "").lowercased()
+                        let metaState = (actionObj["meta_state"] as? Int) ?? 0
+                        onMainThreadSync {
+                            let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
+                            var mods: XCUIElement.KeyModifierFlags = []
+                            if (metaState & 4096) != 0 { mods.insert(.control) }   // META_CTRL_ON
+                            if (metaState & 1) != 0 { mods.insert(.shift) }        // META_SHIFT_ON
+                            if (metaState & 2) != 0 { mods.insert(.option) }       // META_ALT_ON
+                            if (metaState & 65536) != 0 { mods.insert(.command) }  // META_META_ON
+                            let mapped: String = keyName == "enter" ? XCUIKeyboardKey.return.rawValue : keyName
+                            app.typeKey(mapped, modifierFlags: mods)
+                        }
+                        #endif
                     } else if op == "hide_keyboard" {
                         #if canImport(XCTest) && os(iOS)
                         onMainThreadSync {
                             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
                             if app.keyboards.count > 0 {
-                                let done = app.keyboards.buttons["Done"]
-                                let ret = app.keyboards.buttons["return"]
-                                if done.exists { done.tap() } else if ret.exists { ret.tap() }
+                                for label in ["Done", "return", "Search", "Go", "Send", "Next", "Dismiss", "Hide keyboard"] {
+                                    let btn = app.keyboards.buttons[label]
+                                    if btn.exists && btn.isHittable {
+                                        btn.tap()
+                                        return
+                                    }
+                                }
                             }
                         }
                         #endif
@@ -1043,7 +1326,8 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         actionObj: [String: Any]
     ) -> (satisfiedNoElement: Bool, matchedNode: CapturedIosNode?, mismatchReason: String?) {
         let op = (actionObj["op"] as? String) ?? "tap"
-        if op == "press_back" || op == "hide_keyboard" || op == "tap_at" || op == "long_press_at" || op == "swipe_at" { return (true, nil, nil) }
+        if op == "press_back" || op == "press_key" || op == "press_key_combo" || op == "global_action" ||
+            op == "hide_keyboard" || op == "tap_at" || op == "long_press_at" || op == "swipe_at" { return (true, nil, nil) }
         if op == "assert_not_visible" || (op == "expect" && (actionObj["condition"] as? String) == "not_to_be_visible") {
             return matches.isEmpty ? (true, nil, nil) : (false, nil, "expected element not to be visible")
         }
@@ -1096,6 +1380,18 @@ public final class OxiumDaemonServer: @unchecked Sendable {
         let textInput = (actionObj["text"] as? String) ?? ""
         let clearFirst = (actionObj["clear_first"] as? Bool) ?? true
         let imeAction = actionObj["ime_action"] as? String
+        let clipboardKind = (actionObj["action"] as? String) ?? ""
+        let targetQueryKey = target.testId ?? target.label ?? ""
+        // Resolve `drag_to` destination BEFORE entering `@MainActor` closure so `actionObj` is never sent across isolation boundaries (Swift 6 safe).
+        var dragDst: (x: Double, y: Double)? = nil
+        if op == "drag_to",
+           let dstSel = actionObj["target"] as? [String: Any],
+           let snap = try? captureArenaOnMainThread(),
+           let dstIdx = resolveSelector(snap: snap, sel: dstSel).first {
+            let dstNode = snap.nodes[dstIdx]
+            dragDst = (Double(dstNode.x) + Double(dstNode.w) / 2.0, Double(dstNode.y) + Double(dstNode.h) / 2.0)
+        }
+        let resolvedDragDst = dragDst
         onMainThreadSync {
             let app = targetBundleId.map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication()
             let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
@@ -1113,16 +1409,59 @@ public final class OxiumDaemonServer: @unchecked Sendable {
                 pt.press(forDuration: 0.02, thenDragTo: dst)
             case "pinch":
                 let scale = max(0.1, min(5.0, scalePct / 100.0))
-                let el = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", target.testId ?? "")).firstMatch
+                let el = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", targetQueryKey)).firstMatch
                 if el.exists {
                     el.pinch(withScale: CGFloat(scale), velocity: scale >= 1.0 ? 1.0 : -1.0)
                 }
+            case "drag_to":
+                if let d = resolvedDragDst {
+                    let dst = origin.withOffset(CGVector(dx: d.x, dy: d.y))
+                    let holdSec = max(0.05, min(2.0, Double(durationMs) / 1000.0 * 0.25))
+                    pt.press(forDuration: holdSec, thenDragTo: dst)
+                }
             case "set_value":
                 if let pos = Double(setValueStr) {
-                    let slider = app.sliders.firstMatch
-                    if slider.exists {
-                        slider.adjust(toNormalizedSliderPosition: CGFloat(max(0.0, min(1.0, pos))))
+                    let slider = !targetQueryKey.isEmpty
+                        ? app.sliders.matching(NSPredicate(format: "identifier == %@ OR label == %@", targetQueryKey, targetQueryKey)).firstMatch
+                        : app.sliders.firstMatch
+                    let targetSlider = slider.exists ? slider : app.sliders.firstMatch
+                    if targetSlider.exists {
+                        targetSlider.adjust(toNormalizedSliderPosition: CGFloat(max(0.0, min(1.0, pos))))
                     }
+                } else if !setValueStr.isEmpty {
+                    let wheel = !targetQueryKey.isEmpty
+                        ? app.pickerWheels.matching(NSPredicate(format: "identifier == %@ OR label == %@", targetQueryKey, targetQueryKey)).firstMatch
+                        : app.pickerWheels.firstMatch
+                    let targetWheel = wheel.exists ? wheel : app.pickerWheels.firstMatch
+                    if targetWheel.exists {
+                        targetWheel.adjust(toPickerWheelValue: setValueStr)
+                    }
+                }
+            case "clipboard_action":
+                pt.tap()
+                let menuLabel: String
+                switch clipboardKind {
+                case "copy": menuLabel = "Copy"
+                case "cut": menuLabel = "Cut"
+                case "paste": menuLabel = "Paste"
+                default: return
+                }
+                let menuItem = app.menuItems[menuLabel]
+                if menuItem.exists && menuItem.isHittable {
+                    menuItem.tap()
+                    return
+                }
+                switch clipboardKind {
+                case "copy":
+                    app.typeKey("c", modifierFlags: .command)
+                case "cut":
+                    app.typeKey("x", modifierFlags: .command)
+                case "paste":
+                    if let clip = UIPasteboard.general.string, !clip.isEmpty {
+                        app.typeText(clip)
+                    }
+                default:
+                    break
                 }
             case "type_text":
                 if clearFirst, let existing = target.editableValue, !existing.isEmpty {

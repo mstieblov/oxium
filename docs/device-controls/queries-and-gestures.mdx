@@ -134,9 +134,15 @@ app.id("inbox_row").custom_action("Archive")
 ### Android API-Level Compatibility & Safety Bounds
 
 - `clear_cache()` requires **API 33+** (no-op returning `False` on API 28–32).
-- `list_displays()` uses `getWindowsOnAllDisplays()` on **API 30+** and falls back to `getWindows()` on API 28–29.
+- `list_displays()` uses `getWindowsOnAllDisplays()` on **API 30+** and falls back to `getWindows()` on API 28–29. `OP_CAPTURE_ARENA` (`OxiumSession::capture_arena_for_display`) accepts an optional `{"display_id": <int>}` payload on Android API 30+.
+- `ActionRequest.wait_for_animations` (default `false`) forwards to `UiAutomation.injectInputEvent(event, sync, waitForAnimations)` on **API 33+** with automatic 2-arg fallback.
 - `perform_global_action("dismiss_notification_shade")` requires **API 31+**; `"lock_screen"` and `"take_screenshot"` require **API 28+**.
 - `find_focus()` recycles returned `AccessibilityNodeInfo` instances on API `< 34`.
 - `wait_for_idle()` clamps `idle_timeout_ms` (`10..=10_000`) and `timeout_ms` (`idle..=60_000`); `execute_and_wait_for_event()` clamps `timeout_ms` (`50..=60_000`).
 - `multi_touch_gesture()` clamps to `<= 10` strokes, `<= 500` points/stroke, and `t_ms <= 10_000`.
 - `stream_events: True` resets automatically when the last daemon client disconnects and is capped at `1024` buffered events on the host.
+
+### iOS `XCTest` Support & Limitations
+
+- Supported in `OxiumDaemonServer.swift`: `tap`, `double_tap`, `long_press`, `swipe`, `pinch`, `drag_to`, `set_value` (sliders & picker wheels matched by `testId`/`label`), `type_text` (`ime_action`), `clear_text`, `scroll_until_visible`, `tap_at`, `long_press_at`, `swipe_at`, `hide_keyboard`, `press_back`, `press_key` (`home`, `volume_up`, `volume_down`, `back`, `enter`), `press_key_combo` (`typeKey(_:modifierFlags:)`), `clipboard_action` (edit-menu `Copy`/`Cut`/`Paste` with `typeKey` / `UIPasteboard` fallback), `perform_global_action` (`home`/`back`), `find_focus`, `list_displays` (`XCUIScreen.screens`), `get_app_state` (`XCUIApplication.state`), `set_orientation` / `get_orientation` (`XCUIDevice.shared.orientation`), `set_appearance` (`XCUIDevice.shared.appearance`, iOS 15+), and `reset_permissions` (`resetAuthorizationStatus(for:)`).
+- Not exposed by Apple's public `XCTest` APIs: `clear_cache`, `wait_for_idle(idleMs, timeoutMs)`, `frame_stats`, global accessibility event streaming (`execute_and_wait_for_event` / `take_accessibility_events`), arbitrary N-finger `multi_touch_gesture`, `stylus_tap`, `hover_at`, and system chrome actions (`quick_settings`, `notifications`, `power_dialog`, `toggle_split_screen`, `lock_screen`, `dismiss_notification_shade`).
