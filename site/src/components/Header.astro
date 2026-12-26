@@ -51,6 +51,12 @@ const navLinks = [
       <button type="button" class="oxium-sdk-btn" data-sdk="node" aria-pressed="false">
         TypeScript
       </button>
+      <button type="button" class="oxium-sdk-btn" data-sdk="java" aria-pressed="false">
+        Java
+      </button>
+      <button type="button" class="oxium-sdk-btn" data-sdk="kotlin" aria-pressed="false">
+        Kotlin
+      </button>
     </div>
 
     <div class="sl-hidden md:sl-flex right-group">
@@ -144,6 +150,12 @@ const navLinks = [
         <button type="button" class="oxium-sdk-btn" data-sdk="node" aria-pressed="false">
           TypeScript
         </button>
+        <button type="button" class="oxium-sdk-btn" data-sdk="java" aria-pressed="false">
+          Java
+        </button>
+        <button type="button" class="oxium-sdk-btn" data-sdk="kotlin" aria-pressed="false">
+          Kotlin
+        </button>
       </div>
       <div class="oxium-mobile-links-row">
         <a
@@ -173,21 +185,34 @@ const navLinks = [
     const path = window.location.pathname;
     const isNodePath = path.includes('/node/');
     const isPythonPath = path.includes('/python/');
+    const isJvmPath = path.includes('/jvm/');
+    const validSdks = new Set(['python', 'node', 'java', 'kotlin']);
 
     const stored = localStorage.getItem(STORAGE_KEY);
     const activeSdk = isNodePath
       ? 'node'
       : isPythonPath
         ? 'python'
-        : stored === 'node'
-          ? 'node'
-          : 'python';
+        : isJvmPath
+          ? stored === 'kotlin'
+            ? 'kotlin'
+            : 'java'
+          : validSdks.has(stored)
+            ? stored
+            : 'python';
 
     localStorage.setItem(STORAGE_KEY, activeSdk);
     document.documentElement.dataset.oxiumSdk = activeSdk;
 
+    const SDK_TAB_PREFIX = {
+      python: 'Python',
+      node: 'TypeScript',
+      java: 'Java',
+      kotlin: 'Kotlin',
+    };
+
     const syncStarlightTabs = (sdk) => {
-      const targetPrefix = sdk === 'node' ? 'TypeScript' : 'Python';
+      const targetPrefix = SDK_TAB_PREFIX[sdk] || 'Python';
       document.querySelectorAll('starlight-tabs[data-sync-key="sdk"]').forEach((tabsEl) => {
         const tabs = tabsEl.querySelectorAll('[role="tab"]');
         for (const tab of tabs) {
@@ -268,18 +293,18 @@ const navLinks = [
       });
       document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const nextSdk = btn.getAttribute('data-sdk') === 'node' ? 'node' : 'python';
+          const raw = btn.getAttribute('data-sdk');
+          const nextSdk = validSdks.has(raw) ? raw : 'python';
+          const nextRoute = nextSdk === 'java' || nextSdk === 'kotlin' ? 'jvm' : nextSdk;
           localStorage.setItem(STORAGE_KEY, nextSdk);
           document.documentElement.dataset.oxiumSdk = nextSdk;
 
           const current = window.location.pathname;
-          if (current.includes('/python/')) {
-            window.location.pathname = current.replace('/python/', `/${nextSdk}/`);
-            return;
-          }
-          if (current.includes('/node/')) {
-            window.location.pathname = current.replace('/node/', `/${nextSdk}/`);
-            return;
+          for (const seg of ['/python/', '/node/', '/jvm/']) {
+            if (current.includes(seg) && seg !== `/${nextRoute}/`) {
+              window.location.pathname = current.replace(seg, `/${nextRoute}/`);
+              return;
+            }
           }
           syncUi(nextSdk);
         });

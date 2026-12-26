@@ -359,7 +359,7 @@ header.header {
   font-weight: 600;
   line-height: 1;
   height: 100%;
-  padding: 0 0.68rem;
+  padding: 0 0.52rem;
   border-radius: 999px;
   cursor: pointer;
   transition: color 150ms ease, background-color 150ms ease;
