@@ -445,12 +445,17 @@ const docCards = [
         </div>
 
         <div class="ox-lab-grid">
-          <!-- 48-Byte Wire Frame Inspector -->
-          <div class="ox-panel ox-wire-lab">
-            <div class="ox-lab-head">
-              <span class="ox-eyebrow">FlatUiNode · 48 Bytes · Little-Endian</span>
-              <span class="ox-lab-pill">#[repr(C)] · 0 padding</span>
-            </div>
+          <!-- 48-Byte Wire Frame Inspector inside Smartphone Frame -->
+          <div class="ox-phone-shell" aria-label="48-byte FlatUiNode inspector inside smartphone bezel">
+            <span class="ox-phone-btn-vol" aria-hidden="true"></span>
+            <span class="ox-phone-btn-pwr" aria-hidden="true"></span>
+            <div class="ox-phone-bezel">
+              <div class="ox-phone-notch" aria-hidden="true"></div>
+              <div class="ox-phone-screen ox-wire-lab">
+                <div class="ox-lab-head">
+                  <span class="ox-eyebrow">FlatUiNode · 48B · LE</span>
+                  <span class="ox-lab-pill">#[repr(C)] · 0 pad</span>
+                </div>
 
             <div class="ox-byte-grid" role="group" aria-label="FlatUiNode byte layout">
               <button type="button" class="ox-byte-cell is-tree is-active" data-field="parent_idx" style="grid-column: span 4">
@@ -522,14 +527,17 @@ const docCards = [
               </button>
             </div>
 
-            <div class="ox-byte-readout" data-wire-readout aria-live="polite">
-              <div class="ox-br-top">
-                <code data-wire-name>parent_idx: u32</code>
-                <span class="ox-mono" data-wire-range>bytes 0..4 (4B)</span>
+                <div class="ox-byte-readout" data-wire-readout aria-live="polite">
+                  <div class="ox-br-top">
+                    <code data-wire-name>parent_idx: u32</code>
+                    <span class="ox-mono" data-wire-range>bytes 0..4 (4B)</span>
+                  </div>
+                  <p data-wire-desc>
+                    Dense arena index of this node's parent — zero pointers, zero heap indirection, trivial O(1) tree walks.
+                  </p>
+                </div>
               </div>
-              <p data-wire-desc>
-                Dense arena index of this node's parent — zero pointers, zero heap indirection, trivial O(1) tree walks.
-              </p>
+              <div class="ox-phone-home" aria-hidden="true"></div>
             </div>
           </div>
 
@@ -1884,6 +1892,84 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   /* ===== Interactive Lab: 48B Wire Inspector & Quiescence Simulator ===== */
+  .ox-phone-shell {
+    position: relative;
+    padding: 0 4px;
+  }
+
+  .ox-phone-btn-vol {
+    position: absolute;
+    left: 0;
+    top: 86px;
+    width: 3px;
+    height: 28px;
+    border-radius: 2px 0 0 2px;
+    background: #3f3f46;
+    box-shadow: 0 38px 0 #3f3f46, 0 -28px 0 0 #3f3f46;
+  }
+
+  .ox-phone-btn-pwr {
+    position: absolute;
+    right: 0;
+    top: 108px;
+    width: 3px;
+    height: 44px;
+    border-radius: 0 2px 2px 0;
+    background: #3f3f46;
+  }
+
+  .ox-phone-bezel {
+    position: relative;
+    border-radius: 36px;
+    padding: 10px 10px 12px;
+    background: #0a0a0d;
+    border: 2.5px solid #3f3f46;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    display: flex;
+    flex-direction: column;
+  }
+
+  :root[data-theme='light'] .ox-phone-bezel {
+    background: #ffffff;
+    border-color: #18181b;
+    box-shadow: 0 20px 44px rgba(17, 17, 19, 0.14);
+  }
+
+  .ox-phone-notch {
+    width: 112px;
+    height: 18px;
+    margin: 0 auto 10px;
+    border-radius: 0 0 12px 12px;
+    background: #27272a;
+    position: relative;
+  }
+
+  :root[data-theme='light'] .ox-phone-notch {
+    background: #18181b;
+  }
+
+  .ox-phone-screen {
+    border-radius: 24px;
+    padding: 0.9rem 0.95rem 1rem;
+    background: var(--ox-surface);
+    border: 1px solid var(--ox-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .ox-phone-home {
+    width: 116px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.28);
+    margin: 12px auto 2px;
+  }
+
+  :root[data-theme='light'] .ox-phone-home {
+    background: rgba(17, 17, 19, 0.28);
+  }
+
   .ox-lab-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -2368,7 +2454,7 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   @media (max-width: 960px) {
-    .ox-lab-grid {
+  .ox-lab-grid {
       grid-template-columns: 1fr;
     }
   }
