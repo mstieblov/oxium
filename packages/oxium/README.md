@@ -2,12 +2,12 @@
 
 TypeScript / Node.js SDK for [Oxium](https://github.com/mstieblov/oxium), a Rust mobile UI and network automation engine for Android and iOS (Native and React Native).
 
-Ships prebuilt `napi-rs` native bindings via per-platform `optionalDependencies` (`linux-x64-gnu`, `linux-arm64-gnu`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-arm64`, `darwin-x64`, `win32-x64-msvc`, `win32-arm64-msvc`). Runs selector matching, UI quiescence detection, device transport, and embedded HTTPS/WebSocket mocking inside the Rust core (`Tokio` + `hyper` + `rustls`).
+Runs selector matching, UI quiescence detection, device transport, and embedded HTTPS/WebSocket mocking inside the Rust core (`Tokio` + `hyper` + `rustls`). Native addons are downloaded automatically per platform on install.
 
 ## Requirements
 
 - Node.js >= 22 (ESM only)
-- Linux `x64`/`arm64` (`glibc` or `musl`), macOS `arm64`/`x64`, or Windows `x64`/`arm64` (Android & virtual devices only on Linux/Windows)
+- Prebuilt binaries: Linux `x64`/`arm64` (`glibc` & `musl`), macOS `arm64`/`x64`, Windows `x64`/`arm64` *(Android & virtual devices on Linux/Windows)*
 - For real devices/emulators: Android SDK (`adb`) or Xcode (`simctl`, macOS only)
 
 ## Install
