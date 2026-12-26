@@ -333,19 +333,75 @@ jobs:
           if not notes:
               notes = f"New release **{tag}** is live on GitHub."
 
-          limit = 3900
-          if len(notes) > limit:
-              notes = notes[:limit].rstrip() + f"\n\n… [Full release notes]({release_url})"
+          # Convert Keep-a-Changelog Markdown into clean, scannable Discord embed Markdown.
+          SECTION_LABELS = {
+              "added": "✨ **Added**",
+              "changed": "🔄 **Changed**",
+              "deprecated": "⏳ **Deprecated**",
+              "removed": "🗑️ **Removed**",
+              "fixed": "🐛 **Fixed**",
+              "security": "🔒 **Security**",
+              "breaking": "⚠️ **Breaking Changes**",
+              "docs": "📝 **Documentation**",
+          }
+
+          def format_for_discord(raw: str) -> str:
+              out = []
+              for line in raw.splitlines():
+                  s = line.rstrip()
+                  # Replace `### Added` etc. with clean bold Discord headers
+                  hm = re.match(r"^#{2,4}\s+(.+?)\s*$", s)
+                  if hm:
+                      heading = hm.group(1).strip()
+                      label = SECTION_LABELS.get(heading.lower(), f"**{heading}**")
+                      if out and out[-1] != "":
+                          out.append("")
+                      out.append(label)
+                      continue
+                  # Convert nested bullets (`  - item`) so Discord preserves hierarchy
+                  nm = re.match(r"^(\s{2,})[-*]\s+(.+)$", s)
+                  if nm:
+                      indent = "  "
+                      out.append(f"{indent}◦ {nm.group(2).strip()}")
+                      continue
+                  # Normalize top-level bullets to `• ` for cleaner Discord spacing
+                  bm = re.match(r"^[-*]\s+(.+)$", s)
+                  if bm:
+                      out.append(f"• {bm.group(1).strip()}")
+                      continue
+                  out.append(s)
+              # Collapse excessive blank lines
+              cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+              return cleaned
+
+          formatted = format_for_discord(notes)
+          limit = 3800
+          if len(formatted) > limit:
+              cut = formatted[:limit].rsplit("\n", 1)[0].rstrip()
+              formatted = f"{cut}\n\n… [Read full release notes]({release_url})"
 
           payload = {
               "username": "Oxium Releases",
               "embeds": [
                   {
-                      "title": f"Oxium {tag} Released",
+                      "title": f"Oxium {tag} is live",
                       "url": release_url,
-                      "description": notes,
+                      "description": formatted,
                       "color": 0xF97316,
-                      "footer": {"text": repo},
+                      "fields": [
+                          {
+                              "name": "Links",
+                              "value": (
+                                  f"[Release Notes]({release_url}) · "
+                                  f"[Changelog](https://github.com/{repo}/blob/main/CHANGELOG.md) · "
+                                  f"[PyPI](https://pypi.org/project/oxium/) · "
+                                  f"[npm](https://www.npmjs.com/package/oxium) · "
+                                  f"[crates.io](https://crates.io/crates/oxium-cli)"
+                              ),
+                              "inline": False,
+                          }
+                      ],
+                      "footer": {"text": f"{repo} • {tag}"},
                   }
               ],
           }
