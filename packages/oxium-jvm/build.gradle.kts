@@ -1,17 +1,19 @@
+import com.vanniktech.maven.publish.JavaLibrary
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SonatypeHost
+
 plugins {
     `java-library`
-    `maven-publish`
+    id("com.vanniktech.maven.publish") version "0.30.0"
 }
 
-group = "io.oxium"
+group = System.getenv("OXIUM_MAVEN_GROUP") ?: "io.oxium"
 version = "0.11.1"
 
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(17))
     }
-    withSourcesJar()
-    withJavadocJar()
 }
 
 repositories {
@@ -37,22 +39,39 @@ tasks.test {
     }
 }
 
-publishing {
-    publications {
-        create<MavenPublication>("mavenJava") {
-            from(components["java"])
-            artifactId = "oxium"
-            pom {
-                name.set("Oxium JVM SDK")
-                description.set("Zero-logic Java bindings for the Oxium deterministic mobile UI & NetMock automation engine.")
-                url.set("https://github.com/mstieblov/oxium")
-                licenses {
-                    license {
-                        name.set("Apache-2.0 OR MIT")
-                        url.set("https://github.com/mstieblov/oxium/blob/main/LICENSE-APACHE")
-                    }
-                }
+mavenPublishing {
+    configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = true))
+    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+    signAllPublications()
+
+    coordinates(group.toString(), "oxium", version.toString())
+
+    pom {
+        name.set("Oxium JVM SDK")
+        description.set("Zero-logic Java bindings for the Oxium deterministic mobile UI & NetMock automation engine.")
+        inceptionYear.set("2026")
+        url.set("https://github.com/mstieblov/oxium")
+        licenses {
+            license {
+                name.set("Apache License, Version 2.0")
+                url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
             }
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/licenses/MIT")
+            }
+        }
+        developers {
+            developer {
+                id.set("mstieblov")
+                name.set("Oxium Maintainers")
+                url.set("https://github.com/mstieblov")
+            }
+        }
+        scm {
+            url.set("https://github.com/mstieblov/oxium")
+            connection.set("scm:git:git://github.com/mstieblov/oxium.git")
+            developerConnection.set("scm:git:ssh://git@github.com/mstieblov/oxium.git")
         }
     }
 }

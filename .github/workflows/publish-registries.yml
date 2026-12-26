@@ -445,3 +445,107 @@ jobs:
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
           skip-existing: true
+
+  build-jvm-native:
+    name: Build JVM JNI Native Library (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x64
+            os: ubuntu-latest
+            lib_file: liboxium_jvm.so
+            dest_dir: linux-x64
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            lib_file: liboxium_jvm.so
+            dest_dir: linux-arm64
+          - label: darwin-arm64
+            os: macos-latest
+            lib_file: liboxium_jvm.dylib
+            dest_dir: darwin-arm64
+          - label: win32-x64
+            os: windows-latest
+            lib_file: oxium_jvm.dll
+            dest_dir: win32-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust & Cargo cache
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: publish-jvm-${{ matrix.label }}
+
+      - name: Build oxium-jvm native library
+        shell: bash
+        run: |
+          cargo build --release -p oxium-jvm
+          mkdir -p "jvm-native/${{ matrix.dest_dir }}"
+          cp "target/release/${{ matrix.lib_file }}" "jvm-native/${{ matrix.dest_dir }}/${{ matrix.lib_file }}"
+          ls -lh "jvm-native/${{ matrix.dest_dir }}/${{ matrix.lib_file }}"
+
+      - name: Upload JVM native artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jvm-native-${{ matrix.label }}
+          path: jvm-native/*
+
+  publish-maven-central:
+    name: Publish Java & Kotlin SDKs to Maven Central
+    needs: build-jvm-native
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.dry_run != true && 'release' || '' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify synchronized release version
+        run: ./scripts/check-version.sh
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Download JVM native libraries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: jvm-native-*
+          path: packages/oxium-jvm/src/main/resources/native
+          merge-multiple: true
+
+      - name: Publish to Maven Central (or local validation on dry_run)
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+          MAVEN_GPG_KEY_B64: ${{ secrets.MAVEN_GPG_KEY }}
+        run: |
+          set -euo pipefail
+          ls -laR packages/oxium-jvm/src/main/resources/native
+          if [[ "${DRY_RUN}" == "true" || -z "${ORG_GRADLE_PROJECT_mavenCentralUsername}" ]]; then
+            echo "[INFO] Running local Gradle packaging validation (dry_run or missing secret)"
+            gradle -p packages/oxium-jvm publishToMavenLocal --no-daemon --no-configuration-cache
+            gradle -p packages/oxium-kotlin publishToMavenLocal --no-daemon --no-configuration-cache
+          else
+            export ORG_GRADLE_PROJECT_signingInMemoryKey="$(printf '%s' "${MAVEN_GPG_KEY_B64}" | base64 -d)"
+            gradle -p packages/oxium-jvm publishToMavenLocal publishAndReleaseToMavenCentral --no-daemon --no-configuration-cache
+            gradle -p packages/oxium-kotlin publishAndReleaseToMavenCentral --no-daemon --no-configuration-cache
+          fi
