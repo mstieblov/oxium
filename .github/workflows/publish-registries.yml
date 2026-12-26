@@ -318,7 +318,7 @@ jobs:
           done
 
           cd packages/oxium
-          npm ci --omit=optional
+          npm install --no-save --no-package-lock
           npm run build
           if [[ "${DRY_RUN}" == "true" ]]; then
             echo "[INFO] dry_run=true; validating oxium tarball via npm pack --dry-run"

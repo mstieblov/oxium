@@ -189,7 +189,7 @@ jobs:
 
           if [[ "${NODE_PLATFORM}" == "linux-x64-gnu" ]]; then
             OUT_NODE_DIR="$PWD/dist-node"
-            (cd packages/oxium && npm ci --omit=optional && npm pack --pack-destination "$OUT_NODE_DIR")
+            (cd packages/oxium && npm install --no-save --no-package-lock && npm pack --pack-destination "$OUT_NODE_DIR")
           fi
 
       - name: Build Python cp310-abi3 wheels & sdist
