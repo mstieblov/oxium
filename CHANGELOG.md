@@ -5,7 +5,15 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.11.0] - Unreleased
+## [0.11.1] - 2026-12-26
+
+### Added
+
+- **Docker / GHCR multi-arch Alpine CLI image (`ghcr.io/mstieblov/oxium`):**
+  - Added [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), and the `publish-docker` job in `.github/workflows/release.yml` packaging the prebuilt static `musl` `oxium` CLI binaries (`linux/amd64`, `linux/arm64`) with BuildKit OCI provenance and SBOM attestations (`#59`).
+  - Updated installation, CI, and registry documentation, plus site links (`Footer`, hero registries, `llms.txt`) and `README.md` CLI help & collapsed NetMock section (`#59`).
+
+## [0.11.0] - 2026-12-26
 
 ### Added
 
