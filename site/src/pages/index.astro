@@ -165,16 +165,18 @@ const docCards = [
                 Kotlin
               </button>
             </div>
-            <div class="ox-install-cmd-wrap">
-              <span class="ox-prompt" aria-hidden="true">$</span>
-              <code class="ox-install-cmd" data-install-cmd="python">uv add --dev oxium pytest</code>
-              <code class="ox-install-cmd" data-install-cmd="node" hidden>npm install -D oxium vitest</code>
-              <code class="ox-install-cmd" data-install-cmd="java" hidden>cargo build --release -p oxium-jvm</code>
-              <code class="ox-install-cmd" data-install-cmd="kotlin" hidden>cargo build --release -p oxium-jvm</code>
+            <div class="ox-install-row">
+              <div class="ox-install-cmd-wrap">
+                <span class="ox-prompt" aria-hidden="true">$</span>
+                <code class="ox-install-cmd" data-install-cmd="python">uv add --dev oxium pytest</code>
+                <code class="ox-install-cmd" data-install-cmd="node" hidden>npm install -D oxium vitest</code>
+                <code class="ox-install-cmd" data-install-cmd="java" hidden>cargo build --release -p oxium-jvm</code>
+                <code class="ox-install-cmd" data-install-cmd="kotlin" hidden>cargo build --release -p oxium-jvm</code>
+              </div>
+              <button type="button" class="ox-copy-btn" data-copy-install aria-label="Copy install command">
+                Copy
+              </button>
             </div>
-            <button type="button" class="ox-copy-btn" data-copy-install aria-label="Copy install command">
-              Copy
-            </button>
           </div>
 
           <div class="ox-registries" aria-label="Package Registries">
@@ -1263,23 +1265,33 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   .ox-install-bar {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.35rem 0.4rem 0.35rem 0.35rem;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+    padding: 0.45rem 0.5rem;
     border-radius: 0.75rem;
     border: 1px solid var(--ox-border-strong);
     background: var(--ox-surface);
-    max-width: 100%;
+    width: 100%;
+    max-width: 29rem;
   }
 
   .ox-install-tabs {
     display: inline-flex;
+    align-self: flex-start;
     background: var(--ox-bg);
     border-radius: 0.5rem;
     padding: 0.16rem;
     border: 1px solid var(--ox-border);
+  }
+
+  .ox-install-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    min-width: 0;
   }
 
   .ox-install-tab {
@@ -1304,10 +1316,15 @@ conditions_preset = "slow_3g"</code></pre>
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    padding-inline: 0.35rem;
+    padding-inline: 0.25rem;
     font-family: var(--ox-font-mono);
     font-size: 0.82rem;
     color: var(--ox-ink);
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
   }
 
   .ox-prompt {
@@ -3556,13 +3573,11 @@ conditions_preset = "slow_3g"</code></pre>
       justify-content: center;
     }
     .ox-install-bar {
-      width: 100%;
-      justify-content: space-between;
+      max-width: 100%;
     }
     .ox-install-cmd-wrap {
-      flex: 1 1 100%;
       overflow-x: auto;
-      padding: 0.25rem 0.2rem;
+      padding: 0.15rem 0.2rem;
     }
     .ox-term-head {
       flex-wrap: wrap;
