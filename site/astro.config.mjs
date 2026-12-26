@@ -136,6 +136,7 @@ export default defineConfig({
           label: 'Getting Started',
           items: [
             { label: 'Installation', slug: 'getting-started/installation' },
+            { label: 'Platforms', slug: 'platforms' },
             { label: 'Writing Tests', slug: 'getting-started/writing-tests' },
             { label: 'Running Tests', slug: 'getting-started/running-tests' },
           ],

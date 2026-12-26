@@ -27,5 +27,10 @@ runs:
       run: |
         set -euo pipefail
         uv venv .venv
+        if [[ "${RUNNER_OS}" == "Windows" ]]; then
+          VENV_PY=".venv/Scripts/python.exe"
+        else
+          VENV_PY=".venv/bin/python"
+        fi
         # shellcheck disable=SC2086
-        uv pip install --python .venv/bin/python ${VENV_PACKAGES}
+        uv pip install --python "${VENV_PY}" ${VENV_PACKAGES}

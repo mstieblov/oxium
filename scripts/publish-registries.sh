@@ -86,6 +86,33 @@ for crate in "${CRATES[@]}"; do
 done
 
 echo "=== [2/3] TypeScript / Node.js SDK (npmjs.com/package/oxium @ v${VERSION}) ==="
+TRIPLES=(
+  linux-x64-gnu
+  linux-arm64-gnu
+  linux-x64-musl
+  linux-arm64-musl
+  darwin-arm64
+  darwin-x64
+  win32-x64-msvc
+  win32-arm64-msvc
+)
+for triple in "${TRIPLES[@]}"; do
+  pkg="oxium-${triple}"
+  dir="packages/oxium/npm/${triple}"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "  -> Validating platform manifest: ${pkg}"
+    (cd "$dir" && npm pack --dry-run >/dev/null)
+  elif npm view "${pkg}@${VERSION}" version >/dev/null 2>&1; then
+    echo "  -> [OK] ${pkg}@${VERSION} is already live on npmjs.org — skipping"
+  else
+    test -f "${dir}/oxium.${triple}.node" || {
+      echo "error: missing ${dir}/oxium.${triple}.node — stage native binaries before publishing live" >&2
+      exit 1
+    }
+    echo "  -> Publishing platform package: ${pkg}@${VERSION}"
+    (cd "$dir" && npm publish --access public)
+  fi
+done
 pushd packages/oxium >/dev/null
 npm run build
 if [[ "$DRY_RUN" -eq 1 ]]; then

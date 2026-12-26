@@ -1,0 +1,19 @@
+{
+  "name": "oxium-darwin-arm64",
+  "version": "0.10.0",
+  "description": "Prebuilt macOS arm64 native addon for oxium",
+  "license": "Apache-2.0 OR MIT",
+  "homepage": "https://github.com/mstieblov/oxium",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mstieblov/oxium.git",
+    "directory": "packages/oxium/npm/darwin-arm64"
+  },
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "main": "oxium.darwin-arm64.node",
+  "files": ["oxium.darwin-arm64.node"],
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -11,30 +11,86 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Single build job per OS compiles Cargo dependencies ONCE instead of 5 separate macOS jobs
-  # competing for GitHub's free macOS runner concurrency pool.
+  # One build job per OS family compiles Cargo dependencies ONCE per host runner
+  # and cross-compiles the companion architecture / libc target on the same machine.
   build-artifacts:
-    name: Build Release Artifacts (${{ matrix.os }})
+    name: Build Release Artifacts (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - label: linux-x64
+            os: ubuntu-latest
             cli_target: x86_64-unknown-linux-gnu
             cli_archive: oxium-cli-linux-x86_64.tar.gz
+            alt_cli_target: x86_64-unknown-linux-musl
+            alt_cli_archive: oxium-cli-linux-x86_64-musl.tar.gz
             node_platform: linux-x64-gnu
             node_lib: liboxium_node.so
+            alt_node_target: x86_64-unknown-linux-musl
+            alt_node_platform: linux-x64-musl
+            alt_node_lib: liboxium_node.so
+            alt_node_rustflags: "-C target-feature=-crt-static"
             strip_cmd: strip --strip-unneeded
-          - os: macos-latest
+            alt_strip_cmd: strip --strip-unneeded
+            rust_targets: x86_64-unknown-linux-gnu,x86_64-unknown-linux-musl
+            build_musl_wheel: true
+            alt_wheel_target: x86_64-unknown-linux-musl
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            cli_target: aarch64-unknown-linux-gnu
+            cli_archive: oxium-cli-linux-aarch64.tar.gz
+            alt_cli_target: aarch64-unknown-linux-musl
+            alt_cli_archive: oxium-cli-linux-aarch64-musl.tar.gz
+            node_platform: linux-arm64-gnu
+            node_lib: liboxium_node.so
+            alt_node_target: aarch64-unknown-linux-musl
+            alt_node_platform: linux-arm64-musl
+            alt_node_lib: liboxium_node.so
+            alt_node_rustflags: "-C target-feature=-crt-static"
+            strip_cmd: strip --strip-unneeded
+            alt_strip_cmd: strip --strip-unneeded
+            rust_targets: aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl
+            build_musl_wheel: true
+            alt_wheel_target: aarch64-unknown-linux-musl
+          - label: macos
+            os: macos-latest
             cli_target: aarch64-apple-darwin
             cli_archive: oxium-cli-macos-arm64.tar.gz
+            alt_cli_target: x86_64-apple-darwin
+            alt_cli_archive: oxium-cli-macos-x86_64.tar.gz
             node_platform: darwin-arm64
             node_lib: liboxium_node.dylib
+            alt_node_target: x86_64-apple-darwin
+            alt_node_platform: darwin-x64
+            alt_node_lib: liboxium_node.dylib
+            alt_node_rustflags: ""
             strip_cmd: strip -x
+            alt_strip_cmd: strip -x
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            build_musl_wheel: false
+            alt_wheel_target: x86_64-apple-darwin
+          - label: windows
+            os: windows-latest
+            cli_target: x86_64-pc-windows-msvc
+            cli_archive: oxium-cli-windows-x86_64.zip
+            alt_cli_target: aarch64-pc-windows-msvc
+            alt_cli_archive: oxium-cli-windows-aarch64.zip
+            node_platform: win32-x64-msvc
+            node_lib: oxium_node.dll
+            alt_node_target: aarch64-pc-windows-msvc
+            alt_node_platform: win32-arm64-msvc
+            alt_node_lib: oxium_node.dll
+            alt_node_rustflags: ""
+            strip_cmd: ""
+            alt_strip_cmd: ""
+            rust_targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+            build_musl_wheel: false
+            alt_wheel_target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,79 +99,141 @@ jobs:
       - name: Verify tag matches VERSION
         run: ./scripts/check-version.sh
 
+      - name: Install musl C toolchain on Linux
+        if: ${{ runner.os == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Setup Rust & Cargo cache
         uses: ./.github/actions/setup-rust
         with:
-          targets: ${{ matrix.cli_target }}
-          shared-key: release-unified-${{ matrix.os }}
+          targets: ${{ matrix.rust_targets }}
+          shared-key: release-unified-${{ matrix.label }}
 
-      - name: Setup Python (uv + maturin + patchelf)
+      - name: Setup Python (uv + maturin)
         uses: ./.github/actions/setup-python
         with:
           python-version: "3.14"
-          venv-packages: "maturin patchelf"
+          venv-packages: ${{ runner.os == 'Linux' && 'maturin patchelf ziglang' || 'maturin' }}
 
       - name: Setup Node.js Active LTS
         uses: ./.github/actions/setup-node
 
-      - name: Build CLI binary (${{ matrix.cli_target }})
+      - name: Build CLI binaries (${{ matrix.cli_target }} + ${{ matrix.alt_cli_target }})
+        shell: bash
         env:
           TARGET_TRIPLE: ${{ matrix.cli_target }}
           ARCHIVE_NAME: ${{ matrix.cli_archive }}
+          ALT_TARGET_TRIPLE: ${{ matrix.alt_cli_target }}
+          ALT_ARCHIVE_NAME: ${{ matrix.alt_cli_archive }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           mkdir -p dist-cli
           cargo build --release -p oxium-cli --target "${TARGET_TRIPLE}"
-          tar -C "target/${TARGET_TRIPLE}/release" -czf "dist-cli/${ARCHIVE_NAME}" oxium
+          if [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+            python3 -c "import zipfile; z = zipfile.ZipFile('dist-cli/${ARCHIVE_NAME}', 'w', zipfile.ZIP_DEFLATED); z.write('target/${TARGET_TRIPLE}/release/oxium.exe', 'oxium.exe'); z.close()"
+          else
+            tar -C "target/${TARGET_TRIPLE}/release" -czf "dist-cli/${ARCHIVE_NAME}" oxium
+          fi
 
-      - name: Build Node.js native addon (${{ matrix.node_platform }})
+          if [[ -n "${ALT_TARGET_TRIPLE}" ]]; then
+            cargo build --release -p oxium-cli --target "${ALT_TARGET_TRIPLE}"
+            if [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+              python3 -c "import zipfile; z = zipfile.ZipFile('dist-cli/${ALT_ARCHIVE_NAME}', 'w', zipfile.ZIP_DEFLATED); z.write('target/${ALT_TARGET_TRIPLE}/release/oxium.exe', 'oxium.exe'); z.close()"
+            else
+              tar -C "target/${ALT_TARGET_TRIPLE}/release" -czf "dist-cli/${ALT_ARCHIVE_NAME}" oxium
+            fi
+          fi
+
+      - name: Build Node.js native addons
+        shell: bash
         env:
           NODE_PLATFORM: ${{ matrix.node_platform }}
           LIB_FILENAME: ${{ matrix.node_lib }}
           STRIP_CMD: ${{ matrix.strip_cmd }}
+          ALT_NODE_TARGET: ${{ matrix.alt_node_target }}
+          ALT_NODE_PLATFORM: ${{ matrix.alt_node_platform }}
+          ALT_NODE_LIB: ${{ matrix.alt_node_lib }}
+          ALT_NODE_RUSTFLAGS: ${{ matrix.alt_node_rustflags }}
+          ALT_STRIP_CMD: ${{ matrix.alt_strip_cmd }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           mkdir -p dist-node packages/oxium/native
           cargo build --release -p oxium-node
           cp "target/release/${LIB_FILENAME}" "dist-node/oxium.${NODE_PLATFORM}.node"
-          ${STRIP_CMD} "dist-node/oxium.${NODE_PLATFORM}.node"
+          if [[ -n "${STRIP_CMD}" ]]; then
+            ${STRIP_CMD} "dist-node/oxium.${NODE_PLATFORM}.node"
+          fi
           cp "dist-node/oxium.${NODE_PLATFORM}.node" "packages/oxium/native/oxium.${NODE_PLATFORM}.node"
           ls -lh "dist-node/oxium.${NODE_PLATFORM}.node"
-          if [[ "${NODE_PLATFORM}" == "linux-x64-gnu" ]]; then
-            OUT_NODE_DIR="$PWD/dist-node"
-            (cd packages/oxium && npm install && npm pack --pack-destination "$OUT_NODE_DIR")
+
+          if [[ -n "${ALT_NODE_TARGET}" ]]; then
+            if [[ -n "${ALT_NODE_RUSTFLAGS}" ]]; then
+              RUSTFLAGS="${ALT_NODE_RUSTFLAGS}" cargo build --release -p oxium-node --target "${ALT_NODE_TARGET}"
+            else
+              cargo build --release -p oxium-node --target "${ALT_NODE_TARGET}"
+            fi
+            cp "target/${ALT_NODE_TARGET}/release/${ALT_NODE_LIB}" "dist-node/oxium.${ALT_NODE_PLATFORM}.node"
+            if [[ -n "${ALT_STRIP_CMD}" ]]; then
+              ${ALT_STRIP_CMD} "dist-node/oxium.${ALT_NODE_PLATFORM}.node"
+            fi
+            cp "dist-node/oxium.${ALT_NODE_PLATFORM}.node" "packages/oxium/native/oxium.${ALT_NODE_PLATFORM}.node"
+            ls -lh "dist-node/oxium.${ALT_NODE_PLATFORM}.node"
           fi
 
-      - name: Build Python cp310-abi3 wheel & sdist
+          if [[ "${NODE_PLATFORM}" == "linux-x64-gnu" ]]; then
+            OUT_NODE_DIR="$PWD/dist-node"
+            (cd packages/oxium && npm install --no-save --no-package-lock && npm pack --pack-destination "$OUT_NODE_DIR")
+          fi
+
+      - name: Build Python cp310-abi3 wheels & sdist
+        shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
+          LABEL: ${{ matrix.label }}
+          BUILD_MUSL_WHEEL: ${{ matrix.build_musl_wheel }}
+          ALT_WHEEL_TARGET: ${{ matrix.alt_wheel_target }}
         run: |
-          if [[ "${RUNNER_OS_NAME}" == "Linux" ]]; then
-            .venv/bin/maturin build --release --sdist --out dist-py
+          if [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+            MATURIN=".venv/Scripts/maturin.exe"
           else
-            .venv/bin/maturin build --release --out dist-py
+            MATURIN=".venv/bin/maturin"
+          fi
+
+          if [[ "${LABEL}" == "linux-x64" ]]; then
+            "${MATURIN}" build --release --sdist --out dist-py
+          else
+            "${MATURIN}" build --release --out dist-py
+          fi
+
+          if [[ "${BUILD_MUSL_WHEEL}" == "true" ]]; then
+            PATH="$PWD/.venv/bin:$PATH" "${MATURIN}" build --release --target "${ALT_WHEEL_TARGET}" --zig --out dist-py
+          elif [[ -n "${ALT_WHEEL_TARGET}" ]]; then
+            "${MATURIN}" build --release --target "${ALT_WHEEL_TARGET}" --out dist-py
           fi
 
       - name: Upload CLI binary artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cli-${{ matrix.cli_target }}
+          name: cli-${{ matrix.label }}
           path: dist-cli/*
 
       - name: Upload Node.js addon artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: node-${{ matrix.node_platform }}
+          name: node-${{ matrix.label }}
           path: dist-node/*
-
-      - name: Upload npm native binary artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm-native-${{ matrix.os }}
-          path: packages/oxium/native/oxium.${{ matrix.node_platform }}.node
 
       - name: Upload Python wheel & sdist artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pypi-dist-${{ matrix.os }}
+          name: pypi-dist-${{ matrix.label }}
           path: dist-py/*
 
   publish-github-release:

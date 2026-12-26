@@ -1,0 +1,20 @@
+{
+  "name": "oxium-linux-arm64-musl",
+  "version": "0.10.0",
+  "description": "Prebuilt Linux arm64 (musl) native addon for oxium",
+  "license": "Apache-2.0 OR MIT",
+  "homepage": "https://github.com/mstieblov/oxium",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mstieblov/oxium.git",
+    "directory": "packages/oxium/npm/linux-arm64-musl"
+  },
+  "os": ["linux"],
+  "cpu": ["arm64"],
+  "libc": ["musl"],
+  "main": "oxium.linux-arm64-musl.node",
+  "files": ["oxium.linux-arm64-musl.node"],
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

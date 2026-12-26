@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Verifies that VERSION, Cargo.toml, and pyproject.toml declare the exact same SemVer release version.
+# Verifies that VERSION, Cargo.toml, pyproject.toml, packages/oxium/package.json,
+# and all packages/oxium/npm/*/package.json manifests declare the exact same SemVer version.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,8 +27,23 @@ print(data["project"]["version"])
 
 NODE_VER="$(python3 -c '
 import json, pathlib
-data = json.loads(pathlib.Path("packages/oxium/package.json").read_text())
-print(data["version"])
+root = json.loads(pathlib.Path("packages/oxium/package.json").read_text())
+ver = root["version"]
+opt_deps = {k: v for k, v in root.get("optionalDependencies", {}).items() if k.startswith("oxium-")}
+for dep_name, dep_ver in opt_deps.items():
+    if dep_ver != ver:
+        raise SystemExit(f"optionalDependency {dep_name} version {dep_ver} != {ver}")
+manifest_names = set()
+for manifest in sorted(pathlib.Path("packages/oxium/npm").glob("*/package.json")):
+    pkg = json.loads(manifest.read_text())
+    pkg_name = pkg["name"]
+    pkg_ver = pkg["version"]
+    manifest_names.add(pkg_name)
+    if pkg_ver != ver:
+        raise SystemExit(f"{manifest} version {pkg_ver} != {ver}")
+if set(opt_deps.keys()) != manifest_names:
+    raise SystemExit(f"optionalDependencies mismatch: {sorted(opt_deps.keys())} != {sorted(manifest_names)}")
+print(ver)
 ')"
 
 if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" ]]; then

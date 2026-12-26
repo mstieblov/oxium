@@ -170,3 +170,25 @@ jobs:
       - name: Build OxiumIOSDaemon Swift package
         working-directory: agents/ios-daemon
         run: swift build
+
+  windows-android:
+    name: Windows Android & Core Build (x86_64-pc-windows-msvc)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust & Cargo cache
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-windows-android
+
+      - name: Check & test Android/core crates and build CLI + Node addon
+        shell: bash
+        run: |
+          cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-core -p oxium-cli
+          cargo build -p oxium-node

@@ -104,23 +104,41 @@ interface NativeAddonModule {
   };
 }
 
-function platformAddonFilename(): string {
+function isMusl(): boolean {
+  if (process.platform !== "linux") {
+    return false;
+  }
+  try {
+    const report = process.report?.getReport?.() as
+      | { header?: { glibcVersionRuntime?: string } }
+      | undefined;
+    if (report?.header && "glibcVersionRuntime" in report.header) {
+      return !report.header.glibcVersionRuntime;
+    }
+  } catch {
+    // Fall back to filesystem probes when diagnostic reports are disabled.
+  }
+  return existsSync("/etc/alpine-release");
+}
+
+function platformAddonTriple(): string {
   const { platform, arch } = process;
   if (platform === "linux") {
-    return `oxium.linux-${arch}-gnu.node`;
+    return isMusl() ? `linux-${arch}-musl` : `linux-${arch}-gnu`;
   }
   if (platform === "darwin") {
-    return `oxium.darwin-${arch}.node`;
+    return `darwin-${arch}`;
   }
   if (platform === "win32") {
-    return `oxium.win32-${arch}-msvc.node`;
+    return `win32-${arch}-msvc`;
   }
-  return `oxium.${platform}-${arch}.node`;
+  return `${platform}-${arch}`;
 }
 
 function loadNativeAddon(): NativeAddonModule {
   const envOverride = process.env.OXIUM_NODE_ADDON_PATH;
-  const platformFile = platformAddonFilename();
+  const triple = platformAddonTriple();
+  const platformFile = `oxium.${triple}.node`;
   const candidates = [
     ...(envOverride ? [resolve(envOverride)] : []),
     resolve(PKG_DIR, "native", platformFile),
@@ -133,10 +151,15 @@ function loadNativeAddon(): NativeAddonModule {
       return require(candidate) as NativeAddonModule;
     }
   }
+  try {
+    return require(`oxium-${triple}`) as NativeAddonModule;
+  } catch {
+    // Optional per-platform package not installed; fall through to error below.
+  }
   throw new Error(
-    `Oxium native addon (${platformFile}) not found for ${process.platform}/${process.arch}. ` +
+    `Oxium native addon (${platformFile}) not found for ${triple}. ` +
       `If installing from source, build crates/oxium-node first or set OXIUM_NODE_ADDON_PATH ` +
-      `(checked: ${candidates.join(", ")})`,
+      `(checked: ${candidates.join(", ")}, oxium-${triple})`,
   );
 }
 

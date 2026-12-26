@@ -436,21 +436,34 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             };
 
             if use_vitest {
-                let local_vitest = Path::new("packages/oxium/node_modules/.bin/vitest");
-                let root_vitest = Path::new("node_modules/.bin/vitest");
+                let vitest_bin = if cfg!(windows) {
+                    "vitest.cmd"
+                } else {
+                    "vitest"
+                };
+                let local_vitest = Path::new("packages/oxium/node_modules/.bin").join(vitest_bin);
+                let root_vitest = Path::new("node_modules/.bin").join(vitest_bin);
+                let resolve_bin = |rel: &Path| -> std::io::Result<std::path::PathBuf> {
+                    if cfg!(windows) {
+                        Ok(std::env::current_dir()?.join(rel))
+                    } else {
+                        fs::canonicalize(rel)
+                    }
+                };
                 let mut cmd = if root_vitest.exists() {
-                    let mut c = tokio::process::Command::new(fs::canonicalize(root_vitest)?);
+                    let mut c = tokio::process::Command::new(resolve_bin(&root_vitest)?);
                     c.arg("run");
                     c
                 } else if local_vitest.exists() {
-                    let mut c = tokio::process::Command::new(fs::canonicalize(local_vitest)?);
+                    let mut c = tokio::process::Command::new(resolve_bin(&local_vitest)?);
                     if runner_args.is_empty() {
                         c.current_dir("packages/oxium");
                     }
                     c.arg("run");
                     c
                 } else {
-                    let mut c = tokio::process::Command::new("npx");
+                    let npx_bin = if cfg!(windows) { "npx.cmd" } else { "npx" };
+                    let mut c = tokio::process::Command::new(npx_bin);
                     c.args(["vitest", "run"]);
                     c
                 };
@@ -461,7 +474,11 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     return Err(format!("vitest exited with status {status}").into());
                 }
             } else {
-                let venv_pytest = Path::new(".venv/bin/pytest");
+                let venv_pytest = if cfg!(windows) {
+                    Path::new(".venv/Scripts/pytest.exe")
+                } else {
+                    Path::new(".venv/bin/pytest")
+                };
                 let mut cmd = if venv_pytest.exists() {
                     tokio::process::Command::new(venv_pytest)
                 } else if Path::new(".venv").exists() {
