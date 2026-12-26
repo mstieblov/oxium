@@ -60,7 +60,7 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 
 ## CI & Architecture
 
-- [GitHub Actions CI](${root}/ci/github-actions/): Ready-to-use workflows for Android and iOS CI runs.
+- [GitHub Actions CI](${root}/ci/github-actions/): Ready-to-use workflows for Android, iOS, and Docker / GHCR container CI runs.
 - [Parallelism & Sharding](${root}/ci/parallelism-and-sharding/): Running isolated device workers side by side.
 - [CI Advisors & Troubleshooting](${root}/ci/advisors-and-troubleshooting/): Diagnosing hermetic 599 errors, TLS trust, and flaky steps.
 - [System Overview](${root}/overview/): Core design invariants, framework mapping, and live platform verification notes.
@@ -82,6 +82,7 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 - [crates.io (oxium-sdk)](https://crates.io/crates/oxium-sdk)
 - [PyPI (oxium)](https://pypi.org/project/oxium/)
 - [npm (oxium)](https://www.npmjs.com/package/oxium)
+- [GHCR (ghcr.io/mstieblov/oxium)](https://github.com/mstieblov/oxium/pkgs/container/oxium)
 `;
 
   return new Response(body, {
