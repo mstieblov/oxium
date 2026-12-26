@@ -12,7 +12,7 @@ Oxium is structured for automated, zero-secret **GitHub Actions OIDC Trusted Pub
 | Ecosystem | Package(s) | Install Command |
 | :--- | :--- | :--- |
 | **Rust (`crates.io`)** | [`oxium-cli`](https://crates.io/crates/oxium-cli) (`oxium` binary), [`oxium-sdk`](https://crates.io/crates/oxium-sdk), [`oxium-core`](https://crates.io/crates/oxium-core), [`oxium-protocol`](https://crates.io/crates/oxium-protocol), [`oxium-netmock`](https://crates.io/crates/oxium-netmock), [`oxium-adb`](https://crates.io/crates/oxium-adb), [`oxium-ios`](https://crates.io/crates/oxium-ios), [`oxium-recorder`](https://crates.io/crates/oxium-recorder), [`oxium-reporter`](https://crates.io/crates/oxium-reporter), [`oxium-mcp`](https://crates.io/crates/oxium-mcp) | `cargo install oxium-cli` / `cargo add oxium-sdk` |
-| **TypeScript / Node.js (`npmjs.com`)** | [`oxium`](https://www.npmjs.com/package/oxium) | `npm install -D oxium vitest` |
+| **TypeScript / Node.js (`npmjs.com`)** | [`oxium`](https://www.npmjs.com/package/oxium) + 8 per-platform `optionalDependencies` (`oxium-linux-x64-gnu`, `oxium-linux-arm64-gnu`, `oxium-linux-x64-musl`, `oxium-linux-arm64-musl`, `oxium-darwin-arm64`, `oxium-darwin-x64`, `oxium-win32-x64-msvc`, `oxium-win32-arm64-msvc`) | `npm install -D oxium vitest` |
 | **Python (`pypi.org`)** | `oxium` | `pip install oxium` / `uv add --dev oxium` |
 
 *(Note: Bare `crates.io/crates/oxium` was pre-occupied on `crates.io` by an unrelated crate; `oxium-cli` installs the `oxium` executable binary and `oxium-sdk` provides the umbrella Rust library crate.)*
@@ -25,8 +25,10 @@ Oxium is structured for automated, zero-secret **GitHub Actions OIDC Trusted Pub
    - All 10 `oxium-*` crates are published and claimed on `crates.io` in topological dependency order (`oxium-protocol` -> `oxium-adb` -> `oxium-ios` -> `oxium-netmock` -> `oxium-recorder` -> `oxium-reporter` -> `oxium-core` -> `oxium-mcp` -> `oxium-cli` -> `oxium-sdk`).
    - Enable **Trusted Publishing** on each crate (`Settings -> Trusted Publishing -> GitHub`, Repository: `mstieblov/oxium`, Workflow: `publish-registries.yml`) or keep `CARGO_REGISTRY_TOKEN` (`publish-update` scope) in GitHub Actions secrets.
    - Both `publish-registries.yml` and `./scripts/publish-registries.sh` query `https://crates.io/api/v1/crates/<crate>/<version>` before uploading, making multi-crate releases idempotent and automatically resilient to `429 Too Many Requests` rate-limit windows.
-2. **`npmjs.com` (`oxium`):**
-   - Log in at **https://www.npmjs.com**, create an Automation Access Token (or Granular Access Token with publish rights), and add it as GitHub Secret `NPM_TOKEN` (or run `cd packages/oxium && npm login && npm publish --access public` once, then configure npm Trusted Publisher for `mstieblov/oxium` workflow `publish-registries.yml`).
+2. **`npmjs.com` (`oxium` + `oxium-<triple>` platform packages):**
+   - Prebuilt `napi-rs` addons are published as 8 unscoped per-platform `optionalDependencies` (`oxium-linux-x64-gnu`, `oxium-linux-arm64-gnu`, `oxium-linux-x64-musl`, `oxium-linux-arm64-musl`, `oxium-darwin-arm64`, `oxium-darwin-x64`, `oxium-win32-x64-msvc`, `oxium-win32-arm64-msvc`) before publishing `oxium` itself.
+   - For the **initial** publish of any new `oxium-<triple>` package, set GitHub Secret `NPM_TOKEN` (Automation/Granular Access Token with publish rights) because npmjs.org OIDC Trusted Publishing can only be enabled after a package already exists.
+   - Once published, enable Trusted Publishing on each package for `mstieblov/oxium` workflow `publish-registries.yml` and remove `NPM_TOKEN` (`publish-registries.yml` only exports `NODE_AUTH_TOKEN` when `NPM_TOKEN` is non-empty).
 3. **`pypi.org` (`oxium`):**
    - Log in at **https://pypi.org/manage/account/publishing/** -> **Add a new pending publisher**:
      - PyPI Project Name: `oxium`
@@ -35,7 +37,8 @@ Oxium is structured for automated, zero-secret **GitHub Actions OIDC Trusted Pub
      - Workflow name: `publish-registries.yml`
    - No API token is needed — PyPI mints OIDC credentials even for the initial `v0.1.0` publish!
 4. **Trigger Publish:**
-   - Go to **GitHub Actions -> Publish Registries (crates.io, npm, PyPI) -> Run workflow** (or push a version tag `git tag v0.1.0 && git push origin v0.1.0`).
+   - Go to **GitHub Actions -> Publish Registries (crates.io, npm, PyPI) -> Run workflow** (or push a version tag `git tag v0.10.0 && git push origin v0.10.0`).
+   - Prebuilt targets cover **Linux `x86_64`/`arm64` (`gnu` + `musl`)**, **macOS `arm64`/`x86_64`**, and **Windows `x86_64`/`arm64`** across CLI releases, PyPI wheels (`manylinux`, `musllinux`, macOS, Windows), and npm `.node` addons.
 
 ---
 

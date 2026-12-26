@@ -168,6 +168,8 @@ oxium mcp                                     # Start stdio MCP server
 | **Android TV** | API 28 | Android TV / Google TV devices & emulators — supports `press_key` (D-pad, remote, media, `search`, `app_switch`, long-press) and `focus_with_dpad`. *(Live TV hardware verification pending.)* |
 | **iOS** | iOS 16 | **Verified on macOS (Xcode 27.3 / iOS 27.3 Simulator, `iPhone 18 Pro`)** — Swift 6 `OxiumIOSDaemon` (`arm64` + `x86_64`), zero-prompt `simctl keychain add-root-cert`, `SIMCTL_CHILD_HTTP_PROXY` + NetMock quiescence matrix, and real-app `UIKitCatalog.app` automation via Python SDK & `oxium mcp`. Physical devices use `devicectl` + `iproxy` + `xcodebuild` *(physical device verification pending)*. |
 
+**Prebuilt host targets (CLI, PyPI wheels & npm `optionalDependencies`):** Linux `x86_64`/`arm64` (`gnu` + `musl`), macOS `arm64`/`x86_64`, and Windows `x86_64`/`arm64` *(Windows & Linux cover Android and virtual devices; iOS requires macOS/Xcode)*.
+
 </details>
 
 <details>

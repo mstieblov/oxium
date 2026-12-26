@@ -10,7 +10,8 @@ Oxium gives you one Rust mobile test engine with thin bindings for **Python (`py
 ## Prerequisites
 
 - **Python SDK:** Python `3.10+` and `pytest`
-- **Node.js / TypeScript SDK:** Node.js `20+` and `vitest`
+- **Node.js / TypeScript SDK:** Node.js `22+` (ESM) and `vitest`
+- **Supported hosts (prebuilt binaries):** Linux `x64`/`arm64` (`glibc` & `musl`), macOS `arm64`/`x64`, and Windows `x64`/`arm64` (Android & virtual devices only on Linux/Windows)
 - **Android (optional):** `adb` (Android Platform Tools) and an emulator or USB device on **API 28+**
 - **iOS (optional, macOS only):** Xcode 15+ (`xcrun simctl` for simulators, `xcrun devicectl` + `iproxy` for physical devices) on **iOS 16+**
 - **No device needed to start:** Oxium ships a built-in `virtual` loopback target so you can run the engine, NetMock proxy, and `expect()` suite in CI without booting an emulator.

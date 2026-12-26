@@ -5,6 +5,25 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-26
+
+### Added
+
+- **Per-platform npm `optionalDependencies` & README (`packages/oxium`):**
+  - Added `packages/oxium/README.md` for npmjs.com documentation.
+  - Split prebuilt native `.node` addons into 8 unscoped per-platform packages under `packages/oxium/npm/<triple>/package.json`: `oxium-linux-x64-gnu`, `oxium-linux-arm64-gnu`, `oxium-linux-x64-musl`, `oxium-linux-arm64-musl`, `oxium-darwin-arm64`, `oxium-darwin-x64`, `oxium-win32-x64-msvc`, and `oxium-win32-arm64-msvc`.
+  - Removed `native/` from the main `oxium` tarball (**13.9 kB compressed / 74.9 kB unpacked**).
+  - Added hardened `isMusl()` detection (`process.report.getReport()` in `try/catch` + `/etc/alpine-release` fallback) and `require("oxium-<triple>")` loading in `packages/oxium/src/index.ts`.
+  - Updated `scripts/check-version.sh` to enforce version sync and exact key parity across all 8 platform manifests and `optionalDependencies`.
+- **Multi-arch releases & Windows support (Android & virtual devices):**
+  - **CLI (8 targets):** Linux `x86_64`/`arm64` (`gnu` + `musl` via `musl-tools`), macOS `arm64`/`x86_64`, Windows `x86_64`/`arm64` (`.zip`).
+  - **PyPI wheels (8 targets + sdist):** Linux `x86_64`/`arm64` (`manylinux` + `musllinux` via `maturin --zig`), macOS `arm64`/`x86_64`, Windows `x86_64`/`arm64` (`pyo3/generate-import-lib`).
+  - **npm `.node` addons (8 targets):** all 4 OS/arch pairs including `linux-x64-musl` and `linux-arm64-musl` (`RUSTFLAGS="-C target-feature=-crt-static"` with explicit `musl-gcc` linker).
+  - Added `#[cfg(windows)]` PID liveness check via strict CSV column matching on `tasklist` (`oxium-core/src/pool.rs`).
+  - Added Windows binary resolution for `vitest.cmd` (avoiding `\\?\` verbatim paths), `npx.cmd`, and `.venv/Scripts/pytest.exe` (`oxium-cli/src/main.rs`).
+  - Updated `.github/actions/setup-python/action.yml` for `.venv/Scripts/python.exe` on Windows and added a `windows-android` CI job in `.github/workflows/ci.yml`.
+- **Docs:** Committed `docs/superpowers/plans/2026-12-20-hybrid-quiescence.md`.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added
