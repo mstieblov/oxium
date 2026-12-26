@@ -99,9 +99,15 @@ jobs:
       - name: Verify tag matches VERSION
         run: ./scripts/check-version.sh
 
-      - name: Install musl C toolchain on Linux
+      - name: Install musl C toolchain & cargo-zigbuild on Linux
         if: ${{ runner.os == 'Linux' }}
         run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Install cargo-zigbuild on Linux
+        if: ${{ runner.os == 'Linux' }}
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-zigbuild
 
       - name: Setup Rust & Cargo cache
         uses: ./.github/actions/setup-rust
@@ -159,10 +165,6 @@ jobs:
           ALT_NODE_LIB: ${{ matrix.alt_node_lib }}
           ALT_NODE_RUSTFLAGS: ${{ matrix.alt_node_rustflags }}
           ALT_STRIP_CMD: ${{ matrix.alt_strip_cmd }}
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           mkdir -p dist-node packages/oxium/native
           cargo build --release -p oxium-node
@@ -174,7 +176,13 @@ jobs:
           ls -lh "dist-node/oxium.${NODE_PLATFORM}.node"
 
           if [[ -n "${ALT_NODE_TARGET}" ]]; then
-            if [[ -n "${ALT_NODE_RUSTFLAGS}" ]]; then
+            if [[ "${ALT_NODE_TARGET}" == *-unknown-linux-musl ]]; then
+              if ! command -v zig >/dev/null 2>&1 && [[ -x .venv/bin/python ]]; then
+                printf '#!/bin/sh\nexec "%s/.venv/bin/python" -m ziglang "$@"\n' "$PWD" > .venv/bin/zig
+                chmod +x .venv/bin/zig
+              fi
+              PATH="$PWD/.venv/bin:$PATH" RUSTFLAGS="${ALT_NODE_RUSTFLAGS}" cargo zigbuild --release -p oxium-node --target "${ALT_NODE_TARGET}"
+            elif [[ -n "${ALT_NODE_RUSTFLAGS}" ]]; then
               RUSTFLAGS="${ALT_NODE_RUSTFLAGS}" cargo build --release -p oxium-node --target "${ALT_NODE_TARGET}"
             else
               cargo build --release -p oxium-node --target "${ALT_NODE_TARGET}"
