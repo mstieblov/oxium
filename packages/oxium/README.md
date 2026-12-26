@@ -10,6 +10,21 @@ Runs selector matching, UI quiescence detection, device transport, and embedded 
 - Prebuilt binaries: Linux `x64`/`arm64` (`glibc` & `musl`), macOS `arm64`/`x64`, Windows `x64`/`arm64` *(Android & virtual devices on Linux/Windows)*
 - For real devices/emulators: Android SDK (`adb`) or Xcode (`simctl`, macOS only)
 
+## Platform Packages
+
+Installed automatically via `optionalDependencies`—you only need `npm install -D oxium`:
+
+| Platform | Package |
+| :--- | :--- |
+| Linux `x64` (`glibc`) | `oxium-linux-x64-gnu` |
+| Linux `arm64` (`glibc`) | `oxium-linux-arm64-gnu` |
+| Linux `x64` (`musl`) | `oxium-linux-x64-musl` |
+| Linux `arm64` (`musl`) | `oxium-linux-arm64-musl` |
+| macOS `arm64` | `oxium-darwin-arm64` |
+| macOS `x64` | `oxium-darwin-x64` |
+| Windows `x64` (MSVC) | `@oxium-rs/win32-x64-msvc` |
+| Windows `arm64` (MSVC) | `@oxium-rs/win32-arm64-msvc` |
+
 ## Install
 
 ```sh
