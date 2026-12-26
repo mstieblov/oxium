@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import RustCrab from '../components/RustCrab.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
@@ -181,7 +182,9 @@ const docCards = [
 
         <!-- Interactive Terminal / Protocol Showcase -->
         <div class="ox-hero-panel">
-          <div class="ox-term-card" data-ox-code>
+          <div class="ox-term-wrap">
+            <RustCrab variant="peek" />
+            <div class="ox-term-card" data-ox-code>
             <div class="ox-term-head">
               <div class="ox-term-dots" aria-hidden="true">
                 <span></span><span></span><span></span>
@@ -226,6 +229,7 @@ const docCards = [
               <span class="ox-term-badge is-ok">PASS</span>
               <span class="ox-mono ox-term-meta">FlatUiNode[48B] · XXH3 3/3 · 503→200 · 0B I/O</span>
             </div>
+          </div>
           </div>
 
           <div class="ox-mini-compare ox-tokio-strip">
@@ -847,7 +851,16 @@ const docCards = [
 
   .ox-hero-copy,
   .ox-hero-panel,
+  .ox-term-wrap {
+    position: relative;
+    margin-top: 56px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .ox-term-card {
+    position: relative;
+    z-index: 3;
     min-width: 0;
     max-width: 100%;
   }
@@ -901,6 +914,13 @@ const docCards = [
     letter-spacing: -0.04em;
     margin: 0;
     color: var(--ox-ink);
+  }
+
+  .ox-display-rust-line {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 0.12em;
   }
 
   .ox-display-accent {
@@ -1070,7 +1090,16 @@ const docCards = [
     gap: 0.9rem;
   }
 
+  .ox-term-wrap {
+    position: relative;
+    margin-top: 56px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .ox-term-card {
+    position: relative;
+    z-index: 3;
     border-radius: 1rem;
     border: 1px solid var(--ox-border-strong);
     background: color-mix(in oklab, var(--ox-surface) 92%, #000 8%);
