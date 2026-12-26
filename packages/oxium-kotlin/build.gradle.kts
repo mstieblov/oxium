@@ -41,7 +41,11 @@ tasks.test {
 mavenPublishing {
     configure(KotlinJvm(javadocJar = JavadocJar.Empty(), sourcesJar = true))
     publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
-    signAllPublications()
+    if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank() ||
+        !System.getenv("ORG_GRADLE_PROJECT_signingInMemoryKey").isNullOrBlank()
+    ) {
+        signAllPublications()
+    }
 
     coordinates(group.toString(), "oxium-kotlin", version.toString())
 

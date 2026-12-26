@@ -42,7 +42,11 @@ tasks.test {
 mavenPublishing {
     configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = true))
     publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
-    signAllPublications()
+    if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank() ||
+        !System.getenv("ORG_GRADLE_PROJECT_signingInMemoryKey").isNullOrBlank()
+    ) {
+        signAllPublications()
+    }
 
     coordinates(group.toString(), "oxium", version.toString())
 

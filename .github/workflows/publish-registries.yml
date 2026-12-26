@@ -1,4 +1,4 @@
-name: Publish Registries (crates.io, npm, PyPI)
+name: Publish Registries (crates.io, npm, PyPI, Maven Central)
 
 on:
   workflow_dispatch:
@@ -533,6 +533,7 @@ jobs:
       - name: Publish to Maven Central (or local validation on dry_run)
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          OXIUM_MAVEN_GROUP: ${{ vars.OXIUM_MAVEN_GROUP || 'io.oxium' }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
