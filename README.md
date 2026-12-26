@@ -13,6 +13,7 @@ Android & iOS · Native & React Native · Python & TypeScript.
   <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk?style=flat-square&logo=rust&logoColor=white&label=crates.io&color=151D32" alt="crates.io" /></a>
   <a href="https://pypi.org/project/oxium/"><img src="https://img.shields.io/pypi/v/oxium?style=flat-square&logo=pypi&logoColor=white&label=pypi&color=151D32" alt="PyPI" /></a>
   <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/v/oxium?style=flat-square&logo=npm&logoColor=white&label=npm&color=151D32" alt="npm" /></a>
+  <a href="https://github.com/mstieblov/oxium/pkgs/container/oxium"><img src="https://img.shields.io/badge/ghcr.io-oxium-151D32?style=flat-square&logo=docker&logoColor=white" alt="GHCR" /></a>
   <a href="https://docs.rs/oxium-sdk"><img src="https://img.shields.io/docsrs/oxium-sdk?style=flat-square&logo=docsdotrs&logoColor=white&color=151D32" alt="docs.rs" /></a>
   <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-151D32?style=flat-square" alt="License: Apache-2.0 OR MIT" /></a>
   <br />
@@ -80,7 +81,8 @@ flowchart LR
 ```sh
 cargo install oxium-cli        # CLI binary
 pip install oxium              # Python (pytest · PyO3 abi3)
-npm install -D oxium vitest    # TypeScript (Vitest · napi-rs)
+npm install -D oxium vitest                    # TypeScript (Vitest · napi-rs)
+docker pull ghcr.io/mstieblov/oxium:latest     # CLI container (Alpine musl)
 ```
 
 > [!TIP]
@@ -151,11 +153,17 @@ test("payment retry", async () => {
 ### CLI
 
 ```sh
-oxium doctor                                  # Check ADB, simctl, Root CA
-oxium run -v                                  # Run pytest (or --runner vitest)
-oxium record --demo --lang py --out test.py   # Record UI + HTTP → specs & mocks
-oxium android-netsec --res-dir app/src/debug/res
-oxium mcp                                     # Start stdio MCP server
+oxium doctor                                      # Validate config, CA, ADB, and iOS simulators
+oxium run --runner auto                           # Run pytest or Vitest specs with oxium.toml
+oxium run --runner pytest -- -k test_login        # Forward extra args to pytest
+oxium mock-verify --dir tests/mocks               # Validate WireMock JSON stubs
+oxium ca-export --out-dir .oxium-cache/ca         # Export MITM Root CA cert & key
+oxium android-netsec --res-dir app/src/debug/res  # Generate Android network security config
+oxium record --demo                               # Run self-contained virtual recorder demo
+oxium record --target android --out tests/flow.py # Record live UI + network flow to pytest
+oxium report --dir reports                        # Inspect suite report summary
+oxium mcp --profile core --read-only              # Start stdio MCP server for AI agents
+oxium help <COMMAND>                              # Show detailed usage for a command
 ```
 
 <details>
@@ -169,6 +177,41 @@ oxium mcp                                     # Start stdio MCP server
 | **iOS** | iOS 16 | **Verified on macOS (Xcode 27.3 / iOS 27.3 Simulator, `iPhone 18 Pro`)** — Swift 6 `OxiumIOSDaemon` (`arm64` + `x86_64`), zero-prompt `simctl keychain add-root-cert`, `SIMCTL_CHILD_HTTP_PROXY` + NetMock quiescence matrix, and real-app `UIKitCatalog.app` automation via Python SDK & `oxium mcp`. Physical devices use `devicectl` + `iproxy` + `xcodebuild` *(physical device verification pending)*. |
 
 **Prebuilt host targets (CLI, PyPI wheels & npm `optionalDependencies`):** Linux `x86_64`/`arm64` (`gnu` + `musl`), macOS `arm64`/`x86_64`, and Windows `x86_64`/`arm64` *(Windows & Linux cover Android and virtual devices; iOS requires macOS/Xcode)*.
+
+</details>
+
+<details>
+<summary><strong>NetMock (HTTP, WebSocket, GraphQL &amp; network conditions)</strong></summary>
+
+Every device worker runs an isolated `hyper` + `rustls` MITM proxy (`oxium-netmock`) with dynamic ECDSA P-256 leaf certificates—zero shared state between parallel tests or devices.
+
+| Protocol | Capabilities |
+| :--- | :--- |
+| **HTTP / HTTPS** | WireMock-compatible JSON stubs (`mappings/*.json` + `__files/`), retry sequences, stateful scenarios, header/query/body matchers, `matchesJsonPath`, and strict unmocked-request assertions (`expect(net).to_have_no_unmocked_requests()`). |
+| **WebSocket (`ws://` / `wss://`)** | Full-duplex proxy interception with scriptable frame matching, server push replies, and `graphql-transport-ws` frame helpers. |
+| **GraphQL** | Spec-aligned operation matching via `WireMockRequestPattern.graphql` for `POST` JSON (single & batched), `POST application/graphql`, and `GET` query params—including fragments, directives, aliases, and shorthand queries. |
+
+**Network conditions (per device & declarative in `oxium.toml`):**
+
+```toml
+[network]
+conditions_preset = "slow_3g" # normal | offline | edge | slow_3g | fast_3g | lossy
+
+[network.conditions]
+latency_ms = 320              # optional field override
+packet_loss_percent = 5       # 0..=100 (drops with HTTP 503)
+```
+
+| Preset | Latency | Download / Upload | Packet Loss | Offline |
+| :--- | :--- | :--- | :--- | :--- |
+| `normal` | `0 ms` | Uncapped | `0%` | `false` |
+| `offline` | — | — | — | `true` |
+| `edge` | `400 ms` | `240 / 120 kbps` | `0%` | `false` |
+| `slow_3g` | `250 ms` | `500 / 250 kbps` | `2%` | `false` |
+| `fast_3g` | `120 ms` | `1,600 / 750 kbps` | `0%` | `false` |
+| `lossy` | `150 ms` | Uncapped | `15%` | `false` |
+
+Override per test via `net.set_conditions(...)` / `net.setConditions(...)` (reverts automatically on `reset_test_scope()`). See [Network & NetMock](docs/guides/network-and-wiremock.mdx), [Matching Reference](docs/guides/wiremock-matching-reference.md), and [Network Conditions](docs/device-controls/network-conditions.mdx).
 
 </details>
 

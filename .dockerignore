@@ -1,0 +1,8 @@
+# Only the staged prebuilt musl binaries are needed by default;
+# this keeps local Docker build contexts tiny if run from repo root.
+*
+!linux/
+!linux/amd64/
+!linux/amd64/oxium
+!linux/arm64/
+!linux/arm64/oxium
