@@ -288,6 +288,8 @@ export default defineConfig({
             { label: 'Python Specs & NetMock', slug: 'python/specs-and-wiremock' },
             { label: 'Node.js Getting Started', slug: 'node/getting-started' },
             { label: 'Node.js Specs & NetMock', slug: 'node/specs-and-wiremock' },
+            { label: 'JVM (Java & Kotlin) Getting Started', slug: 'jvm/getting-started' },
+            { label: 'JVM Specs & NetMock', slug: 'jvm/specs-and-wiremock' },
           ],
         },
         {
