@@ -1,6 +1,6 @@
 {
   "name": "@oxium-rs/win32-arm64-msvc",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "Prebuilt Windows arm64 (MSVC) native addon for oxium",
   "license": "Apache-2.0 OR MIT",
   "homepage": "https://github.com/mstieblov/oxium",

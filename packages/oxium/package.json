@@ -1,6 +1,6 @@
 {
   "name": "oxium",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "High-reliability Rust mobile automation & MITM WireMock SDK for TypeScript / Node.js (Native & React Native)",
   "license": "Apache-2.0 OR MIT",
   "homepage": "https://github.com/mstieblov/oxium",
@@ -39,14 +39,14 @@
     "src"
   ],
   "optionalDependencies": {
-    "oxium-linux-x64-gnu": "0.11.0",
-    "oxium-linux-arm64-gnu": "0.11.0",
-    "oxium-linux-x64-musl": "0.11.0",
-    "oxium-linux-arm64-musl": "0.11.0",
-    "oxium-darwin-arm64": "0.11.0",
-    "oxium-darwin-x64": "0.11.0",
-    "@oxium-rs/win32-x64-msvc": "0.11.0",
-    "@oxium-rs/win32-arm64-msvc": "0.11.0"
+    "oxium-linux-x64-gnu": "0.11.1",
+    "oxium-linux-arm64-gnu": "0.11.1",
+    "oxium-linux-x64-musl": "0.11.1",
+    "oxium-linux-arm64-musl": "0.11.1",
+    "oxium-darwin-arm64": "0.11.1",
+    "oxium-darwin-x64": "0.11.1",
+    "@oxium-rs/win32-x64-msvc": "0.11.1",
+    "@oxium-rs/win32-arm64-msvc": "0.11.1"
   },
   "scripts": {
     "prepare": "[ ! -f ../../scripts/install-hooks.sh ] || bash ../../scripts/install-hooks.sh",
