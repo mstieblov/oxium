@@ -1,9 +1,16 @@
 pub mod ca;
+pub mod graphql;
 pub mod proxy;
 pub mod websocket;
 pub mod wiremock;
 
 pub use ca::{CaError, MitmCa};
+pub use graphql::{
+    GraphQlMatcher, GraphQlOperationType, GraphQlRequestOp, GraphQlWsMessage,
+    ParsedGraphQlOperation, build_graphql_ws_complete, build_graphql_ws_error,
+    build_graphql_ws_next, extract_graphql_operations, matches_json_path, parse_graphql_document,
+    parse_graphql_ws_message,
+};
 pub use proxy::MitmProxyServer;
 pub use websocket::{
     CapturedWsFrame, WsDirection, WsHub, WsMockChannel, WsServerCommand, compute_ws_accept_key,
@@ -1096,5 +1103,170 @@ mod tests {
         assert!(ca.server_config_for_host("[::1]:8443").is_ok());
         assert!(ca.server_config_for_host("::1").is_ok());
         assert!(ca.server_config_for_host("127.0.0.1:443").is_ok());
+    }
+
+    #[tokio::test]
+    async fn https_graphql_and_jsonpath_stubs_coexist_with_hermetic_and_wss() {
+        let ca = MitmCa::generate().unwrap();
+        let store = WireMockStore::new(NetworkMode::Hermetic);
+
+        let get_user_stub = store
+            .register_dynamic_stub(WireMockMapping {
+                id: Some("gql-get-user".into()),
+                name: Some("GraphQL GetUser".into()),
+                priority: 1,
+                request: WireMockRequestPattern {
+                    method: Some("POST".into()),
+                    url_path: Some("/graphql".into()),
+                    graphql: Some(GraphQlMatcher {
+                        operation_type: Some(GraphQlOperationType::Query),
+                        operation_name: Some("GetUser".into()),
+                        variables: HashMap::from([("id".into(), json!("42"))]),
+                        root_field: Some("user".into()),
+                        query_contains: None,
+                    }),
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 200,
+                    json_body: Some(json!({ "data": { "user": { "id": "42", "name": "Ada" } } })),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        let jsonpath_stub = store
+            .register_dynamic_stub(WireMockMapping {
+                id: Some("gql-update-name".into()),
+                name: Some("GraphQL UpdateName via matchesJsonPath".into()),
+                priority: 2,
+                request: WireMockRequestPattern {
+                    method: Some("POST".into()),
+                    url_path: Some("/graphql".into()),
+                    body_patterns: vec![ValueMatcher {
+                        matches_json_path: Some("$.operationName == 'UpdateName'".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                response: WireMockResponseDef {
+                    status: 200,
+                    json_body: Some(json!({ "data": { "updateName": { "ok": true } } })),
+                    ..Default::default()
+                },
+                response_sequence: Vec::new(),
+            })
+            .unwrap();
+
+        let server = MitmProxyServer::start(
+            "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+            Arc::clone(&ca),
+            store.clone(),
+            Instant::now(),
+        )
+        .await
+        .unwrap();
+
+        let mut tcp = TcpStream::connect(server.listen_addr()).await.unwrap();
+        tcp.write_all(
+            b"CONNECT gql.example.internal:443 HTTP/1.1\r\nHost: gql.example.internal:443\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut buf = [0u8; 128];
+        let n = tcp.read(&mut buf).await.unwrap();
+        assert!(std::str::from_utf8(&buf[..n]).unwrap().starts_with("HTTP/1.1 200"));
+
+        let mut root_store = RootCertStore::empty();
+        root_store.add(ca.ca_cert_der()).unwrap();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let client_cfg = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(root_store)
+            .with_no_client_auth();
+        let tls = TlsConnector::from(Arc::new(client_cfg))
+            .connect(ServerName::try_from("gql.example.internal").unwrap(), tcp)
+            .await
+            .unwrap();
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        // 1. Matches GraphQlMatcher (ignores comment & resolves alias `profile: user` -> `user`)
+        let r1 = sender
+            .send_request(
+                Request::builder()
+                    .method("POST")
+                    .uri("/graphql")
+                    .header("host", "gql.example.internal")
+                    .header("content-type", "application/json")
+                    .body(Full::new(Bytes::from(
+                        serde_json::to_vec(&json!({
+                            "query": "# comment\nquery GetUser($id: ID!) { profile: user(id: $id) { id name } }",
+                            "operationName": "GetUser",
+                            "variables": { "id": "42" }
+                        }))
+                        .unwrap(),
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r1.status().as_u16(), 200);
+        let b1: serde_json::Value =
+            serde_json::from_slice(&r1.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(b1["data"]["user"]["name"], "Ada");
+        assert_eq!(store.stub_call_count(&get_user_stub), 1);
+
+        // 2. Matches matchesJsonPath stub
+        let r2 = sender
+            .send_request(
+                Request::builder()
+                    .method("POST")
+                    .uri("/graphql")
+                    .header("host", "gql.example.internal")
+                    .header("content-type", "application/json")
+                    .body(Full::new(Bytes::from(
+                        serde_json::to_vec(&json!({
+                            "query": "mutation UpdateName { updateName { ok } }",
+                            "operationName": "UpdateName"
+                        }))
+                        .unwrap(),
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r2.status().as_u16(), 200);
+        assert_eq!(store.stub_call_count(&jsonpath_stub), 1);
+
+        // 3. Unmatched GraphQL operation in Hermetic mode -> blocked with 599
+        let r3 = sender
+            .send_request(
+                Request::builder()
+                    .method("POST")
+                    .uri("/graphql")
+                    .header("host", "gql.example.internal")
+                    .header("content-type", "application/json")
+                    .body(Full::new(Bytes::from(
+                        serde_json::to_vec(&json!({
+                            "query": "query Unmocked { secret }"
+                        }))
+                        .unwrap(),
+                    )))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r3.status().as_u16(), 599);
+
+        assert_eq!(store.in_flight_count(), 0);
+        server.shutdown().await;
     }
 }

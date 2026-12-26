@@ -29,7 +29,7 @@ pub enum WireMockError {
     },
 }
 
-/// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`).
+/// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`, `matchesJsonPath`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ValueMatcher {
@@ -41,6 +41,8 @@ pub struct ValueMatcher {
     pub matches: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equal_to_json: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches_json_path: Option<String>,
 }
 
 impl ValueMatcher {
@@ -63,11 +65,18 @@ impl ValueMatcher {
                 return false;
             }
         }
-        if let Some(expected_json) = &self.equal_to_json {
+        if self.equal_to_json.is_some() || self.matches_json_path.is_some() {
             let Ok(actual_json) = serde_json::from_str::<Value>(candidate) else {
                 return false;
             };
-            if &actual_json != expected_json {
+            if let Some(expected_json) = &self.equal_to_json
+                && &actual_json != expected_json
+            {
+                return false;
+            }
+            if let Some(path_expr) = &self.matches_json_path
+                && !crate::graphql::matches_json_path(&actual_json, path_expr)
+            {
                 return false;
             }
         }
@@ -97,6 +106,8 @@ pub struct WireMockRequestPattern {
     pub query_parameters: HashMap<String, ValueMatcher>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_patterns: Vec<ValueMatcher>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphql: Option<crate::graphql::GraphQlMatcher>,
 }
 
 /// Standard WireMock `response` JSON block.
@@ -337,6 +348,12 @@ impl CompiledStub {
                     return false;
                 }
             }
+        }
+
+        if let Some(gql) = &pat.graphql
+            && !gql.matches_http_request(req.method, query_str, req.headers, req.body)
+        {
+            return false;
         }
 
         true

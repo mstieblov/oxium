@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CLI `help` usage examples (`oxium-cli`):**
   - Enabled `arg_required_else_help = true` so bare `oxium` prints help instead of an error.
   - Added an `Examples:` usage block covering every subcommand in `oxium help` / `oxium --help`, with unit tests verifying all commands appear in help output.
+- **GraphQL & `matchesJsonPath` support (`oxium-netmock`):**
+  - Added `crates/oxium-netmock/src/graphql.rs` with a bounded, panic-free GraphQL lexer/parser (spec-aligned BOM/whitespace/comma/comment/string/block-string handling, fragments, directives, aliases, shorthand queries, and Section 6.1 unique `GetOperation` selection).
+  - Added `GraphQlMatcher` on `WireMockRequestPattern.graphql` supporting `POST` JSON (single & batched), `POST application/graphql`, and `GET` query params, plus `graphql-transport-ws` frame parse/build helpers.
+  - Added bounded `matchesJsonPath` on `ValueMatcher` (`$`, dot/bracket keys, array index/wildcard with fan-out cap, existence, `==`/`!=` literal comparisons with strict RHS validation).
+  - Documented `graphql` and `matchesJsonPath` matching in `docs/guides/wiremock-matching-reference.md`.
 
 ### Fixed
 
