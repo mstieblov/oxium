@@ -8,9 +8,12 @@
 //! on a dedicated Tokio runtime, and maps `OxiumError` to typed JVM exceptions
 //! without panicking across the FFI boundary.
 
+use std::collections::HashMap;
 use std::fs;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString};
@@ -56,8 +59,43 @@ impl JvmErr {
     }
 }
 
+static NEXT_SESSION_ID: AtomicI64 = AtomicI64::new(1);
+static SESSIONS: LazyLock<Mutex<HashMap<jlong, Arc<JvmSession>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn insert_session(session: JvmSession) -> Result<jlong, JvmErr> {
+    let id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
+    let mut map = SESSIONS
+        .lock()
+        .map_err(|_| JvmErr::Runtime("session registry poisoned".to_owned()))?;
+    map.insert(id, Arc::new(session));
+    Ok(id)
+}
+
+fn get_session(handle: jlong) -> Result<Arc<JvmSession>, JvmErr> {
+    if handle <= 0 {
+        return Err(JvmErr::Runtime("Oxium session is closed".to_owned()));
+    }
+    let map = SESSIONS
+        .lock()
+        .map_err(|_| JvmErr::Runtime("session registry poisoned".to_owned()))?;
+    map.get(&handle)
+        .cloned()
+        .ok_or_else(|| JvmErr::Runtime("Oxium session is closed".to_owned()))
+}
+
+fn remove_session(handle: jlong) {
+    if handle > 0
+        && let Ok(mut map) = SESSIONS.lock()
+    {
+        map.remove(&handle);
+    }
+}
+
 fn throw_err(env: &mut JNIEnv<'_>, err: JvmErr) {
-    let _ = env.throw_new(err.class_name(), err.message());
+    if !env.exception_check().unwrap_or(false) {
+        let _ = env.throw_new(err.class_name(), err.message());
+    }
 }
 
 fn opt_string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Result<Option<String>, JvmErr> {
@@ -107,9 +145,18 @@ fn new_string_array<'a>(env: &mut JNIEnv<'a>, items: &[String]) -> JObjectArray<
         }
     };
     for (idx, item) in items.iter().enumerate() {
+        let idx_i32 = match i32::try_from(idx) {
+            Ok(v) => v,
+            Err(_) => {
+                throw_err(env, JvmErr::Runtime("string array exceeds i32 length".to_owned()));
+                return JObjectArray::from(JObject::null());
+            }
+        };
         match env.new_string(item) {
             Ok(js) => {
-                if let Err(e) = env.set_object_array_element(&arr, idx as i32, js) {
+                let res = env.set_object_array_element(&arr, idx_i32, &js);
+                let _ = env.delete_local_ref(js);
+                if let Err(e) = res {
                     throw_err(env, JvmErr::Runtime(format!("array write failed: {e}")));
                     return JObjectArray::from(JObject::null());
                 }
@@ -123,24 +170,30 @@ fn new_string_array<'a>(env: &mut JNIEnv<'a>, items: &[String]) -> JObjectArray<
     arr
 }
 
-/// Borrows the `JvmSession` stored in `handle`.
-///
-/// Safety: `handle` must be a non-zero pointer returned by `nativeConnect` that has
-/// not yet been released by `nativeClose`.
+/// Looks up the `Arc<JvmSession>` for `handle` from the synchronized registry,
+/// preventing use-after-free when `close()` races with in-flight native calls,
+/// and catches Rust panics before crossing the `extern "system"` FFI boundary.
 unsafe fn with_session<R>(
     env: &mut JNIEnv<'_>,
     handle: jlong,
     f: impl FnOnce(&mut JNIEnv<'_>, &JvmSession) -> Result<R, JvmErr>,
 ) -> Option<R> {
-    if handle == 0 {
-        throw_err(env, JvmErr::Runtime("Oxium session is closed".to_owned()));
-        return None;
-    }
-    let session = unsafe { &*(handle as *const JvmSession) };
-    match f(env, session) {
-        Ok(v) => Some(v),
+    let session = match get_session(handle) {
+        Ok(s) => s,
         Err(e) => {
             throw_err(env, e);
+            return None;
+        }
+    };
+    let outcome = catch_unwind(AssertUnwindSafe(|| f(env, &session)));
+    match outcome {
+        Ok(Ok(v)) => Some(v),
+        Ok(Err(e)) => {
+            throw_err(env, e);
+            None
+        }
+        Err(_) => {
+            throw_err(env, JvmErr::Runtime("internal panic caught at JNI boundary".to_owned()));
             None
         }
     }
@@ -209,7 +262,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeConnect<'local>(
     serial_or_addr: JString<'local>,
     report_dir: JString<'local>,
 ) -> jlong {
-    let res = (|| -> Result<jlong, JvmErr> {
+    let res = catch_unwind(AssertUnwindSafe(|| -> Result<jlong, JvmErr> {
         let target = opt_string(&mut env, &target)?;
         let config_path = opt_string(&mut env, &config_path)?;
         let serial_or_addr = opt_string(&mut env, &serial_or_addr)?;
@@ -231,17 +284,20 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeConnect<'local>(
             .block_on(OxiumSession::connect(cfg, target_dev))
             .map_err(|e| JvmErr::Runtime(e.to_string()))?;
 
-        let boxed = Box::new(JvmSession {
+        insert_session(JvmSession {
             rt: Arc::new(rt),
             inner: Arc::new(session),
-        });
-        Ok(Box::into_raw(boxed) as jlong)
-    })();
+        })
+    }));
 
     match res {
-        Ok(handle) => handle,
-        Err(e) => {
+        Ok(Ok(handle)) => handle,
+        Ok(Err(e)) => {
             throw_err(&mut env, e);
+            0
+        }
+        Err(_) => {
+            throw_err(&mut env, JvmErr::Runtime("internal panic caught in nativeConnect".to_owned()));
             0
         }
     }
@@ -253,11 +309,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeClose(
     _class: JClass<'_>,
     handle: jlong,
 ) {
-    if handle != 0 {
-        unsafe {
-            drop(Box::from_raw(handle as *mut JvmSession));
-        }
-    }
+    remove_session(handle);
 }
 
 // ---------------------------------------------------------------------------
@@ -436,7 +488,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenshot<'local>(
                 .map_err(|err| JvmErr::Runtime(err.to_string()))?;
             if let Some(p) = save {
                 let path = Path::new(&p);
-                if let Some(parent) = path.parent() {
+                if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
                     fs::create_dir_all(parent)
                         .map_err(|err| JvmErr::Runtime(err.to_string()))?;
                 }
@@ -1782,9 +1834,11 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeGrantPermissionAsUser<'
         let _ = with_session(&mut env, handle, |e, s| {
             let perm = req_string(e, &permission, "permission")?;
             let app = opt_string(e, &app_id)?;
+            let uid = u32::try_from(user_id)
+                .map_err(|_| JvmErr::Arg(format!("userId must be >= 0, got {user_id}")))?;
             s.rt.block_on(s.inner.grant_permission_as_user(
                 &perm,
-                user_id.max(0) as u32,
+                uid,
                 app.as_deref(),
             ))
             .map_err(|err| JvmErr::Runtime(err.to_string()))
@@ -1805,9 +1859,11 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeRevokePermissionAsUser<
         let _ = with_session(&mut env, handle, |e, s| {
             let perm = req_string(e, &permission, "permission")?;
             let app = opt_string(e, &app_id)?;
+            let uid = u32::try_from(user_id)
+                .map_err(|_| JvmErr::Arg(format!("userId must be >= 0, got {user_id}")))?;
             s.rt.block_on(s.inner.revoke_permission_as_user(
                 &perm,
-                user_id.max(0) as u32,
+                uid,
                 app.as_deref(),
             ))
             .map_err(|err| JvmErr::Runtime(err.to_string()))
@@ -1916,5 +1972,14 @@ mod tests {
         assert_eq!(JvmErr::Arg("x".into()).class_name(), EXC_ILLEGAL_ARG);
         assert_eq!(JvmErr::Assertion("x".into()).class_name(), EXC_ASSERTION);
         assert_eq!(JvmErr::Runtime("x".into()).class_name(), EXC_RUNTIME);
+    }
+
+    #[test]
+    fn session_registry_rejects_invalid_and_closed_handles() {
+        assert!(get_session(0).is_err());
+        assert!(get_session(-1).is_err());
+        assert!(get_session(999_999_999).is_err());
+        remove_session(0);
+        remove_session(-42);
     }
 }

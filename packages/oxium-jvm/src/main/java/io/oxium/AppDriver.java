@@ -97,6 +97,15 @@ public final class AppDriver {
     public boolean setRotation(String rotation) { return session.setRotation(rotation); }
     public String frameStatsJson(String op, int windowId) { return session.frameStatsJson(op, windowId); }
     public String takeAccessibilityEventsJson() { return session.takeAccessibilityEventsJson(); }
+    public String executeAndWaitForEventJson(String filterJson, long timeoutMs, String selectorJson, String actionJson) {
+        return session.executeAndWaitForEventJson(filterJson, timeoutMs, selectorJson, actionJson);
+    }
+    public void grantPermissionAsUser(String permission, int userId, String appId) {
+        session.grantPermissionAsUser(permission, userId, appId);
+    }
+    public void revokePermissionAsUser(String permission, int userId, String appId) {
+        session.revokePermissionAsUser(permission, userId, appId);
+    }
     public String listDisplaysJson() { return session.listDisplaysJson(); }
     public void startRecording() { session.startRecording(); }
     public void simulateVirtualTap(short x, short y) { session.simulateVirtualTap(x, y); }

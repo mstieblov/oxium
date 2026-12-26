@@ -3,6 +3,7 @@ package io.oxium;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Immutable cross-platform UI selector serialized to Oxium's binary-core JSON schema.
@@ -55,16 +56,22 @@ public final class Selector {
     }
 
     public static Selector all(Selector... selectors) {
+        Objects.requireNonNull(selectors, "selectors must not be null");
+        if (selectors.length == 0) {
+            throw new IllegalArgumentException("Selector.all() requires at least one selector");
+        }
         StringBuilder sb = new StringBuilder("{\"kind\":\"all\",\"value\":[");
         for (int i = 0; i < selectors.length; i++) {
             if (i > 0) sb.append(',');
-            sb.append(selectors[i].json);
+            sb.append(Objects.requireNonNull(selectors[i], "selector element must not be null").json);
         }
         sb.append("]}");
         return new Selector(sb.toString());
     }
 
     public static Selector within(Selector ancestor, Selector target) {
+        Objects.requireNonNull(ancestor, "ancestor selector must not be null");
+        Objects.requireNonNull(target, "target selector must not be null");
         return new Selector("{\"kind\":\"within\",\"value\":{\"ancestor\":" + ancestor.json + ",\"target\":" + target.json + "}}");
     }
 

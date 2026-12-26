@@ -35,6 +35,23 @@ public final class OxiumJvmSelfTest {
                     "roleAndText selector should produce all combinator");
             check(Selector.within(Selector.testId("card"), Selector.text("Buy")).toJson().contains("\"kind\":\"within\""),
                     "within selector json mismatch");
+            boolean emptyAllThrew = false;
+            try {
+                Selector.all();
+            } catch (IllegalArgumentException expected) {
+                emptyAllThrew = true;
+            }
+            check(emptyAllThrew, "Selector.all() must reject empty array");
+        });
+
+        runTest("oxium_json_edge_cases", () -> {
+            check("null".equals(OxiumJson.encode(Double.NaN)), "NaN must encode as null");
+            check("null".equals(OxiumJson.encode(Double.POSITIVE_INFINITY)), "Infinity must encode as null");
+            check("null".equals(OxiumJson.encode(Float.NEGATIVE_INFINITY)), "-Infinity must encode as null");
+            check("[1,2,3]".equals(OxiumJson.encode(new int[]{1, 2, 3})), "int[] encoding mismatch");
+            check("[true,false]".equals(OxiumJson.encode(new boolean[]{true, false})), "boolean[] encoding mismatch");
+            check("[1.5,null]".equals(OxiumJson.encode(new double[]{1.5, Double.NaN})), "double[] encoding mismatch");
+            check("\"a\\nb\\\"c\"".equals(OxiumJson.encode("a\nb\"c")), "string escaping mismatch");
         });
 
         try (OxiumSession oxium = Oxium.connectVirtualLoopback()) {
@@ -65,10 +82,17 @@ public final class OxiumJvmSelfTest {
                 check(stub.callCount() == 0L, "fresh stub call count should be 0");
 
                 StubHandle seq = net.sequence("POST", "/v2/payments")
+                        .header("X-Seq", "1")
+                        .fixedDelayMs(10)
                         .thenRespond(503, Map.of("error", "gateway_timeout"))
                         .thenRespond(200, Map.of("message", "Payment confirmed"))
                         .register();
                 check(seq.id() != null && !seq.id().isBlank(), "sequence stub id must be non-empty");
+
+                StubHandle seq2 = net.sequence("POST", "/v2/payments")
+                        .thenRespond(200, Map.of("message", "Second sequence"))
+                        .register();
+                check(!seq.id().equals(seq2.id()), "separate sequences must get distinct stub ids");
 
                 NetMock.WsChannel ws = net.ws("/ws/ticker");
                 check(ws.id() != null && !ws.id().isBlank(), "ws channel id must be non-empty");
@@ -103,6 +127,14 @@ public final class OxiumJvmSelfTest {
                     gotAssertionErr = true;
                 }
                 check(gotAssertionErr, "expected OxiumAssertionError for missing element assertion");
+
+                boolean gotNegUserErr = false;
+                try {
+                    app.grantPermissionAsUser("android.permission.CAMERA", -1, null);
+                } catch (IllegalArgumentException expected) {
+                    gotNegUserErr = true;
+                }
+                check(gotNegUserErr, "expected IllegalArgumentException for negative userId");
             });
 
             runTest("device_controls_and_ui_loopback", () -> {
@@ -126,6 +158,9 @@ public final class OxiumJvmSelfTest {
                 check(app.listDisplaysJson().startsWith("["), "listDisplaysJson should return array");
                 byte[] png = app.screenshot();
                 check(png != null && png.length > 0, "screenshot must return non-empty bytes");
+                byte[] relPng = app.screenshot("oxium-rel-shot.png");
+                check(relPng != null && relPng.length > 0, "relative screenshot path must work without parent dir");
+                new java.io.File("oxium-rel-shot.png").delete();
                 check(app.takeAccessibilityEventsJson().startsWith("["), "accessibility events must be array");
             });
 

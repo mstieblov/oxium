@@ -14,15 +14,13 @@ val OxiumSession.net: NetMock get() = net()
 /**
  * Idiomatic Kotlin DSL layered over `io.oxium` (zero extra engine logic).
  */
-inline fun oxiumSession(
+inline fun <R> oxiumSession(
     target: String? = null,
     configPath: String? = null,
     serialOrAddr: String? = null,
     reportDir: String? = null,
-    block: OxiumSession.() -> Unit,
-) {
-    Oxium.connect(target, configPath, serialOrAddr, reportDir).use(block)
-}
+    block: OxiumSession.() -> R,
+): R = Oxium.connect(target, configPath, serialOrAddr, reportDir).use(block)
 
 inline fun NetMock.stub(
     method: String,

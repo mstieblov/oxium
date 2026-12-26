@@ -1,16 +1,17 @@
 ---
 title: Installation
-description: Install Oxium for Python (pytest) or Node.js/TypeScript (Vitest), verify your device environment with oxium doctor, and configure oxium.toml.
+description: Install Oxium for Python (pytest), Node.js/TypeScript (Vitest), or JVM (Java & Kotlin), verify your device environment with oxium doctor, and configure oxium.toml.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Oxium gives you one Rust mobile test engine with thin bindings for **Python (`pytest`)** and **Node.js / TypeScript (`Vitest`)**, plus the standalone `oxium` CLI.
+Oxium gives you one Rust mobile test engine with thin bindings for **Python (`pytest`)**, **Node.js / TypeScript (`Vitest`)**, and **JVM (`Java` / `Kotlin`)**, plus the standalone `oxium` CLI.
 
 ## Prerequisites
 
 - **Python SDK:** Python `3.10+` and `pytest`
 - **Node.js / TypeScript SDK:** Node.js `22+` (ESM) and `vitest`
+- **JVM SDK (Java / Kotlin):** JDK `17+` (Kotlin `2.1+` optional for the Kotlin DSL)
 - **Supported hosts (prebuilt binaries):** Linux `x64`/`arm64` (`glibc` & `musl`), macOS `arm64`/`x64`, and Windows `x64`/`arm64` (Android & virtual devices only on Linux/Windows)
 - **Android (optional):** `adb` (Android Platform Tools) and an emulator or USB device on **API 28+**
 - **iOS (optional, macOS only):** Xcode 15+ (`xcrun simctl` for simulators, `xcrun devicectl` + `iproxy` for physical devices) on **iOS 16+**
@@ -31,6 +32,30 @@ Oxium gives you one Rust mobile test engine with thin bindings for **Python (`py
   <TabItem label="TypeScript (Vitest)">
     ```bash
     npm install -D oxium vitest
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```kotlin
+    // build.gradle.kts
+    dependencies {
+        testImplementation("io.oxium:oxium:0.11.1")
+    }
+    ```
+    Or build the native JNI library from source:
+    ```bash
+    cargo build --release -p oxium-jvm
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // build.gradle.kts
+    dependencies {
+        testImplementation("io.oxium:oxium-kotlin:0.11.1")
+    }
+    ```
+    Or build the native JNI library from source:
+    ```bash
+    cargo build --release -p oxium-jvm
     ```
   </TabItem>
   <TabItem label="Docker (GHCR)">
@@ -99,6 +124,16 @@ Run `oxium doctor` to validate `oxium.toml`, test ECDSA P-256 NetMock Root CA ge
   <TabItem label="TypeScript (Vitest)">
     ```bash
     npx oxium doctor
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```bash
+    oxium doctor
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```bash
+    oxium doctor
     ```
   </TabItem>
 </Tabs>

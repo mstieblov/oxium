@@ -13,7 +13,7 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 
 ## Getting Started
 
-- [Installation](${root}/getting-started/installation/): Install oxium for Python or TypeScript, configure oxium.toml, and run oxium doctor.
+- [Installation](${root}/getting-started/installation/): Install oxium for Python, TypeScript, or JVM (Java & Kotlin), configure oxium.toml, and run oxium doctor.
 - [Writing Tests](${root}/getting-started/writing-tests/): Write cross-platform UI and NetMock tests with locators, atomic actions, and expect().
 - [Running Tests](${root}/getting-started/running-tests/): Run specs on virtual, Android, or iOS targets and inspect reports.
 
@@ -56,7 +56,7 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 - [ElementLocator](${root}/api/element-locator/): Selector actions, gestures, scrolling, and state queries.
 - [NetworkController & NetMock](${root}/api/network-controller/): Dynamic stubs, retry sequences, WebSocket channels, and traffic inspection.
 - [Assertions (expect)](${root}/api/assertions/): Full list of UI and network matchers.
-- [Sessions, connect() & Fixtures](${root}/api/session-and-fixtures/): Pytest fixtures and TypeScript connect() / runTracedTest() setup.
+- [Sessions, connect() & Fixtures](${root}/api/session-and-fixtures/): Pytest fixtures, TypeScript connect() / runTracedTest(), and JVM Oxium.connect() / oxiumSession setup.
 
 ## CI & Architecture
 

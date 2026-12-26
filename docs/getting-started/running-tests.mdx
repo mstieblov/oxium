@@ -28,6 +28,24 @@ You can run Oxium suites through the unified `oxium run` CLI (which auto-detects
     npx oxium run --runner vitest -- tests/checkout.test.ts
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```bash
+    # Build native JNI library once
+    cargo build --release -p oxium-jvm
+
+    # Run JUnit 5 suite via Gradle
+    ./gradlew test -Doxium.native.path="$PWD/target/release/liboxium_jvm.so"
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```bash
+    # Build native JNI library once
+    cargo build --release -p oxium-jvm
+
+    # Run Kotlin test suite via Gradle
+    ./gradlew test -Doxium.native.path="$PWD/target/release/liboxium_jvm.so"
+    ```
+  </TabItem>
 </Tabs>
 
 ## Running via Native Test Runner
@@ -63,6 +81,22 @@ You can run Oxium suites through the unified `oxium run` CLI (which auto-detects
 
     # Run a single spec file
     npx vitest run tests/oxium.e2e.test.ts
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    Pass `OXIUM_TARGET`, `OXIUM_DEVICE`, and `OXIUM_NATIVE_PATH` (or `-Doxium.native.path=...`) to Gradle or `java`:
+
+    ```bash
+    OXIUM_TARGET=virtual ./gradlew test
+    OXIUM_TARGET=android OXIUM_DEVICE=emulator-5554 ./gradlew test
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    Same environment variables work with `oxiumSession { ... }`:
+
+    ```bash
+    OXIUM_TARGET=virtual ./gradlew test
+    OXIUM_TARGET=android OXIUM_DEVICE=emulator-5554 ./gradlew test
     ```
   </TabItem>
 </Tabs>

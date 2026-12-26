@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Per-device isolated NetMock (WireMock + WebSocket + network condition shaping) facade.
@@ -141,10 +142,13 @@ public final class NetMock {
     }
 
     public static final class SequenceBuilder {
+        private static final AtomicLong SEQ_COUNTER = new AtomicLong(1);
         private final NativeSession session;
         private final String method;
         private final String urlPath;
         private final List<Map<String, Object>> responses = new ArrayList<>();
+        private final Map<String, String> defaultHeaders = new LinkedHashMap<>();
+        private Integer defaultDelayMs;
 
         SequenceBuilder(NativeSession session, String method, String urlPath) {
             this.session = session;
@@ -152,11 +156,27 @@ public final class NetMock {
             this.urlPath = urlPath;
         }
 
+        public SequenceBuilder header(String name, String value) {
+            this.defaultHeaders.put(name, value);
+            return this;
+        }
+
+        public SequenceBuilder fixedDelayMs(int delayMs) {
+            this.defaultDelayMs = delayMs;
+            return this;
+        }
+
         public SequenceBuilder thenRespond(int status, Object jsonBody) {
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("status", status);
             if (jsonBody != null) {
                 resp.put("jsonBody", jsonBody);
+            }
+            if (!defaultHeaders.isEmpty()) {
+                resp.put("headers", new LinkedHashMap<>(defaultHeaders));
+            }
+            if (defaultDelayMs != null) {
+                resp.put("fixedDelayMilliseconds", defaultDelayMs);
             }
             responses.add(resp);
             return this;
@@ -168,6 +188,12 @@ public final class NetMock {
             if (body != null) {
                 resp.put("body", body);
             }
+            if (!defaultHeaders.isEmpty()) {
+                resp.put("headers", new LinkedHashMap<>(defaultHeaders));
+            }
+            if (defaultDelayMs != null) {
+                resp.put("fixedDelayMilliseconds", defaultDelayMs);
+            }
             responses.add(resp);
             return this;
         }
@@ -176,7 +202,7 @@ public final class NetMock {
             if (responses.isEmpty()) {
                 throw new IllegalStateException("SequenceBuilder requires at least one thenRespond() step");
             }
-            String scenarioName = "oxium_seq_" + method + "_" + urlPath.replaceAll("[^a-zA-Z0-9]+", "_");
+            String scenarioName = "oxium_seq_" + SEQ_COUNTER.getAndIncrement() + "_" + method + "_" + urlPath.replaceAll("[^a-zA-Z0-9]+", "_");
             String firstId = null;
             for (int i = 0; i < responses.size(); i++) {
                 Map<String, Object> req = new LinkedHashMap<>();

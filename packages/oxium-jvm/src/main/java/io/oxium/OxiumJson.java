@@ -45,8 +45,49 @@ final class OxiumJson {
         if (value instanceof String s) {
             return quote(s);
         }
-        if (value instanceof Boolean || value instanceof Number) {
+        if (value instanceof Boolean) {
             return value.toString();
+        }
+        if (value instanceof Double d) {
+            return Double.isFinite(d) ? d.toString() : "null";
+        }
+        if (value instanceof Float f) {
+            return Float.isFinite(f) ? f.toString() : "null";
+        }
+        if (value instanceof Number) {
+            return value.toString();
+        }
+        if (value instanceof int[] arr) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(arr[i]);
+            }
+            return sb.append(']').toString();
+        }
+        if (value instanceof long[] arr) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(arr[i]);
+            }
+            return sb.append(']').toString();
+        }
+        if (value instanceof double[] arr) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(Double.isFinite(arr[i]) ? arr[i] : "null");
+            }
+            return sb.append(']').toString();
+        }
+        if (value instanceof boolean[] arr) {
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < arr.length; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(arr[i]);
+            }
+            return sb.append(']').toString();
         }
         if (value instanceof Map<?, ?> map) {
             StringBuilder sb = new StringBuilder("{");
