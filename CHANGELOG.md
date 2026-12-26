@@ -5,6 +5,15 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-26
+
+### Fixed
+
+- **Scoped Windows npm packages (`@oxium-rs/win32-x64-msvc`, `@oxium-rs/win32-arm64-msvc`):**
+  - Renamed the two Windows native addon packages from `oxium-win32-*` to `@oxium-rs/win32-*` to bypass npmjs.org's unscoped package-name spam filter (`403 Package name triggered spam detection`).
+  - Updated `packages/oxium/src/index.ts`, `packages/oxium/tests/oxium.e2e.test.ts`, `scripts/check-version.sh`, `scripts/publish-registries.sh`, and `.github/workflows/publish-registries.yml` to resolve platform package names dynamically from each manifest.
+  - Includes the `cargo-zigbuild` `linux-*-musl` `oxium-node` fix (`#52`) so the `v0.10.1` GitHub Release attaches all 8 CLI archives, 8 `.node` addons, and 8 PyPI wheels.
+
 ## [0.10.0] - 2026-12-26
 
 ### Added

@@ -151,15 +151,18 @@ function loadNativeAddon(): NativeAddonModule {
       return require(candidate) as NativeAddonModule;
     }
   }
+  const optionalPkg = triple.startsWith("win32-")
+    ? `@oxium-rs/${triple}`
+    : `oxium-${triple}`;
   try {
-    return require(`oxium-${triple}`) as NativeAddonModule;
+    return require(optionalPkg) as NativeAddonModule;
   } catch {
     // Optional per-platform package not installed; fall through to error below.
   }
   throw new Error(
     `Oxium native addon (${platformFile}) not found for ${triple}. ` +
       `If installing from source, build crates/oxium-node first or set OXIUM_NODE_ADDON_PATH ` +
-      `(checked: ${candidates.join(", ")}, oxium-${triple})`,
+      `(checked: ${candidates.join(", ")}, ${optionalPkg})`,
   );
 }
 

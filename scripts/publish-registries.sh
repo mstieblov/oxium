@@ -97,8 +97,8 @@ TRIPLES=(
   win32-arm64-msvc
 )
 for triple in "${TRIPLES[@]}"; do
-  pkg="oxium-${triple}"
   dir="packages/oxium/npm/${triple}"
+  pkg="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "${dir}/package.json")"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "  -> Validating platform manifest: ${pkg}"
     (cd "$dir" && npm pack --dry-run >/dev/null)
