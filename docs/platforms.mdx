@@ -1,0 +1,47 @@
+---
+title: Platforms
+description: Supported host machines, prebuilt release targets, mobile OS versions, device form factors, and TLS trust methods for Oxium.
+---
+
+Oxium ships prebuilt binaries across **Rust (`oxium-cli`)**, **Python (PyPI `abi3` wheels)**, and **TypeScript/Node.js (per-platform npm `optionalDependencies`)** for 8 host targets, and automates Android, Wear OS, Android TV, iOS, and built-in virtual devices.
+
+## Host Machines (Prebuilt Binaries)
+
+| Host OS & Arch | Libc / ABI | CLI Asset | PyPI Wheel | npm Optional Package | Mobile Targets |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Linux `x86_64`** | `glibc` | `oxium-cli-linux-x86_64.tar.gz` | `manylinux` (`cp310-abi3`) | `oxium-linux-x64-gnu` | Android, Wear OS, TV, Virtual |
+| **Linux `arm64`** | `glibc` | `oxium-cli-linux-aarch64.tar.gz` | `manylinux` (`cp310-abi3`) | `oxium-linux-arm64-gnu` | Android, Wear OS, TV, Virtual |
+| **Linux `x86_64`** | `musl` (Alpine) | `oxium-cli-linux-x86_64-musl.tar.gz` | `musllinux` (`cp310-abi3`) | `oxium-linux-x64-musl` | Android, Wear OS, TV, Virtual |
+| **Linux `arm64`** | `musl` (Alpine) | `oxium-cli-linux-aarch64-musl.tar.gz` | `musllinux` (`cp310-abi3`) | `oxium-linux-arm64-musl` | Android, Wear OS, TV, Virtual |
+| **macOS `arm64`** | Apple Silicon | `oxium-cli-macos-arm64.tar.gz` | `macosx` (`arm64`) | `oxium-darwin-arm64` | Android, Wear OS, TV, iOS, Virtual |
+| **macOS `x86_64`** | Intel Mac | `oxium-cli-macos-x86_64.tar.gz` | `macosx` (`x86_64`) | `oxium-darwin-x64` | Android, Wear OS, TV, iOS, Virtual |
+| **Windows `x86_64`** | MSVC | `oxium-cli-windows-x86_64.zip` | `win_amd64` | `oxium-win32-x64-msvc` | Android, Wear OS, TV, Virtual |
+| **Windows `arm64`** | MSVC | `oxium-cli-windows-aarch64.zip` | `win_arm64` | `oxium-win32-arm64-msvc` | Android, Wear OS, TV, Virtual |
+
+- **Node.js requirement:** `>= 22.0.0` (ESM).
+- **Python requirement:** `>= 3.10` (`cp310-abi3` single wheel per target).
+- **Automatic selection:** `npm install -D oxium` only downloads the single `oxium-<triple>` package matching your OS, CPU, and libc (glibc vs musl on Linux).
+- **Other hosts (32-bit, BSDs, etc.):** Build from source with `cargo install oxium-cli`, `maturin`, or set `OXIUM_NODE_ADDON_PATH` for the Node.js addon.
+
+## Mobile Platforms & Device Form Factors
+
+| Platform | Minimum OS | Daemon & Transport | Status & TLS Trust |
+| :--- | :--- | :--- | :--- |
+| **Android (Phone / Tablet)** | API 28 (Android 9) | `app_process` micro-daemon (`UID 2000`) over pure-Rust ADB sockets | **Verified on Linux** through Android 18 Beta 2 (`preview_sdk=3802`, 16 KB pages). Debug `network_security_config.xml` (`oxium android-netsec`) or system CA overlay (API 34+ Conscrypt APEX). |
+| **Wear OS** | API 28 | Same `app_process` daemon over USB / wireless ADB | **Verified live** on OnePlus Watch (`OPWWE251`, Android 14 / API 34, `466×466`). Supports `rotary_scroll`, `press_key` (`stem_primary`, `stem_1`–`3`, `wakeup`), and screen-relative swipe clamping. |
+| **Android TV / Google TV** | API 28 | Same `app_process` daemon over ADB | Supports `press_key` (D-pad, remote, media, `search`, `app_switch`, long-press) and `focus_with_dpad`. *(Live TV hardware verification pending.)* |
+| **iOS Simulator** | iOS 16 | Swift 6 `OxiumIOSDaemon` (`arm64` + `x86_64`) via `xcrun simctl` | **Verified on macOS** (Xcode 27.3 / iOS 27.3 Simulator, `iPhone 18 Pro`). Zero-prompt `simctl keychain add-root-cert` and `SIMCTL_CHILD_HTTP_PROXY` NetMock routing. |
+| **iOS Physical Device** | iOS 16 | `OxiumIOSDaemon` via `devicectl` + `iproxy` + `xcodebuild` | Requires macOS + Xcode signing profile. *(Physical device verification pending.)* |
+| **Virtual (`virtual`)** | Any host | In-process Rust loopback engine + NetMock proxy | No emulator or device required. Used for CI smoke tests and local SDK development. |
+
+## Platform-Specific Constraints
+
+- **iOS requires macOS + Xcode:** `xcrun simctl`, `devicectl`, and `xcodebuild` are only available on macOS. Linux and Windows hosts support Android, Wear OS, Android TV, and `virtual` targets.
+- **Android APK signing:** Oxium does not re-sign APKs. For HTTPS interception via NetMock on Android, add a debug `network_security_config.xml` (`oxium android-netsec`) or use a rooted emulator / system CA overlay.
+- **API-level fallbacks:** Certain Android `UiAutomation` features require newer API levels (for example, `list_displays()` uses `getWindowsOnAllDisplays()` on API 30+ and falls back to `getWindows()` on API 28–29; `clear_cache()` requires API 33+). See [Queries, Gestures, Clipboard & Visual Diff](../device-controls/queries-and-gestures/) for the full breakdown.
+
+## Related Docs
+
+- [Installation](../getting-started/installation/) — Prerequisites and `oxium doctor` verification.
+- [Device Controls & Support Matrix](../guides/device-controls-and-scenarios/) — Feature-by-feature Android vs iOS support table.
+- [GitHub Actions CI](../ci/github-actions/) — Running Oxium in Linux, macOS, and Windows CI pipelines.
