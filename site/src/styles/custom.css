@@ -21,10 +21,10 @@
   --ox-ink-muted: #a1a1aa;
   --ox-ink-dim: #71717a;
 
-  --ox-accent: #f97316;
-  --ox-accent-bright: #fb923c;
-  --ox-accent-soft: rgba(249, 115, 22, 0.13);
-  --ox-accent-line: rgba(249, 115, 22, 0.36);
+  --ox-accent: #c94420;
+  --ox-accent-bright: #ea7552;
+  --ox-accent-soft: rgba(201, 68, 32, 0.14);
+  --ox-accent-line: rgba(201, 68, 32, 0.36);
 
   --ox-cyan: #22d3ee;
   --ox-cyan-soft: rgba(34, 211, 238, 0.12);
@@ -41,7 +41,7 @@
   --sl-color-hairline-light: var(--ox-border);
   --sl-color-hairline-shade: rgba(255, 255, 255, 0.06);
   --sl-color-text: var(--ox-ink);
-  --sl-color-text-accent: #fb923c;
+  --sl-color-text-accent: #ea7552;
   --sl-color-white: #ffffff;
   --sl-color-gray-1: #f4f4f5;
   --sl-color-gray-2: #d4d4d8;
@@ -51,12 +51,12 @@
   --sl-color-gray-6: #18181b;
   --sl-color-black: #09090b;
 
-  --sl-accent-low: rgba(249, 115, 22, 0.14);
-  --sl-accent: #f97316;
-  --sl-accent-high: #fed7aa;
-  --sl-color-accent-low: rgba(249, 115, 22, 0.14);
-  --sl-color-accent: #f97316;
-  --sl-color-accent-high: #fed7aa;
+  --sl-accent-low: rgba(201, 68, 32, 0.14);
+  --sl-accent: #c94420;
+  --sl-accent-high: #f6c2b0;
+  --sl-color-accent-low: rgba(201, 68, 32, 0.14);
+  --sl-color-accent: #c94420;
+  --sl-color-accent-high: #f6c2b0;
 
   --in-oklab: ;
   --in-oklch: ;
@@ -80,10 +80,10 @@
   --ox-ink-muted: #52525b;
   --ox-ink-dim: #71717a;
 
-  --ox-accent: #c2410c;
-  --ox-accent-bright: #ea580c;
-  --ox-accent-soft: rgba(194, 65, 12, 0.09);
-  --ox-accent-line: rgba(194, 65, 12, 0.3);
+  --ox-accent: #b7410e;
+  --ox-accent-bright: #b7410e;
+  --ox-accent-soft: rgba(183, 65, 14, 0.09);
+  --ox-accent-line: rgba(183, 65, 14, 0.3);
 
   --ox-cyan: #0e7490;
   --ox-cyan-soft: rgba(14, 116, 144, 0.09);
@@ -99,7 +99,7 @@
   --sl-color-hairline-light: var(--ox-border);
   --sl-color-hairline-shade: rgba(17, 17, 19, 0.07);
   --sl-color-text: var(--ox-ink);
-  --sl-color-text-accent: #c2410c;
+  --sl-color-text-accent: #b7410e;
   --sl-color-white: #111113;
   --sl-color-gray-1: #18181b;
   --sl-color-gray-2: #3f3f46;
@@ -109,12 +109,12 @@
   --sl-color-gray-6: #f4f4f5;
   --sl-color-black: #ffffff;
 
-  --sl-accent-low: rgba(194, 65, 12, 0.1);
-  --sl-accent: #c2410c;
-  --sl-accent-high: #7c2d12;
-  --sl-color-accent-low: rgba(194, 65, 12, 0.1);
-  --sl-color-accent: #c2410c;
-  --sl-color-accent-high: #7c2d12;
+  --sl-accent-low: rgba(183, 65, 14, 0.1);
+  --sl-accent: #b7410e;
+  --sl-accent-high: #7d2c0a;
+  --sl-color-accent-low: rgba(183, 65, 14, 0.1);
+  --sl-color-accent: #b7410e;
+  --sl-color-accent-high: #7d2c0a;
 }
 
 /* ===== Progressive Enhancement: Cross-Document View Transitions ===== */
@@ -867,7 +867,7 @@ body:has(.ox-bench-page) footer.sl-flex {
   background: var(--ox-accent);
   color: #ffffff;
   border: 1px solid transparent;
-  box-shadow: 0 8px 24px rgba(249, 115, 22, 0.25);
+  box-shadow: 0 6px 20px rgba(201, 68, 32, 0.24);
 }
 
 .ox-btn-primary:hover {

@@ -904,7 +904,14 @@ const docCards = [
   }
 
   .ox-display-accent {
-    background: linear-gradient(105deg var(--in-oklch), var(--ox-accent-bright), #fbbf24 68%, var(--ox-cyan));
+    background: linear-gradient(105deg var(--in-oklch), #e83f18, #d9532f 70%, #b7410e);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  :global(:root[data-theme='light']) .ox-display-accent {
+    background: linear-gradient(105deg var(--in-oklch), #b7410e, #e83f18);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -945,7 +952,7 @@ const docCards = [
   .ox-btn-primary {
     background: var(--ox-accent);
     color: #ffffff;
-    box-shadow: 0 8px 24px rgba(249, 115, 22, 0.25);
+    box-shadow: 0 6px 20px rgba(201, 68, 32, 0.24);
   }
 
   .ox-btn-primary:hover {
@@ -2046,7 +2053,7 @@ const docCards = [
   }
 
   .ox-mcp-card-head .ox-seg-btn.is-active {
-    background: #ea580c;
+    background: #c94420;
     color: #ffffff;
   }
 
@@ -2661,7 +2668,7 @@ const docCards = [
         totalMs: 7217.4,
         flowMs: 6684.1,
         startupMs: 107.2,
-        bg: 'linear-gradient(90deg, #f97316, #10b981)',
+        bg: 'linear-gradient(90deg, #c94420, #10b981)',
       },
       {
         name: 'Detox',
