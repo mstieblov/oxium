@@ -116,18 +116,21 @@ jobs:
 
 ## Docker / Container CI (GHCR)
 
-For teams using containerized CI (GitHub Actions `container:`, GitLab CI, Buildkite, Jenkins) or multi-stage Docker builds, Oxium publishes a minimal multi-arch Alpine image (`linux/amd64`, `linux/arm64`) packaging the static `musl` `oxium` CLI binary on GitHub Container Registry:
+For teams using containerized CI (GitHub Actions `container:`, GitLab CI, Buildkite, Jenkins) or multi-stage Docker builds, Oxium publishes a minimal multi-arch Alpine image (`linux/amd64`, `linux/arm64`) packaging the static `musl` `oxium` CLI binary on GitHub Container Registry *(publishing begins with the first release tag after `v0.11.0`)*:
 
 ```bash
 # Run CLI commands directly against the mounted workspace
-docker run --rm -v "$PWD:/workspace" ghcr.io/mstieblov/oxium:0.11.0 mock-verify --dir tests/mocks
+docker run --rm -v "$PWD:/workspace" ghcr.io/mstieblov/oxium:latest mock-verify --dir tests/mocks
+
+# For commands that write files into /workspace (e.g. CA export, reports), match host UID/GID
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/mstieblov/oxium:latest ca-export --out-dir .oxium-cache/ca
 ```
 
 Copy the binary into an existing CI or test image using a multi-stage build:
 
 ```dockerfile
 FROM python:3.12-alpine
-COPY --from=ghcr.io/mstieblov/oxium:0.11.0 /usr/local/bin/oxium /usr/local/bin/oxium
+COPY --from=ghcr.io/mstieblov/oxium:latest /usr/local/bin/oxium /usr/local/bin/oxium
 ```
 
 Or run a GitHub Actions job directly inside the container:
@@ -137,10 +140,10 @@ jobs:
   mock-verify:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/mstieblov/oxium:0.11.0
+      image: ghcr.io/mstieblov/oxium:latest
     steps:
       - uses: actions/checkout@v4
       - run: oxium mock-verify --dir tests/mocks
 ```
 
-> **Note:** The GHCR image contains only the `oxium` CLI (with `ca-certificates` on Alpine, running as non-root user `oxium`)—not an Android emulator or SDK. Connect to remote Android devices over TCP/IP, or install `oxium` directly via `pip`/`npm` inside your Python/Node image for full test runner suites (`musl` wheels and addons are published natively for Alpine).
+> **Note:** The GHCR image contains only the `oxium` CLI (with `ca-certificates` on Alpine, running as non-root UID/GID `10001`)—not `adb`, an Android emulator, or Python/Node runtimes. It is best suited for offline CLI workflows (`mock-verify`, `ca-export`, reporting). Because `oxium-adb` currently connects to `127.0.0.1:5037`, talking to an Android device from inside a container requires `--network host` with a host-side `adbd` already connected. For full `pytest` / `vitest` suites, install `oxium` directly via `pip`/`uv`/`npm` inside your image (`musl` wheels and addons are published natively for Alpine).

@@ -13,6 +13,7 @@ Android & iOS · Native & React Native · Python & TypeScript.
   <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk?style=flat-square&logo=rust&logoColor=white&label=crates.io&color=151D32" alt="crates.io" /></a>
   <a href="https://pypi.org/project/oxium/"><img src="https://img.shields.io/pypi/v/oxium?style=flat-square&logo=pypi&logoColor=white&label=pypi&color=151D32" alt="PyPI" /></a>
   <a href="https://www.npmjs.com/package/oxium"><img src="https://img.shields.io/npm/v/oxium?style=flat-square&logo=npm&logoColor=white&label=npm&color=151D32" alt="npm" /></a>
+  <a href="https://github.com/mstieblov/oxium/pkgs/container/oxium"><img src="https://img.shields.io/badge/ghcr.io-oxium-151D32?style=flat-square&logo=docker&logoColor=white" alt="GHCR" /></a>
   <a href="https://docs.rs/oxium-sdk"><img src="https://img.shields.io/docsrs/oxium-sdk?style=flat-square&logo=docsdotrs&logoColor=white&color=151D32" alt="docs.rs" /></a>
   <a href="LICENSE-APACHE"><img src="https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-151D32?style=flat-square" alt="License: Apache-2.0 OR MIT" /></a>
   <br />
@@ -80,7 +81,8 @@ flowchart LR
 ```sh
 cargo install oxium-cli        # CLI binary
 pip install oxium              # Python (pytest · PyO3 abi3)
-npm install -D oxium vitest    # TypeScript (Vitest · napi-rs)
+npm install -D oxium vitest                    # TypeScript (Vitest · napi-rs)
+docker pull ghcr.io/mstieblov/oxium:latest     # CLI container (Alpine musl)
 ```
 
 > [!TIP]

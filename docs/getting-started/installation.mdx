@@ -36,8 +36,12 @@ Oxium gives you one Rust mobile test engine with thin bindings for **Python (`py
   <TabItem label="Docker (GHCR)">
     ```bash
     # Minimal multi-arch Alpine CLI image (linux/amd64, linux/arm64)
-    docker pull ghcr.io/mstieblov/oxium:0.11.0
-    docker run --rm -v "$PWD:/workspace" ghcr.io/mstieblov/oxium:0.11.0 --version
+    # Published starting with the first release tag after v0.11.0
+    docker pull ghcr.io/mstieblov/oxium:latest
+    docker run --rm ghcr.io/mstieblov/oxium:latest --version
+
+    # When mounting a workspace for commands that write files, pass host UID/GID
+    docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" ghcr.io/mstieblov/oxium:latest mock-verify --dir tests/mocks
     ```
   </TabItem>
 </Tabs>
