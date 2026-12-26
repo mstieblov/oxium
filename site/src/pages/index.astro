@@ -581,15 +581,9 @@ const docCards = [
                 </div>
               </div>
 
-              <!-- Pixel Phone Preview -->
-              <div class="ox-pixel" data-pixel aria-label="Simulated Pixel device screen">
-                <div class="ox-pixel-cam" aria-hidden="true"></div>
-                <div class="ox-pixel-status ox-mono" aria-hidden="true">
-                  <span>9:41</span>
-                  <span class="ox-pixel-icons">5G · 92%</span>
-                </div>
-                <div class="ox-pixel-screen">
-                  <div class="ox-px-header">Checkout</div>
+              <!-- Compact Live Target Preview (no redundant second phone bezel) -->
+              <div class="ox-pixel ox-px-inline" data-pixel aria-label="Live target preview">
+                <div class="ox-pixel-screen ox-px-inline-screen">
                   <div class="ox-px-card">
                     <div class="ox-px-row"><span>Pro Plan</span><strong class="ox-mono">$49.99</strong></div>
                     <div class="ox-px-sub">Order #4092 · Instant</div>
@@ -602,9 +596,8 @@ const docCards = [
                     </button>
                     <span class="ox-px-ripple" data-pixel-ripple aria-hidden="true"></span>
                   </div>
-                  <div class="ox-px-note ox-mono" data-pixel-note>Bounds locked · 48B node</div>
                 </div>
-                <div class="ox-pixel-nav" aria-hidden="true"></div>
+                <div class="ox-px-note ox-mono" data-pixel-note>Bounds locked · 48B node</div>
               </div>
             </div>
           </div>
@@ -2179,6 +2172,8 @@ conditions_preset = "slow_3g"</code></pre>
     display: flex;
     flex-direction: column;
     gap: 1.15rem;
+    flex: 1;
+    justify-content: space-between;
   }
 
   .ox-q-controls {
@@ -2244,6 +2239,46 @@ conditions_preset = "slow_3g"</code></pre>
     font-weight: 700;
     color: var(--ox-ink);
     letter-spacing: -0.02em;
+  }
+
+  /* Compact Live Target Preview */
+  .ox-pixel.ox-px-inline {
+    position: relative;
+    width: 100%;
+    max-width: none;
+    margin: 0.25rem 0 0;
+    border-radius: 0.85rem;
+    padding: 0.85rem 0.9rem 0.7rem;
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .ox-px-inline-screen {
+    border-radius: 0.6rem;
+    background: transparent;
+    border: none;
+    padding: 0.25rem 0 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.85rem;
+    align-items: center;
+  }
+
+  .ox-px-inline .ox-px-target {
+    margin-top: 0;
+  }
+
+  .ox-px-inline.is-mutating .ox-px-target {
+    transform: translateY(-6px);
+  }
+
+  @media (max-width: 560px) {
+    .ox-px-inline-screen { grid-template-columns: 1fr; }
   }
 
   .ox-px-card {
