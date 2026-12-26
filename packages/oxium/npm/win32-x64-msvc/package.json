@@ -1,0 +1,19 @@
+{
+  "name": "oxium-win32-x64-msvc",
+  "version": "0.10.0",
+  "description": "Prebuilt Windows x64 (MSVC) native addon for oxium",
+  "license": "Apache-2.0 OR MIT",
+  "homepage": "https://github.com/mstieblov/oxium",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mstieblov/oxium.git",
+    "directory": "packages/oxium/npm/win32-x64-msvc"
+  },
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "main": "oxium.win32-x64-msvc.node",
+  "files": ["oxium.win32-x64-msvc.node"],
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "oxium-linux-x64-gnu",
+  "version": "0.10.0",
+  "description": "Prebuilt Linux x64 (glibc) native addon for oxium",
+  "license": "Apache-2.0 OR MIT",
+  "homepage": "https://github.com/mstieblov/oxium",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mstieblov/oxium.git",
+    "directory": "packages/oxium/npm/linux-x64-gnu"
+  },
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "libc": ["glibc"],
+  "main": "oxium.linux-x64-gnu.node",
+  "files": ["oxium.linux-x64-gnu.node"],
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -139,10 +139,6 @@ function platformAddonTriple(): string {
   return `${platform}-${arch}`;
 }
 
-function platformAddonFilename(): string {
-  return `oxium.${platformAddonTriple()}.node`;
-}
-
 function loadNativeAddon(): NativeAddonModule {
   const envOverride = process.env.OXIUM_NODE_ADDON_PATH;
   const triple = platformAddonTriple();
@@ -160,14 +156,14 @@ function loadNativeAddon(): NativeAddonModule {
     }
   }
   try {
-    return require(`@oxium/${triple}`) as NativeAddonModule;
+    return require(`oxium-${triple}`) as NativeAddonModule;
   } catch {
     // Optional per-platform package not installed; fall through to error below.
   }
   throw new Error(
     `Oxium native addon (${platformFile}) not found for ${triple}. ` +
       `If installing from source, build crates/oxium-node first or set OXIUM_NODE_ADDON_PATH ` +
-      `(checked: ${candidates.join(", ")}, @oxium/${triple})`,
+      `(checked: ${candidates.join(", ")}, oxium-${triple})`,
   );
 }
 

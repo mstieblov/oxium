@@ -26,8 +26,17 @@ print(data["project"]["version"])
 
 NODE_VER="$(python3 -c '
 import json, pathlib
-data = json.loads(pathlib.Path("packages/oxium/package.json").read_text())
-print(data["version"])
+root = json.loads(pathlib.Path("packages/oxium/package.json").read_text())
+ver = root["version"]
+for dep_name, dep_ver in root.get("optionalDependencies", {}).items():
+    if dep_name.startswith("oxium-") and dep_ver != ver:
+        raise SystemExit(f"optionalDependency {dep_name} version {dep_ver} != {ver}")
+for manifest in sorted(pathlib.Path("packages/oxium/npm").glob("*/package.json")):
+    pkg = json.loads(manifest.read_text())
+    pkg_ver = pkg["version"]
+    if pkg_ver != ver:
+        raise SystemExit(f"{manifest} version {pkg_ver} != {ver}")
+print(ver)
 ')"
 
 if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" ]]; then

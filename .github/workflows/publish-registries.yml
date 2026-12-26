@@ -124,36 +124,64 @@ jobs:
           - label: linux-x64-gnu
             os: ubuntu-latest
             target: ""
+            rustflags: ""
+            install_musl: false
             lib_name: liboxium_node.so
             addon_name: oxium.linux-x64-gnu.node
             strip_cmd: strip --strip-unneeded
           - label: linux-arm64-gnu
             os: ubuntu-24.04-arm
             target: ""
+            rustflags: ""
+            install_musl: false
             lib_name: liboxium_node.so
             addon_name: oxium.linux-arm64-gnu.node
+            strip_cmd: strip --strip-unneeded
+          - label: linux-x64-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            rustflags: "-C target-feature=-crt-static"
+            install_musl: true
+            lib_name: liboxium_node.so
+            addon_name: oxium.linux-x64-musl.node
+            strip_cmd: strip --strip-unneeded
+          - label: linux-arm64-musl
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            rustflags: "-C target-feature=-crt-static"
+            install_musl: true
+            lib_name: liboxium_node.so
+            addon_name: oxium.linux-arm64-musl.node
             strip_cmd: strip --strip-unneeded
           - label: darwin-arm64
             os: macos-latest
             target: ""
+            rustflags: ""
+            install_musl: false
             lib_name: liboxium_node.dylib
             addon_name: oxium.darwin-arm64.node
             strip_cmd: strip -x
           - label: darwin-x64
             os: macos-latest
             target: x86_64-apple-darwin
+            rustflags: ""
+            install_musl: false
             lib_name: liboxium_node.dylib
             addon_name: oxium.darwin-x64.node
             strip_cmd: strip -x
           - label: win32-x64-msvc
             os: windows-latest
             target: ""
+            rustflags: ""
+            install_musl: false
             lib_name: oxium_node.dll
             addon_name: oxium.win32-x64-msvc.node
             strip_cmd: ""
           - label: win32-arm64-msvc
             os: windows-latest
             target: aarch64-pc-windows-msvc
+            rustflags: ""
+            install_musl: false
             lib_name: oxium_node.dll
             addon_name: oxium.win32-arm64-msvc.node
             strip_cmd: ""
@@ -161,6 +189,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install musl C toolchain on Linux musl targets
+        if: ${{ matrix.install_musl == true }}
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
 
       - name: Setup Rust & Cargo cache
         uses: ./.github/actions/setup-rust
@@ -170,9 +202,15 @@ jobs:
 
       - name: Build stripped release oxium-node addon
         shell: bash
+        env:
+          BUILD_RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
           if [[ -n "${{ matrix.target }}" ]]; then
-            cargo build --release -p oxium-node --target "${{ matrix.target }}"
+            if [[ -n "${BUILD_RUSTFLAGS}" ]]; then
+              RUSTFLAGS="${BUILD_RUSTFLAGS}" cargo build --release -p oxium-node --target "${{ matrix.target }}"
+            else
+              cargo build --release -p oxium-node --target "${{ matrix.target }}"
+            fi
             SRC_LIB="target/${{ matrix.target }}/release/${{ matrix.lib_name }}"
           else
             cargo build --release -p oxium-node
@@ -192,10 +230,10 @@ jobs:
           path: packages/oxium/native/${{ matrix.addon_name }}
 
   publish-npm:
-    name: Publish TypeScript SDK (`oxium`) to npm
+    name: Publish TypeScript SDK (`oxium` + platform packages) to npm
     needs: build-npm-native
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: ${{ inputs.dry_run != true && 'release' || '' }}
     permissions:
       contents: read
@@ -212,15 +250,26 @@ jobs:
           path: packages/oxium/native
           merge-multiple: true
 
-      - name: Verify prebuilt native addons are staged
+      - name: Stage prebuilt native addons into per-platform npm packages
         run: |
-          ls -lh packages/oxium/native/
-          test -f packages/oxium/native/oxium.linux-x64-gnu.node
-          test -f packages/oxium/native/oxium.linux-arm64-gnu.node
-          test -f packages/oxium/native/oxium.darwin-arm64.node
-          test -f packages/oxium/native/oxium.darwin-x64.node
-          test -f packages/oxium/native/oxium.win32-x64-msvc.node
-          test -f packages/oxium/native/oxium.win32-arm64-msvc.node
+          set -euo pipefail
+          TRIPLES=(
+            linux-x64-gnu
+            linux-arm64-gnu
+            linux-x64-musl
+            linux-arm64-musl
+            darwin-arm64
+            darwin-x64
+            win32-x64-msvc
+            win32-arm64-msvc
+          )
+          for triple in "${TRIPLES[@]}"; do
+            src="packages/oxium/native/oxium.${triple}.node"
+            dest="packages/oxium/npm/${triple}/oxium.${triple}.node"
+            test -f "${src}"
+            cp "${src}" "${dest}"
+            ls -lh "${dest}"
+          done
 
       - name: Setup Node.js Active LTS for npmjs.org
         uses: ./.github/actions/setup-node
@@ -230,16 +279,42 @@ jobs:
       - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
         run: npm install -g npm@latest
 
-      - name: Build & publish `oxium` to npmjs.org (OIDC Trusted Publishing)
-        working-directory: packages/oxium
+      - name: Publish per-platform native packages and `oxium` to npmjs.org
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          VERSION="$(tr -d '[:space:]' < ../../VERSION)"
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          TRIPLES=(
+            linux-x64-gnu
+            linux-arm64-gnu
+            linux-x64-musl
+            linux-arm64-musl
+            darwin-arm64
+            darwin-x64
+            win32-x64-msvc
+            win32-arm64-msvc
+          )
+          for triple in "${TRIPLES[@]}"; do
+            pkg="oxium-${triple}"
+            dir="packages/oxium/npm/${triple}"
+            if [[ "${DRY_RUN}" == "true" ]]; then
+              echo "[INFO] dry_run=true; validating ${pkg}"
+              (cd "${dir}" && npm pack --dry-run)
+            elif npm view "${pkg}@${VERSION}" version >/dev/null 2>&1; then
+              echo "[OK] ${pkg}@${VERSION} is already published on npmjs.org — skipping"
+            else
+              echo "=== Publishing ${pkg}@${VERSION} ==="
+              (cd "${dir}" && npm publish --provenance --access public)
+            fi
+          done
+
+          cd packages/oxium
           npm install
           npm run build
           if [[ "${DRY_RUN}" == "true" ]]; then
-            echo "[INFO] dry_run=true; validating npm tarball via npm pack --dry-run"
+            echo "[INFO] dry_run=true; validating oxium tarball via npm pack --dry-run"
             npm pack --dry-run
           elif npm view "oxium@${VERSION}" version >/dev/null 2>&1; then
             echo "[OK] oxium@${VERSION} is already published on npmjs.org — skipping"
