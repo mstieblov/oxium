@@ -113,7 +113,7 @@ jobs:
           fi
 
   build-npm-native:
-    name: Build Node.js Native Addon (${{ matrix.os }})
+    name: Build Node.js Native Addon (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -121,17 +121,41 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - label: linux-x64-gnu
+            os: ubuntu-latest
+            target: ""
             lib_name: liboxium_node.so
             addon_name: oxium.linux-x64-gnu.node
             strip_cmd: strip --strip-unneeded
-          - os: macos-latest
+          - label: linux-arm64-gnu
+            os: ubuntu-24.04-arm
+            target: ""
+            lib_name: liboxium_node.so
+            addon_name: oxium.linux-arm64-gnu.node
+            strip_cmd: strip --strip-unneeded
+          - label: darwin-arm64
+            os: macos-latest
+            target: ""
             lib_name: liboxium_node.dylib
             addon_name: oxium.darwin-arm64.node
             strip_cmd: strip -x
-          - os: windows-latest
+          - label: darwin-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            lib_name: liboxium_node.dylib
+            addon_name: oxium.darwin-x64.node
+            strip_cmd: strip -x
+          - label: win32-x64-msvc
+            os: windows-latest
+            target: ""
             lib_name: oxium_node.dll
             addon_name: oxium.win32-x64-msvc.node
+            strip_cmd: ""
+          - label: win32-arm64-msvc
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+            lib_name: oxium_node.dll
+            addon_name: oxium.win32-arm64-msvc.node
             strip_cmd: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,14 +165,21 @@ jobs:
       - name: Setup Rust & Cargo cache
         uses: ./.github/actions/setup-rust
         with:
-          shared-key: publish-npm-${{ matrix.os }}
+          targets: ${{ matrix.target }}
+          shared-key: publish-npm-${{ matrix.label }}
 
       - name: Build stripped release oxium-node addon
         shell: bash
         run: |
-          cargo build --release -p oxium-node
+          if [[ -n "${{ matrix.target }}" ]]; then
+            cargo build --release -p oxium-node --target "${{ matrix.target }}"
+            SRC_LIB="target/${{ matrix.target }}/release/${{ matrix.lib_name }}"
+          else
+            cargo build --release -p oxium-node
+            SRC_LIB="target/release/${{ matrix.lib_name }}"
+          fi
           mkdir -p packages/oxium/native
-          cp "target/release/${{ matrix.lib_name }}" "packages/oxium/native/${{ matrix.addon_name }}"
+          cp "${SRC_LIB}" "packages/oxium/native/${{ matrix.addon_name }}"
           if [[ -n "${{ matrix.strip_cmd }}" ]]; then
             ${{ matrix.strip_cmd }} "packages/oxium/native/${{ matrix.addon_name }}"
           fi
@@ -157,7 +188,7 @@ jobs:
       - name: Upload Node.js native addon artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: npm-native-${{ matrix.os }}
+          name: npm-native-${{ matrix.label }}
           path: packages/oxium/native/${{ matrix.addon_name }}
 
   publish-npm:
@@ -185,8 +216,11 @@ jobs:
         run: |
           ls -lh packages/oxium/native/
           test -f packages/oxium/native/oxium.linux-x64-gnu.node
+          test -f packages/oxium/native/oxium.linux-arm64-gnu.node
           test -f packages/oxium/native/oxium.darwin-arm64.node
+          test -f packages/oxium/native/oxium.darwin-x64.node
           test -f packages/oxium/native/oxium.win32-x64-msvc.node
+          test -f packages/oxium/native/oxium.win32-arm64-msvc.node
 
       - name: Setup Node.js Active LTS for npmjs.org
         uses: ./.github/actions/setup-node
@@ -214,14 +248,38 @@ jobs:
           fi
 
   build-pypi:
-    name: Build Python Wheels & Sdist (${{ matrix.os }})
+    name: Build Python Wheels & Sdist (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - label: linux-x64
+            os: ubuntu-latest
+            rust_targets: x86_64-unknown-linux-gnu,x86_64-unknown-linux-musl
+            alt_wheel_target: x86_64-unknown-linux-musl
+            build_musl_wheel: true
+            build_sdist: true
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            rust_targets: aarch64-unknown-linux-gnu,aarch64-unknown-linux-musl
+            alt_wheel_target: aarch64-unknown-linux-musl
+            build_musl_wheel: true
+            build_sdist: false
+          - label: macos
+            os: macos-latest
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            alt_wheel_target: x86_64-apple-darwin
+            build_musl_wheel: false
+            build_sdist: false
+          - label: windows
+            os: windows-latest
+            rust_targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+            alt_wheel_target: aarch64-pc-windows-msvc
+            build_musl_wheel: false
+            build_sdist: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,31 +288,45 @@ jobs:
       - name: Setup Rust & Cargo cache
         uses: ./.github/actions/setup-rust
         with:
-          shared-key: publish-pypi-${{ matrix.os }}
+          targets: ${{ matrix.rust_targets }}
+          shared-key: publish-pypi-${{ matrix.label }}
 
-      - name: Setup Python (uv + maturin + patchelf)
+      - name: Setup Python (uv + maturin)
         uses: ./.github/actions/setup-python
         with:
           python-version: "3.14"
-          venv-packages: ${{ runner.os == 'Linux' && 'maturin patchelf' || 'maturin' }}
+          venv-packages: ${{ runner.os == 'Linux' && 'maturin patchelf ziglang' || 'maturin' }}
 
-      - name: Build abi3 Python wheel & sdist
+      - name: Build abi3 Python wheels & sdist
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
+          BUILD_SDIST: ${{ matrix.build_sdist }}
+          BUILD_MUSL_WHEEL: ${{ matrix.build_musl_wheel }}
+          ALT_WHEEL_TARGET: ${{ matrix.alt_wheel_target }}
         run: |
-          if [[ "${RUNNER_OS_NAME}" == "Linux" ]]; then
-            .venv/bin/maturin build --release --sdist --out dist
-          elif [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
-            .venv/Scripts/maturin.exe build --release --out dist
+          if [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+            MATURIN=".venv/Scripts/maturin.exe"
           else
-            .venv/bin/maturin build --release --out dist
+            MATURIN=".venv/bin/maturin"
+          fi
+
+          if [[ "${BUILD_SDIST}" == "true" ]]; then
+            "${MATURIN}" build --release --sdist --out dist
+          else
+            "${MATURIN}" build --release --out dist
+          fi
+
+          if [[ "${BUILD_MUSL_WHEEL}" == "true" ]]; then
+            PATH="$PWD/.venv/bin:$PATH" "${MATURIN}" build --release --target "${ALT_WHEEL_TARGET}" --zig --out dist
+          elif [[ -n "${ALT_WHEEL_TARGET}" ]]; then
+            "${MATURIN}" build --release --target "${ALT_WHEEL_TARGET}" --out dist
           fi
 
       - name: Upload Python dist artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pypi-dist-${{ matrix.os }}
+          name: pypi-dist-${{ matrix.label }}
           path: dist/*
 
   publish-pypi:
