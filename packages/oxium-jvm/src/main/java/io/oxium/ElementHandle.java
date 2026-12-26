@@ -2,6 +2,7 @@ package io.oxium;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Handle to a UI element selector. Every method executes as a single atomic host-to-device
@@ -82,6 +83,7 @@ public final class ElementHandle {
     }
 
     public String dragTo(ElementHandle target, int durationMs) {
+        Objects.requireNonNull(target, "target element must not be null");
         String actionJson = "{\"op\":\"drag_to\",\"target\":" + target.selector.toJson() + ",\"duration_ms\":" + durationMs + "}";
         return session.actJson(selector.toJson(), actionJson, 0);
     }

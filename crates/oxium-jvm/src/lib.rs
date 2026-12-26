@@ -137,7 +137,14 @@ fn new_string_array<'a>(env: &mut JNIEnv<'a>, items: &[String]) -> JObjectArray<
             return JObjectArray::from(JObject::null());
         }
     };
-    let arr = match env.new_object_array(items.len() as i32, str_class, JObject::null()) {
+    let len_i32 = match i32::try_from(items.len()) {
+        Ok(v) => v,
+        Err(_) => {
+            throw_err(env, JvmErr::Runtime("string array exceeds i32 length".to_owned()));
+            return JObjectArray::from(JObject::null());
+        }
+    };
+    let arr = match env.new_object_array(len_i32, str_class, JObject::null()) {
         Ok(a) => a,
         Err(e) => {
             throw_err(env, JvmErr::Runtime(format!("array alloc failed: {e}")));

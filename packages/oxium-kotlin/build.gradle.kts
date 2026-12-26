@@ -7,6 +7,7 @@ group = "io.oxium"
 version = "0.11.1"
 
 repositories {
+    mavenLocal()
     mavenCentral()
 }
 
@@ -17,6 +18,20 @@ dependencies {
 
 kotlin {
     jvmToolchain(17)
+}
+
+tasks.test {
+    val explicitProp = System.getProperty("oxium.native.path")
+    val explicitEnv = System.getenv("OXIUM_NATIVE_PATH")
+    if (explicitProp.isNullOrBlank() && explicitEnv.isNullOrBlank()) {
+        val libName = System.mapLibraryName("oxium_jvm")
+        systemProperty(
+            "oxium.native.path",
+            rootProject.file("../../target/debug/$libName").absolutePath
+        )
+    } else if (!explicitProp.isNullOrBlank()) {
+        systemProperty("oxium.native.path", explicitProp)
+    }
 }
 
 publishing {
