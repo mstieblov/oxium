@@ -2148,10 +2148,9 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   .ox-q-split {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 172px;
+    display: flex;
+    flex-direction: column;
     gap: 1.15rem;
-    align-items: center;
   }
 
   .ox-q-controls {
@@ -2164,7 +2163,9 @@ conditions_preset = "slow_3g"</code></pre>
   /* Pixel Phone Preview */
   .ox-pixel {
     position: relative;
-    width: 172px;
+    width: 100%;
+    max-width: 248px;
+    margin: 0 auto;
     border-radius: 24px;
     padding: 8px 8px 10px;
     background: #0a0a0d;
@@ -2173,7 +2174,6 @@ conditions_preset = "slow_3g"</code></pre>
     display: flex;
     flex-direction: column;
     gap: 6px;
-    justify-self: center;
   }
 
   .ox-pixel-cam {
