@@ -582,8 +582,8 @@ const docCards = [
             <span class="ox-eyebrow">oxium-netmock · Embedded MITM Proxy</span>
             <h2>Control every byte between app and backend.</h2>
             <p class="ox-muted ox-nm-lead">
-              Each parallel worker binds an isolated Rust TLS proxy — stub <strong>HTTPS</strong> retries, match
-              <strong>GraphQL</strong> operations, script <strong>WebSocket</strong> frames, and simulate
+              Each parallel worker binds an isolated Rust TLS proxy — stub <strong>HTTPS</strong> retries, match{' '}
+              <strong>GraphQL</strong> operations, script <strong>WebSocket</strong> frames, and simulate{' '}
               <strong>slow 3G, packet loss, or offline</strong> right from <code>oxium.toml</code>.
             </p>
 
@@ -624,7 +624,7 @@ const docCards = [
                 <span class="ox-nm-dot is-cyan"></span>
                 <span>App (TLS)</span>
               </div>
-              <div class="ox-nm-wire"><span class="ox-nm-wire-label ox-mono" data-nm-wire-label>ECDSA P-256 · 127.0.0.1:0</span></div>
+              <div class="ox-nm-wire"><span class="ox-nm-wire-label ox-mono" data-nm-wire-label>TLS MITM</span></div>
               <div class="ox-nm-node ox-nm-node-core">
                 <span class="ox-nm-dot is-accent"></span>
                 <span>oxium-netmock</span>
@@ -717,6 +717,7 @@ const docCards = [
                 <button type="button" class="ox-nm-preset" data-nm-preset="normal">Normal</button>
                 <button type="button" class="ox-nm-preset" data-nm-preset="edge">Edge</button>
                 <button type="button" class="ox-nm-preset is-active" data-nm-preset="slow_3g">Slow 3G</button>
+                <button type="button" class="ox-nm-preset" data-nm-preset="fast_3g">Fast 3G</button>
                 <button type="button" class="ox-nm-preset" data-nm-preset="lossy">Lossy</button>
                 <button type="button" class="ox-nm-preset" data-nm-preset="offline">Offline</button>
               </div>
@@ -2247,7 +2248,7 @@ conditions_preset = "slow_3g"</code></pre>
     display: flex;
     align-items: center;
     gap: 0.45rem;
-    padding: 0.75rem 0.95rem;
+    padding: 1.35rem 0.95rem 0.78rem;
     border-bottom: 1px solid var(--ox-border);
     font-size: 0.76rem;
     color: var(--ox-ink-muted);
@@ -2284,16 +2285,17 @@ conditions_preset = "slow_3g"</code></pre>
 
   .ox-nm-wire {
     flex: 1 1 auto;
-    min-width: 2.2rem;
+    min-width: 1.5rem;
     border-top: 1px dashed var(--ox-border-strong);
+    display: flex;
+    justify-content: center;
     position: relative;
-    text-align: center;
   }
 
   .ox-nm-wire-label {
-    position: relative;
-    top: -0.62rem;
-    font-size: 0.62rem;
+    position: absolute;
+    top: -1.05rem;
+    font-size: 0.6rem;
     color: var(--ox-ink-dim);
     background: var(--ox-surface);
     padding: 0 0.28rem;
@@ -2464,6 +2466,10 @@ conditions_preset = "slow_3g"</code></pre>
   .ox-nm-fill.is-cyan { background: var(--ox-cyan); }
   .ox-nm-fill.is-err { background: #ef4444; }
 
+  @media (max-width: 1180px) {
+    .ox-nm-wire-label { display: none; }
+    .ox-nm-pipeline { padding: 0.78rem 0.95rem; }
+  }
   @media (max-width: 960px) {
     .ox-nm-hero { grid-template-columns: 1fr; gap: 1.6rem; }
   }
@@ -3562,6 +3568,7 @@ conditions_preset = "slow_3g"</code></pre>
         normal: { lat: '0 ms', latW: '0%', bw: 'Uncapped', bwW: '100%', loss: '0%', lossW: '0%', toml: '[network]\nconditions_preset = "normal"' },
         edge: { lat: '400 ms', latW: '100%', bw: '240 / 120 kbps', bwW: '15%', loss: '0%', lossW: '0%', toml: '[network]\nconditions_preset = "edge"' },
         slow_3g: { lat: '250 ms', latW: '62%', bw: '500 / 250 kbps', bwW: '32%', loss: '2%', lossW: '2%', toml: '[network]\nconditions_preset = "slow_3g"' },
+        fast_3g: { lat: '120 ms', latW: '30%', bw: '1,600 / 750 kbps', bwW: '68%', loss: '0%', lossW: '0%', toml: '[network]\nconditions_preset = "fast_3g"' },
         lossy: { lat: '150 ms', latW: '38%', bw: 'Uncapped', bwW: '100%', loss: '15%', lossW: '15%', toml: '[network]\nconditions_preset = "lossy"' },
         offline: { lat: '503 Offline', latW: '100%', bw: '0 / 0 kbps', bwW: '0%', loss: '100%', lossW: '100%', toml: '[network]\nconditions_preset = "offline"' },
       };
