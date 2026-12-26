@@ -190,9 +190,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install musl C toolchain on Linux musl targets
+      - name: Install cargo-zigbuild & ziglang on Linux musl targets
         if: ${{ matrix.install_musl == true }}
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Setup Python (uv + ziglang) for Linux musl targets
+        if: ${{ matrix.install_musl == true }}
+        uses: ./.github/actions/setup-python
+        with:
+          python-version: "3.14"
+          venv-packages: "ziglang"
 
       - name: Setup Rust & Cargo cache
         uses: ./.github/actions/setup-rust
@@ -204,13 +213,15 @@ jobs:
         shell: bash
         env:
           BUILD_RUSTFLAGS: ${{ matrix.rustflags }}
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CC_x86_64_unknown_linux_musl: musl-gcc
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
-          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           if [[ -n "${{ matrix.target }}" ]]; then
-            if [[ -n "${BUILD_RUSTFLAGS}" ]]; then
+            if [[ "${{ matrix.target }}" == *-unknown-linux-musl ]]; then
+              if ! command -v zig >/dev/null 2>&1 && [[ -x .venv/bin/python ]]; then
+                printf '#!/bin/sh\nexec "%s/.venv/bin/python" -m ziglang "$@"\n' "$PWD" > .venv/bin/zig
+                chmod +x .venv/bin/zig
+              fi
+              PATH="$PWD/.venv/bin:$PATH" RUSTFLAGS="${BUILD_RUSTFLAGS}" cargo zigbuild --release -p oxium-node --target "${{ matrix.target }}"
+            elif [[ -n "${BUILD_RUSTFLAGS}" ]]; then
               RUSTFLAGS="${BUILD_RUSTFLAGS}" cargo build --release -p oxium-node --target "${{ matrix.target }}"
             else
               cargo build --release -p oxium-node --target "${{ matrix.target }}"
