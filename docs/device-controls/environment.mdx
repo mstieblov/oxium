@@ -21,6 +21,24 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
     await app.setAppearance("light");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import static io.oxium.OxiumAssertions.expect;
+
+    app.setAppearance("dark");
+    expect(app.id("home_screen")).toBeVisible();
+    app.setAppearance("light");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.*
+
+    app.setAppearance("dark")
+    expect(app.id("home_screen")).toBeVisible()
+    app.setAppearance("light")
+    ```
+  </TabItem>
 </Tabs>
 
 - **Android:** `cmd uimode night yes|no`

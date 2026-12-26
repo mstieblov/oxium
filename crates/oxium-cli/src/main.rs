@@ -28,6 +28,7 @@ enum CliRunner {
     Auto,
     Pytest,
     Vitest,
+    Gradle,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
@@ -46,8 +47,9 @@ enum CliTarget {
     after_help = "\
 Examples:
   oxium doctor                                      Validate config, CA, ADB, and iOS simulators
-  oxium run --runner auto                           Run pytest or Vitest specs with oxium.toml
+  oxium run --runner auto                           Run pytest, Vitest, or Gradle specs with oxium.toml
   oxium run --runner pytest -- -k test_login        Forward extra args to pytest
+  oxium run --runner gradle -- :test                Forward extra args to Gradle (JVM / Java / Kotlin)
   oxium mock-verify --dir tests/mocks               Validate WireMock JSON stubs
   oxium ca-export --out-dir .oxium-cache/ca         Export MITM Root CA cert & key
   oxium android-netsec --res-dir app/src/debug/res  Generate Android network security config
@@ -122,13 +124,13 @@ enum Commands {
         demo: bool,
     },
 
-    /// Execute Python (`pytest`) or TypeScript (`Vitest`) mobile automation specs with Oxium configuration
+    /// Execute Python (`pytest`), TypeScript (`Vitest`), or JVM (`Gradle`) mobile automation specs with Oxium configuration
     Run {
-        /// Test runner selection (`auto`, `pytest`, or `vitest`)
+        /// Test runner selection (`auto`, `pytest`, `vitest`, or `gradle`)
         #[arg(long, value_enum, default_value_t = CliRunner::Auto)]
         runner: CliRunner,
 
-        /// Extra arguments forwarded directly to `pytest` or `vitest`
+        /// Extra arguments forwarded directly to `pytest`, `vitest`, or `gradle`
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         runner_args: Vec<String>,
     },
@@ -441,15 +443,48 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             runner,
             runner_args,
         } => {
-            let use_vitest = match runner {
-                CliRunner::Vitest => true,
-                CliRunner::Pytest => false,
-                CliRunner::Auto => runner_args.iter().any(|a| {
-                    a.ends_with(".ts") || a.ends_with(".mts") || a.contains("packages/oxium")
-                }),
+            let selected_runner = match runner {
+                CliRunner::Vitest => CliRunner::Vitest,
+                CliRunner::Pytest => CliRunner::Pytest,
+                CliRunner::Gradle => CliRunner::Gradle,
+                CliRunner::Auto => {
+                    if runner_args.iter().any(|a| {
+                        a.ends_with(".ts") || a.ends_with(".mts") || a.contains("packages/oxium/")
+                    }) {
+                        CliRunner::Vitest
+                    } else if runner_args.iter().any(|a| {
+                        a.ends_with(".java")
+                            || a.ends_with(".kt")
+                            || a.contains("packages/oxium-jvm")
+                            || a.contains("packages/oxium-kotlin")
+                    }) {
+                        CliRunner::Gradle
+                    } else {
+                        CliRunner::Pytest
+                    }
+                }
             };
 
-            if use_vitest {
+            if matches!(selected_runner, CliRunner::Gradle) {
+                let gradle_bin = if Path::new("gradlew").exists() && !cfg!(windows) {
+                    "./gradlew"
+                } else if Path::new("gradlew.bat").exists() && cfg!(windows) {
+                    "gradlew.bat"
+                } else {
+                    "gradle"
+                };
+                let mut cmd = tokio::process::Command::new(gradle_bin);
+                cmd.env("OXIUM_CONFIG", &cli.config);
+                if runner_args.is_empty() {
+                    cmd.args(["-p", "packages/oxium-jvm", "test"]);
+                } else {
+                    cmd.args(&runner_args);
+                }
+                let status = cmd.status().await?;
+                if !status.success() {
+                    return Err(format!("gradle exited with status {status}").into());
+                }
+            } else if matches!(selected_runner, CliRunner::Vitest) {
                 let vitest_bin = if cfg!(windows) {
                     "vitest.cmd"
                 } else {

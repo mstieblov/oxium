@@ -21,9 +21,9 @@ const telemetry = [
 const pipelineStages = [
   {
     step: '01',
-    title: 'Author in Python, TS, or MCP',
+    title: 'Author in Python, TS, JVM, or MCP',
     body: 'Thin synchronous bindings release the GIL/event loop immediately and hand atomic selectors to Rust.',
-    tag: 'oxium-py · oxium-node · mcp',
+    tag: 'oxium-py · oxium-node · oxium-jvm · mcp',
   },
   {
     step: '02',
@@ -158,11 +158,19 @@ const docCards = [
               <button type="button" class="ox-install-tab" data-install-sdk="node" role="tab" aria-selected="false">
                 TypeScript
               </button>
+              <button type="button" class="ox-install-tab" data-install-sdk="java" role="tab" aria-selected="false">
+                Java
+              </button>
+              <button type="button" class="ox-install-tab" data-install-sdk="kotlin" role="tab" aria-selected="false">
+                Kotlin
+              </button>
             </div>
             <div class="ox-install-cmd-wrap">
               <span class="ox-prompt" aria-hidden="true">$</span>
               <code class="ox-install-cmd" data-install-cmd="python">uv add --dev oxium pytest</code>
               <code class="ox-install-cmd" data-install-cmd="node" hidden>npm install -D oxium vitest</code>
+              <code class="ox-install-cmd" data-install-cmd="java" hidden>cargo build --release -p oxium-jvm</code>
+              <code class="ox-install-cmd" data-install-cmd="kotlin" hidden>cargo build --release -p oxium-jvm</code>
             </div>
             <button type="button" class="ox-copy-btn" data-copy-install aria-label="Copy install command">
               Copy
@@ -175,6 +183,8 @@ const docCards = [
             <a href="https://pypi.org/project/oxium/" target="_blank" rel="noopener noreferrer">PyPI</a>
             <span aria-hidden="true">·</span>
             <a href="https://www.npmjs.com/package/oxium" target="_blank" rel="noopener noreferrer">npm</a>
+            <span aria-hidden="true">·</span>
+            <a href="https://central.sonatype.com/" target="_blank" rel="noopener noreferrer">Maven Central</a>
             <span aria-hidden="true">·</span>
             <a href="https://github.com/mstieblov/oxium/pkgs/container/oxium" target="_blank" rel="noopener noreferrer">GHCR</a>
             <span aria-hidden="true">·</span>
@@ -197,6 +207,12 @@ const docCards = [
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="node" role="tab" aria-selected="false">
                   checkout.test.ts
+                </button>
+                <button type="button" class="ox-term-tab" data-code-sdk="java" role="tab" aria-selected="false">
+                  CheckoutTest.java
+                </button>
+                <button type="button" class="ox-term-tab" data-code-sdk="kotlin" role="tab" aria-selected="false">
+                  CheckoutTest.kt
                 </button>
               </div>
             </div>
@@ -226,6 +242,30 @@ const docCards = [
 
 <span class="tok-kw">await</span> expect(app.text(<span class="tok-str">"Payment confirmed"</span>)).toBeVisible();
 <span class="tok-kw">await</span> expect(stub).toHaveBeenCalled(&#123; times: <span class="tok-num">2</span> &#125;);</code></pre>
+
+            <pre class="ox-term-pre" data-code-block="java" hidden><code><span class="tok-kw">var</span> stub = net.sequence(<span class="tok-str">"POST"</span>, <span class="tok-str">"/v2/payments"</span>)
+    .fixedDelayMs(<span class="tok-num">50</span>)
+    .thenRespond(<span class="tok-num">503</span>, Map.of(<span class="tok-str">"retryable"</span>, <span class="tok-kw">true</span>))
+    .thenRespond(<span class="tok-num">200</span>, Map.of(<span class="tok-str">"ok"</span>, <span class="tok-kw">true</span>))
+    .register();
+
+app.id(<span class="tok-str">"email_input"</span>).typeText(<span class="tok-str">"qa@oxium.dev"</span>);
+app.role(<span class="tok-str">"button"</span>, <span class="tok-str">"Pay Now"</span>).tap();
+
+expect(app.text(<span class="tok-str">"Payment confirmed"</span>)).toBeVisible();
+expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>);</code></pre>
+
+            <pre class="ox-term-pre" data-code-block="kotlin" hidden><code><span class="tok-kw">val</span> stub = net.sequence(<span class="tok-str">"POST"</span>, <span class="tok-str">"/v2/payments"</span>) &#123;
+    fixedDelayMs(<span class="tok-num">50</span>)
+    respond(<span class="tok-num">503</span>, mapOf(<span class="tok-str">"retryable"</span> to <span class="tok-kw">true</span>))
+    respond(<span class="tok-num">200</span>, mapOf(<span class="tok-str">"ok"</span> to <span class="tok-kw">true</span>))
+&#125;
+
+app.id(<span class="tok-str">"email_input"</span>).typeText(<span class="tok-str">"qa@oxium.dev"</span>)
+app.role(<span class="tok-str">"button"</span>, <span class="tok-str">"Pay Now"</span>).tap()
+
+expect(app.text(<span class="tok-str">"Payment confirmed"</span>)).toBeVisible()
+expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
 
             <div class="ox-term-status">
               <span class="ox-term-badge is-ok">PASS</span>
@@ -850,7 +890,7 @@ conditions_preset = "slow_3g"</code></pre>
           </div>
 
           <div class="ox-arch-canvas">
-            <svg class="ox-arch-svg" viewBox="0 0 1080 390" role="img" aria-label="oxium architecture diagram connecting Python, TypeScript, and MCP clients through the Rust Tokio core to Android, iOS, and Virtual device daemons">
+            <svg class="ox-arch-svg" viewBox="0 0 1080 390" role="img" aria-label="oxium architecture diagram connecting Python, TypeScript, Java/Kotlin JVM, and MCP clients through the Rust Tokio core to Android, iOS, and Virtual device daemons">
               <defs>
                 <linearGradient id="arch-bus-in" gradientUnits="userSpaceOnUse" x1="250" y1="0" x2="360" y2="0">
                   <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.35" />
@@ -902,8 +942,8 @@ conditions_preset = "slow_3g"</code></pre>
               </g>
               <g class="ox-svg-node">
                 <rect x="20" y="157" width="230" height="76" rx="14" />
-                <text x="42" y="189" class="ox-svg-title">TypeScript (Vitest)</text>
-                <text x="42" y="211" class="ox-svg-sub">oxium-node · napi-rs async</text>
+                <text x="42" y="189" class="ox-svg-title">TS · Java · Kotlin</text>
+                <text x="42" y="211" class="ox-svg-sub">oxium-node · oxium-jvm</text>
                 <circle cx="226" cy="177" r="4.5" fill="#38bdf8" />
               </g>
               <g class="ox-svg-node">
@@ -3680,26 +3720,29 @@ conditions_preset = "slow_3g"</code></pre>
       if (noteEl) noteEl.innerHTML = notes[activeMetric] || '';
     };
 
+    const VALID_SDKS = new Set(['python', 'node', 'java', 'kotlin']);
+    const normSdk = (v) => (VALID_SDKS.has(v) ? v : 'python');
+
     const init = () => {
-      const current = document.documentElement.dataset.oxiumSdk === 'node' ? 'node' : 'python';
+      const current = normSdk(document.documentElement.dataset.oxiumSdk);
       syncLandingSdk(current);
       renderBars();
 
       document.querySelectorAll('[data-install-sdk]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          setGlobalSdk(btn.getAttribute('data-install-sdk') === 'node' ? 'node' : 'python');
+          setGlobalSdk(normSdk(btn.getAttribute('data-install-sdk')));
         });
       });
 
       document.querySelectorAll('[data-code-sdk]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          setGlobalSdk(btn.getAttribute('data-code-sdk') === 'node' ? 'node' : 'python');
+          setGlobalSdk(normSdk(btn.getAttribute('data-code-sdk')));
         });
       });
 
       document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
-          syncLandingSdk(btn.getAttribute('data-sdk') === 'node' ? 'node' : 'python');
+          syncLandingSdk(normSdk(btn.getAttribute('data-sdk')));
         });
       });
 

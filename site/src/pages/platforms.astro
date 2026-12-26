@@ -251,7 +251,8 @@ const devicesJson = JSON.stringify(devices);
           <h2>8 prebuilt host architectures.</h2>
           <p class="ox-muted">
             <code>npm install -D oxium</code> fetches only the matching native package. Python ships single
-            <code>cp310-abi3</code> wheels per target (Python &gt;= 3.10, Node.js &gt;= 22).
+            <code>cp310-abi3</code> wheels per target (Python &gt;= 3.10, Node.js &gt;= 22). JVM (Java 17+ &amp; Kotlin)
+            bundles native JNI libraries under <code>/native/&lt;os&gt;-&lt;arch&gt;/</code> inside the JAR via Maven Central publishing.
           </p>
         </div>
 

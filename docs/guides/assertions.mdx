@@ -56,6 +56,52 @@ Oxium provides a Playwright-style `expect(...)` API backed by Rust's polling eng
     await expect(app.id("receipt_card"), { timeoutMs: 10_000 }).toBeVisible();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import static io.oxium.OxiumAssertions.expect;
+
+    // Visibility & interaction state
+    expect(app.id("submit_btn")).toBeVisible();
+    expect(app.id("loading_spinner")).notToBeVisible();
+    expect(app.id("submit_btn")).toBeEnabled();
+    expect(app.id("submit_btn")).toBeDisabled();
+    expect(app.id("terms_checkbox")).toBeChecked();
+    expect(app.id("terms_checkbox")).notToBeChecked();
+    expect(app.id("email_input")).toBeFocused();
+
+    // Text & collection count
+    expect(app.id("total_price")).toHaveText("$49.00");
+    expect(app.id("order_banner")).toContainText("INV-");
+    expect(app.id("total_price")).toMatchText("^\\$\\d+\\.\\d{2}$");
+    expect(app.role("list_item")).toHaveCount(3);
+
+    // Custom timeout override (milliseconds)
+    expect(app.id("receipt_card")).toBeVisible(10_000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.expect
+
+    // Visibility & interaction state
+    expect(app.id("submit_btn")).toBeVisible()
+    expect(app.id("loading_spinner")).notToBeVisible()
+    expect(app.id("submit_btn")).toBeEnabled()
+    expect(app.id("submit_btn")).toBeDisabled()
+    expect(app.id("terms_checkbox")).toBeChecked()
+    expect(app.id("terms_checkbox")).notToBeChecked()
+    expect(app.id("email_input")).toBeFocused()
+
+    // Text & collection count
+    expect(app.id("total_price")).toHaveText("$49.00")
+    expect(app.id("order_banner")).toContainText("INV-")
+    expect(app.id("total_price")).toMatchText("""^\$\d+\.\d{2}$""")
+    expect(app.role("list_item")).toHaveCount(3)
+
+    // Custom timeout override (milliseconds)
+    expect(app.id("receipt_card")).toBeVisible(10_000)
+    ```
+  </TabItem>
 </Tabs>
 
 ## NetMock & HTTP Assertions (`StubHandle` & `NetworkController`)
@@ -87,6 +133,32 @@ Verify that the mobile app actually triggered expected backend calls, retried fa
 
     // Assert zero unmocked requests leaked past NetMock stubs
     await expect(net).toHaveNoUnmockedRequests();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // Assert a specific StubHandle was invoked
+    expect(paymentStub).toHaveBeenCalled(2);
+    expect(paymentStub).toHaveBeenCalledAtLeast(1);
+
+    // Assert any endpoint on the NetMock proxy was called
+    expect(net).toHaveCalled("POST", "/v1/auth/login", 1);
+
+    // Assert zero unmocked requests leaked past NetMock stubs
+    expect(net).toHaveNoUnmockedRequests();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // Assert a specific StubHandle was invoked
+    expect(paymentStub).toHaveBeenCalled(2)
+    expect(paymentStub).toHaveBeenCalledAtLeast(1)
+
+    // Assert any endpoint on the NetMock proxy was called
+    expect(net).toHaveCalled("POST", "/v1/auth/login", 1)
+
+    // Assert zero unmocked requests leaked past NetMock stubs
+    expect(net).toHaveNoUnmockedRequests()
     ```
   </TabItem>
 </Tabs>
@@ -124,6 +196,33 @@ Verify real-time `ws://` and `wss://` handshakes, client acknowledgments, and so
 
     ws.close();
     await expect(ws).toBeClosed();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import io.oxium.NetMock;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+
+    NetMock.WsChannel ws = net.ws("/v1/orders/stream");
+    app.id("track_live_order_btn").tap();
+
+    ws.pushText("{\"order_id\":\"ORD-42\",\"status\":\"DRIVER_ARRIVED\"}");
+    String framesJson = net.capturedWsFramesJson();
+    assertTrue(framesJson.contains("DRIVER_ARRIVED"));
+
+    ws.close();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val ws = net.wsChannel("/v1/orders/stream")
+    app.id("track_live_order_btn").tap()
+
+    ws.pushText("""{"order_id":"ORD-77","status":"OUT_FOR_DELIVERY"}""")
+    val framesJson = net.capturedWsFramesJson()
+    check(framesJson.contains("OUT_FOR_DELIVERY"))
+
+    ws.close()
     ```
   </TabItem>
 </Tabs>

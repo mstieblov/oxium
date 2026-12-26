@@ -28,6 +28,16 @@ Configure `[network].mode` in `oxium.toml` or switch dynamically per test:
     net.setMode("hermetic");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    net.setMode("hermetic");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    net.setMode("hermetic")
+    ```
+  </TabItem>
 </Tabs>
 
 ## Static NetMock Mappings (`mappings/*.json`)
@@ -126,6 +136,66 @@ Baseline static mappings default to `priority: 5`, while dynamic stubs registere
     await expect(paymentStub).toHaveBeenCalled({ times: 2 });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // 1. Single dynamic stub (overrides static mappings for GET /v1/profile)
+    var profileStub = net.stub("GET", "/v1/profile")
+        .status(200)
+        .jsonBody(Map.of("tier", "enterprise"))
+        .fixedDelayMs(150) // Simulate 150ms network latency
+        .register();
+
+    // 2. Full WireMock JSON mapping (for host, headers, or bodyPatterns matching)
+    net.registerRawStub("""
+        {
+          "request": { "method": "GET", "urlPath": "/v1/flags", "host": { "equalTo": "flags.internal.corp" } },
+          "response": { "status": 200, "jsonBody": { "checkout_v2": true } }
+        }
+        """);
+
+    // 3. Stateful retry sequence: first call returns 503, second returns 200
+    var paymentStub = net.sequence("POST", "/v2/payments")
+        .fixedDelayMs(50)
+        .thenRespond(503, Map.of("error", "temporary_gateway_timeout"))
+        .thenRespond(200, Map.of("message", "Payment confirmed"))
+        .register();
+
+    app.role("button", "Pay Now").tap();
+    expect(app.text("Payment confirmed")).toBeVisible();
+    expect(paymentStub).toHaveBeenCalled(2);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // 1. Single dynamic stub (overrides static mappings for GET /v1/profile)
+    val profileStub = net.stub("GET", "/v1/profile") {
+        status(200)
+        json(mapOf("tier" to "enterprise"))
+        fixedDelayMs(150) // Simulate 150ms network latency
+    }
+
+    // 2. Full WireMock JSON mapping (for host, headers, or bodyPatterns matching)
+    net.registerRawStub(
+        """
+        {
+          "request": { "method": "GET", "urlPath": "/v1/flags", "host": { "equalTo": "flags.internal.corp" } },
+          "response": { "status": 200, "jsonBody": { "checkout_v2": true } }
+        }
+        """.trimIndent()
+    )
+
+    // 3. Stateful retry sequence: first call returns 503, second returns 200
+    val paymentStub = net.sequence("POST", "/v2/payments") {
+        fixedDelayMs(50)
+        respond(503, mapOf("error" to "temporary_gateway_timeout"))
+        respond(200, mapOf("message" to "Payment confirmed"))
+    }
+
+    app.role("button", "Pay Now").tap()
+    expect(app.text("Payment confirmed")).toBeVisible()
+    expect(paymentStub).toHaveBeenCalled(2)
+    ```
+  </TabItem>
 </Tabs>
 
 ## Inspecting Captured HTTP Exchanges
@@ -151,6 +221,22 @@ Inspect every HTTP/HTTPS request and response captured during the current test s
     vitestExpect(postCalls).toHaveLength(2);
     vitestExpect(postCalls[0].response_status).toBe(503);
     vitestExpect(postCalls[1].response_status).toBe(200);
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    String exchangesJson = net.capturedExchangesJson();
+    expect(net).toHaveCalled("POST", "/v2/payments", 2);
+    assertTrue(exchangesJson.contains("\"response_status\":503"));
+    assertTrue(exchangesJson.contains("\"response_status\":200"));
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val exchangesJson = net.capturedExchangesJson()
+    expect(net).toHaveCalled("POST", "/v2/payments", 2)
+    check(exchangesJson.contains("\"response_status\":503"))
+    check(exchangesJson.contains("\"response_status\":200"))
     ```
   </TabItem>
 </Tabs>
@@ -192,6 +278,35 @@ Mock real-time streams, push server frames on demand, register substring auto-re
     ws.close();
     await expect(ws).toBeClosed();
     vitestExpect(net.wsFrames().length).toBeGreaterThanOrEqual(2);
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var ws = net.ws("/v1/orders/stream");
+    ws.addAutoReply("PING", "{\"type\":\"PONG\"}");
+
+    app.id("track_live_order_btn").tap();
+    ws.pushText("{\"order_id\":\"ORD-42\",\"status\":\"DRIVER_ARRIVED\"}");
+
+    expect(app.id("live_order_banner")).toHaveText("Order ORD-42: DRIVER_ARRIVED");
+    assertTrue(net.capturedWsFramesJson().contains("ORD-42"));
+
+    ws.close();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val ws = net.wsChannel("/v1/orders/stream") {
+        addAutoReply("PING", """{"type":"PONG"}""")
+    }
+
+    app.id("track_live_order_btn").tap()
+    ws.pushText("""{"order_id":"ORD-77","status":"OUT_FOR_DELIVERY"}""")
+
+    expect(app.id("live_order_banner")).toHaveText("Order ORD-77: OUT_FOR_DELIVERY")
+    check(net.capturedWsFramesJson().contains("ORD-77"))
+
+    ws.close()
     ```
   </TabItem>
 </Tabs>

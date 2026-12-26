@@ -40,6 +40,22 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
     await expect(stub).toHaveBeenCalled({ minTimes: 1 });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import static io.oxium.OxiumAssertions.expect;
+
+    expect(stub).toHaveBeenCalled(2);
+    expect(stub).toHaveBeenCalledAtLeast(1);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.expect
+
+    expect(stub).toHaveBeenCalled(2)
+    expect(stub).toHaveBeenCalledAtLeast(1)
+    ```
+  </TabItem>
 </Tabs>
 
 ---
@@ -57,6 +73,18 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
     ```ts
     await expect(net).toHaveCalled("POST", "/v1/auth/login", { times: 1, status: 200 });
     await expect(net).toHaveNoUnmockedRequests();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    expect(net).toHaveCalled("POST", "/v1/auth/login", 1);
+    expect(net).toHaveNoUnmockedRequests();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    expect(net).toHaveCalled("POST", "/v1/auth/login", 1)
+    expect(net).toHaveNoUnmockedRequests()
     ```
   </TabItem>
 </Tabs>
@@ -80,6 +108,24 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
     await expect(ws).toHaveReceivedText({ contains: "OUT_FOR_DELIVERY" });
     await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
     await expect(ws).toBeClosed();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var session = net.nativeSession();
+    session.expectNetworkJson("{\"kind\":\"ws_connected\",\"channel_id\":\"" + ws.id() + "\",\"min_connections\":1}", 5000);
+    session.expectNetworkJson("{\"kind\":\"ws_received_text\",\"channel_id\":\"" + ws.id() + "\",\"contains\":\"DRIVER_ARRIVED\"}", 5000);
+    session.expectNetworkJson("{\"kind\":\"ws_received_json\",\"channel_id\":\"" + ws.id() + "\",\"expected\":{\"type\":\"ACK\",\"order_id\":\"ORD-42\"}}", 5000);
+    session.expectNetworkJson("{\"kind\":\"ws_closed\",\"channel_id\":\"" + ws.id() + "\"}", 5000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val session = net.nativeSession()
+    session.expectNetworkJson("""{"kind":"ws_connected","channel_id":"${ws.id()}","min_connections":1}""", 5000)
+    session.expectNetworkJson("""{"kind":"ws_received_text","channel_id":"${ws.id()}","contains":"DRIVER_ARRIVED"}""", 5000)
+    session.expectNetworkJson("""{"kind":"ws_received_json","channel_id":"${ws.id()}","expected":{"type":"ACK","order_id":"ORD-42"}}""", 5000)
+    session.expectNetworkJson("""{"kind":"ws_closed","channel_id":"${ws.id()}"}""", 5000)
     ```
   </TabItem>
 </Tabs>
