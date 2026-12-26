@@ -5,15 +5,15 @@ export const GET: APIRoute = ({ site }) => {
   const origin = site ? site.toString().replace(/\/$/, '') : 'https://mstieblov.github.io';
   const root = `${origin}${base}`;
 
-  const body = `# Oxium
+  const body = `# oxium
 
 > Open-source mobile UI and network automation engine written in Rust, targeting Android, Wear OS, Android TV, iOS, and React Native apps, with Python (pytest), TypeScript (Vitest), and built-in MCP server support.
 
-Oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena and runs element lookup, 3-frame XXH3 quiescence checks, and tap/type actions in a single on-device roundtrip. Every parallel worker gets its own isolated Rust HTTPS proxy (oxium-netmock) for static JSON mocks, retry sequences, and WebSocket stubs. Passing tests write nothing to disk; failures flush screenshots, Perfetto traces, redacted HAR 1.2, and UI dumps.
+oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena and runs element lookup, 3-frame XXH3 quiescence checks, and tap/type actions in a single on-device roundtrip. Every parallel worker gets its own isolated Rust HTTPS proxy (oxium-netmock) for static JSON mocks, retry sequences, and WebSocket stubs. Passing tests write nothing to disk; failures flush screenshots, Perfetto traces, redacted HAR 1.2, and UI dumps.
 
 ## Getting Started
 
-- [Installation](${root}/getting-started/installation/): Install Oxium for Python or TypeScript, configure oxium.toml, and run oxium doctor.
+- [Installation](${root}/getting-started/installation/): Install oxium for Python or TypeScript, configure oxium.toml, and run oxium doctor.
 - [Writing Tests](${root}/getting-started/writing-tests/): Write cross-platform UI and NetMock tests with locators, atomic actions, and expect().
 - [Running Tests](${root}/getting-started/running-tests/): Run specs on virtual, Android, or iOS targets and inspect reports.
 
@@ -23,20 +23,20 @@ Oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 - [MCP Tools & Resources](${root}/mcp/tools-and-resources/): Full parameter reference for all 17 MCP tools (13 core, 7 read-only) and 3 live resources.
 - [MCP Workflows & Recipes](${root}/mcp/workflows/): Step-by-step patterns for authoring specs, testing retry sequences, self-healing selectors, and Wear OS/TV.
 - [Token Efficiency & Batching](${root}/mcp/token-efficiency/): Batch actions, incremental UI diffs, bounded network inspection, and \`--profile core\`.
-- [Multi-MCP & Hardening](${root}/mcp/security-and-multi-mcp/): Pair Oxium safely with Figma, Sentry, or GitHub MCP using \`--workspace-root\`, \`--read-only\`, and automatic body secret redaction.
+- [Multi-MCP & Hardening](${root}/mcp/security-and-multi-mcp/): Pair oxium safely with Figma, Sentry, or GitHub MCP using \`--workspace-root\`, \`--read-only\`, and automatic body secret redaction.
 
 ## Core Guides
 
 - [Locators](${root}/guides/locators/): Selector priority and how React Native, Compose, XML Views, SwiftUI, and UIKit map to FlatUiNode.
 - [Actions & UI Quiescence](${root}/guides/actions-and-quiescence/): Atomic on-device actions, 3-frame XXH3 stability checks, virtualized list scrolling, and deep links.
 - [Assertions (expect)](${root}/guides/assertions/): Auto-retrying UI and NetMock assertions backed by Rust polling.
-- [Network & Oxium NetMock](${root}/guides/network-and-wiremock/): Static JSON mappings, stateful 503 to 200 retry sequences, and WebSocket mocks.
+- [Network & oxium NetMock](${root}/guides/network-and-wiremock/): Static JSON mappings, stateful 503 to 200 retry sequences, and WebSocket mocks.
 - [NetMock Mapping Reference](${root}/guides/wiremock-matching-reference/): Complete JSON matcher and response schema for tests/mocks/mappings/*.json.
 - [Page Object Model](${root}/guides/page-object-model/): Organizing larger mobile suites with typed Page Objects.
 - [Test Structure & Isolation](${root}/guides/test-structure-and-isolation/): Per-test fixture scoping and stub isolation across parallel workers.
 - [Best Practices](${root}/guides/best-practices/): Practical patterns for fast, low-flake mobile test suites.
 - [Causal Recorder & Codegen](${root}/guides/causal-recorder-and-codegen/): Record real device flows and generate pytest or Vitest specs with sanitized stubs.
-- [Migrating from Appium & Detox](${root}/guides/migrating-from-appium-and-detox/): Mapping selectors, waits, and mocks from Appium or Detox to Oxium.
+- [Migrating from Appium & Detox](${root}/guides/migrating-from-appium-and-detox/): Mapping selectors, waits, and mocks from Appium or Detox to oxium.
 
 ## Device Controls & Scenarios
 

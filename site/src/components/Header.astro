@@ -1,8 +1,7 @@
 ---
 import config from 'virtual:starlight/user-config';
 import Search from '@astrojs/starlight/components/Search.astro';
-import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
-import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import SiteTitle from './SiteTitle.astro';
 
 const shouldRenderSearch =
   config.pagefind || config.components.Search !== '@astrojs/starlight/components/Search.astro';
@@ -56,6 +55,18 @@ const navLinks = [
 
     <div class="sl-hidden md:sl-flex right-group">
       <a
+        class="oxium-icon-btn"
+        href="https://discord.gg/Ph2FPjfPXK"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Discord Community"
+        title="Join oxium on Discord"
+      >
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+        </svg>
+      </a>
+      <a
         class="oxium-github-btn"
         href="https://github.com/mstieblov/oxium"
         target="_blank"
@@ -67,7 +78,21 @@ const navLinks = [
         </svg>
         <span id="oxium-gh-stars" class="oxium-gh-stars" hidden></span>
       </a>
-      <ThemeSelect />
+      <button
+        type="button"
+        class="oxium-theme-toggle"
+        data-theme-toggle
+        aria-label="Switch color theme"
+        title="Toggle light / dark theme"
+      >
+        <svg class="ox-icon-sun" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+        <svg class="ox-icon-moon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      </button>
     </div>
 
     {shouldRenderSearch && <div class="oxium-search-wrap"><Search /></div>}
@@ -120,14 +145,24 @@ const navLinks = [
           TypeScript
         </button>
       </div>
-      <a
-        class="oxium-mobile-github"
-        href="https://github.com/mstieblov/oxium"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        GitHub ↗
-      </a>
+      <div class="oxium-mobile-links-row">
+        <a
+          class="oxium-mobile-github"
+          href="https://discord.gg/Ph2FPjfPXK"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Discord ↗
+        </a>
+        <a
+          class="oxium-mobile-github"
+          href="https://github.com/mstieblov/oxium"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub ↗
+        </a>
+      </div>
     </div>
   </div>
 </div>
@@ -210,6 +245,27 @@ const navLinks = [
     const init = () => {
       syncUi(activeSdk);
       loadStars();
+
+      const applyTheme = (theme) => {
+        const next = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        try {
+          localStorage.setItem('starlight-theme', next);
+        } catch {}
+        document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+          btn.setAttribute('aria-label', next === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+          btn.setAttribute('aria-pressed', next === 'light' ? 'true' : 'false');
+        });
+      };
+
+      const initialTheme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      applyTheme(initialTheme);
+      document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+          applyTheme(current === 'dark' ? 'light' : 'dark');
+        });
+      });
       document.querySelectorAll('.oxium-sdk-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const nextSdk = btn.getAttribute('data-sdk') === 'node' ? 'node' : 'python';

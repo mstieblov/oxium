@@ -1,0 +1,436 @@
+---
+/**
+ * High-precision Ferris mascot matching the iconic Rust logo silhouette:
+ * - Wide flat-bottomed dome shell with symmetrical rounded-triangular spikes
+ * - Dark maroon inner back legs & crisp underside crescent shadow
+ * - Thick swept outer walking legs pointing downward-inward
+ * - Classic tucked pincer claws meeting below the belly
+ * - Large embedded vertical-oval black eyes with big crisp white specular glints
+ *   that smoothly track the cursor with gentle parallax.
+ * Respects prefers-reduced-motion.
+ */
+---
+
+<div class="ox-crab-stage" data-ox-crab-stage>
+  <button
+    type="button"
+    class="ox-crab-btn"
+    data-ox-crab-btn
+    aria-label="Interactive Ferris Rust crab mascot — click to say hi"
+    title="Powered by Rust"
+  >
+    <span class="ox-crab-bubble" data-ox-crab-bubble aria-live="polite">48-byte frames</span>
+
+    <svg
+      class="ox-crab-svg"
+      viewBox="0 0 260 176"
+      width="186"
+      height="126"
+      role="img"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id="ferris-ground" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="rgba(0,0,0,0.45)" />
+          <stop offset="100%" stop-color="rgba(0,0,0,0)" />
+        </radialGradient>
+        <filter id="ferris-glow" x="-15%" y="-15%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#e33b14" flood-opacity="0.22" />
+        </filter>
+      </defs>
+
+      <!-- Ground shadow -->
+      <ellipse cx="130" cy="161" rx="82" ry="7" fill="url(#ferris-ground)" />
+
+      <g class="ox-crab-body" filter="url(#ferris-glow)">
+        <!-- Back inner darker triangular legs -->
+        <path d="M52 104 L76 112 L62 138 C60 142 54 140 53 135 Z" fill="#8b1e10" />
+        <path d="M208 104 L184 112 L198 138 C200 142 206 140 207 135 Z" fill="#8b1e10" />
+
+        <!-- Underside horizontal belly shadow -->
+        <path d="M62 114 C94 128 166 128 198 114 L194 106 C164 118 96 118 66 106 Z" fill="#77180c" />
+
+        <!-- Wide scalloped spiky Ferris shell (15 balanced rounded-triangular teeth) -->
+        <path
+          d="
+            M34 94
+            C29 90 32 82 40 81 L48 80
+            C41 75 43 66 51 65 L58 64
+            C52 58 55 48 63 48 L70 49
+            C66 41 70 32 78 34 L84 36
+            C82 27 89 19 96 24 L100 28
+            C102 18 110 14 116 21 L119 25
+            C123 14 131 14 133 23 L134 25
+            C138 14 146 15 148 24 L149 27
+            C156 18 165 20 166 30 L166 33
+            C174 26 183 31 182 40 L181 44
+            C190 40 198 46 194 56 L192 59
+            C201 58 207 67 201 75 L197 78
+            C206 80 210 89 203 96 L199 99
+            C208 103 209 112 201 118
+            L188 110
+            C170 121 150 125 130 125
+            C110 125 90 121 72 110
+            L59 118
+            C51 112 52 103 61 99
+            Z
+          "
+          fill="#e83f18"
+          stroke="#e83f18"
+          stroke-width="1"
+          stroke-linejoin="round"
+        />
+
+        <!-- Thick swept outer left leg -->
+        <path
+          d="M52 84 C32 87 22 104 31 124 C39 140 50 152 59 158 C62 159 64 156 63 153 C57 137 53 122 52 106 C52 100 58 96 65 98 Z"
+          fill="#e83f18"
+        />
+
+        <!-- Thick swept outer right leg -->
+        <path
+          d="M208 84 C228 87 238 104 229 124 C221 140 210 152 201 158 C198 159 196 156 197 153 C203 137 207 122 208 106 C208 100 202 96 195 98 Z"
+          fill="#e83f18"
+        />
+
+        <!-- Left Pincer Claw (cute thick claw tucked inward) -->
+        <g class="ox-crab-claw ox-crab-claw-left">
+          <path
+            d="M66 102 C68 120 77 131 92 135"
+            stroke="#e83f18"
+            stroke-width="11.5"
+            stroke-linecap="round"
+            fill="none"
+          />
+          <path
+            d="
+              M82 132
+              C87 115 112 114 126 128
+              C128 130 127 134 124 135
+              L108 136
+              L117 150
+              C119 152 116 156 113 156
+              C95 157 79 146 82 132 Z
+            "
+            fill="#e83f18"
+          />
+        </g>
+
+        <!-- Right Pincer Claw (cute thick claw tucked inward) -->
+        <g class="ox-crab-claw ox-crab-claw-right">
+          <path
+            d="M194 102 C192 120 183 131 168 135"
+            stroke="#e83f18"
+            stroke-width="11.5"
+            stroke-linecap="round"
+            fill="none"
+          />
+          <path
+            d="
+              M178 132
+              C173 115 148 114 134 128
+              C132 130 133 134 136 135
+              L152 136
+              L143 150
+              C141 152 144 156 147 156
+              C165 157 181 146 178 132 Z
+            "
+            fill="#e83f18"
+          />
+        </g>
+
+        <!-- Left Iconic Ferris Eye (large vertical oval + crisp white highlight) -->
+        <g class="ox-crab-eye" data-eye-center="109,88">
+          <g class="ox-crab-eye-ball" data-crab-eye-ball>
+            <ellipse cx="109" cy="88" rx="13.5" ry="18.2" fill="#09090b" />
+            <g class="ox-crab-glint" data-crab-glint>
+              <ellipse cx="105.5" cy="80.5" rx="6.2" ry="7.4" fill="#ffffff" />
+            </g>
+          </g>
+          <ellipse class="ox-crab-eyelid" cx="109" cy="88" rx="14.2" ry="18.8" fill="#e83f18" />
+        </g>
+
+        <!-- Right Iconic Ferris Eye (large vertical oval + crisp white highlight) -->
+        <g class="ox-crab-eye" data-eye-center="151,88">
+          <g class="ox-crab-eye-ball" data-crab-eye-ball>
+            <ellipse cx="151" cy="88" rx="13.5" ry="18.2" fill="#09090b" />
+            <g class="ox-crab-glint" data-crab-glint>
+              <ellipse cx="147.5" cy="80.5" rx="6.2" ry="7.4" fill="#ffffff" />
+            </g>
+          </g>
+          <ellipse class="ox-crab-eyelid" cx="151" cy="88" rx="14.2" ry="18.8" fill="#e83f18" />
+        </g>
+      </g>
+    </svg>
+  </button>
+</div>
+
+<style>
+  .ox-crab-stage {
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    position: relative;
+  }
+
+  .ox-crab-btn {
+    appearance: none;
+    background: transparent;
+    border: none;
+    padding: 0.25rem 0.25rem 0;
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    outline: none;
+    border-radius: 1rem;
+  }
+
+  .ox-crab-btn:focus-visible {
+    outline: 2px solid var(--ox-accent, #f97316);
+    outline-offset: 4px;
+  }
+
+  .ox-crab-svg {
+    display: block;
+    width: 184px;
+    height: auto;
+    overflow: visible;
+    transform-origin: 50% 90%;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ox-crab-bubble {
+    font-family: var(--sl-font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--sl-color-text);
+    background: color-mix(in oklab, var(--sl-color-bg-nav) 92%, #e83f18 8%);
+    border: 1px solid var(--ox-border-strong, rgba(255, 255, 255, 0.16));
+    padding: 0.28rem 0.62rem;
+    border-radius: 999px;
+    white-space: nowrap;
+    margin-bottom: -0.35rem;
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+    transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  }
+
+  .ox-crab-btn:hover .ox-crab-bubble,
+  .ox-crab-btn:focus-visible .ox-crab-bubble,
+  .ox-crab-btn.is-talking .ox-crab-bubble {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  .ox-crab-eye-ball,
+  .ox-crab-glint {
+    will-change: transform;
+  }
+
+  .ox-crab-eyelid {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scaleY(0);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ox-crab-btn:hover .ox-crab-svg {
+      transform: translateY(-3px);
+    }
+
+    .ox-crab-claw-left {
+      transform-origin: 76px 116px;
+    }
+
+    .ox-crab-claw-right {
+      transform-origin: 184px 116px;
+    }
+
+    .ox-crab-btn:hover .ox-crab-claw-left,
+    .ox-crab-btn.is-snipping .ox-crab-claw-left {
+      animation: ox-ferris-snip-l 0.6s ease-in-out;
+    }
+
+    .ox-crab-btn:hover .ox-crab-claw-right,
+    .ox-crab-btn.is-snipping .ox-crab-claw-right {
+      animation: ox-ferris-snip-r 0.6s ease-in-out;
+    }
+
+    .ox-crab-btn.is-blinking .ox-crab-eyelid {
+      animation: ox-ferris-blink 190ms ease-in-out;
+    }
+  }
+
+  @keyframes ox-ferris-snip-l {
+    0%, 100% { transform: rotate(0deg); }
+    35% { transform: rotate(-10deg); }
+    65% { transform: rotate(5deg); }
+  }
+
+  @keyframes ox-ferris-snip-r {
+    0%, 100% { transform: rotate(0deg); }
+    35% { transform: rotate(10deg); }
+    65% { transform: rotate(-5deg); }
+  }
+
+  @keyframes ox-ferris-blink {
+    0%, 100% { transform: scaleY(0); }
+    50% { transform: scaleY(1); }
+  }
+
+  @media (max-width: 760px) {
+    .ox-crab-stage {
+      justify-content: flex-start;
+    }
+
+    .ox-crab-svg {
+      width: 150px;
+    }
+  }
+</style>
+
+<script is:inline>
+  (() => {
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const phrases = [
+      '48-byte frames',
+      '0 B pass disk I/O',
+      'No sleep() needed',
+      '107ms warm start',
+      'Rust + Tokio inside',
+      'Per-worker NetMock',
+      '2–8ms UI snapshots',
+    ];
+
+    const initCrab = (btn) => {
+      if (btn.dataset.crabBound === 'true') return;
+      btn.dataset.crabBound = 'true';
+
+      const svg = btn.querySelector('.ox-crab-svg');
+      const eyeGroups = Array.from(btn.querySelectorAll('.ox-crab-eye')).map((group) => {
+        const [cx, cy] = (group.getAttribute('data-eye-center') || '130,88').split(',').map(Number);
+        const ball = group.querySelector('[data-crab-eye-ball]');
+        const glint = group.querySelector('[data-crab-glint]');
+        return { cx, cy, ball, glint, curX: 0, curY: 0, targetX: 0, targetY: 0 };
+      });
+      const bubble = btn.querySelector('[data-ox-crab-bubble]');
+
+      let phraseIdx = 0;
+      let talkTimer = null;
+
+      btn.addEventListener('click', () => {
+        phraseIdx = (phraseIdx + 1) % phrases.length;
+        if (bubble) bubble.textContent = phrases[phraseIdx];
+        btn.classList.add('is-talking');
+        btn.classList.remove('is-snipping');
+        void btn.offsetWidth;
+        btn.classList.add('is-snipping');
+        clearTimeout(talkTimer);
+        talkTimer = setTimeout(() => {
+          btn.classList.remove('is-talking');
+          btn.classList.remove('is-snipping');
+        }, 2200);
+      });
+
+      if (prefersReduced || !svg) return;
+
+      let pointerX = null;
+      let pointerY = null;
+      let rafId = null;
+
+      const updateTargets = () => {
+        if (pointerX === null || pointerY === null) return;
+        const rect = svg.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+
+        const scaleX = rect.width / 260;
+        const scaleY = rect.height / 176;
+
+        for (const eye of eyeGroups) {
+          const ex = rect.left + eye.cx * scaleX;
+          const ey = rect.top + eye.cy * scaleY;
+          const dx = pointerX - ex;
+          const dy = pointerY - ey;
+          const dist = Math.hypot(dx, dy);
+          const strength = Math.min(1, dist / 160);
+          const angle = Math.atan2(dy, dx);
+          eye.targetX = Math.cos(angle) * strength;
+          eye.targetY = Math.sin(angle) * strength;
+        }
+      };
+
+      const animate = () => {
+        let moving = false;
+        for (const eye of eyeGroups) {
+          eye.curX += (eye.targetX - eye.curX) * 0.2;
+          eye.curY += (eye.targetY - eye.curY) * 0.2;
+          if (Math.abs(eye.targetX - eye.curX) > 0.01 || Math.abs(eye.targetY - eye.curY) > 0.01) {
+            moving = true;
+          }
+          if (eye.ball) {
+            eye.ball.style.transform = `translate3d(${(eye.curX * 5.2).toFixed(2)}px, ${(eye.curY * 4.4).toFixed(2)}px, 0)`;
+          }
+          if (eye.glint) {
+            eye.glint.style.transform = `translate3d(${(eye.curX * 3.6).toFixed(2)}px, ${(eye.curY * 3.8).toFixed(2)}px, 0)`;
+          }
+        }
+        rafId = moving ? requestAnimationFrame(animate) : null;
+      };
+
+      const kick = () => {
+        updateTargets();
+        if (!rafId) rafId = requestAnimationFrame(animate);
+      };
+
+      window.addEventListener(
+        'pointermove',
+        (ev) => {
+          pointerX = ev.clientX;
+          pointerY = ev.clientY;
+          kick();
+        },
+        { passive: true },
+      );
+
+      window.addEventListener('scroll', () => {
+        if (pointerX !== null) kick();
+      }, { passive: true });
+
+      document.addEventListener('pointerleave', () => {
+        for (const eye of eyeGroups) {
+          eye.targetX = 0;
+          eye.targetY = 0;
+        }
+        if (!rafId) rafId = requestAnimationFrame(animate);
+      });
+
+      const scheduleBlink = () => {
+        const delay = 3600 + Math.random() * 4400;
+        setTimeout(() => {
+          if (!document.hidden) {
+            btn.classList.add('is-blinking');
+            setTimeout(() => btn.classList.remove('is-blinking'), 220);
+          }
+          scheduleBlink();
+        }, delay);
+      };
+      scheduleBlink();
+    };
+
+    const boot = () => {
+      document.querySelectorAll('[data-ox-crab-btn]').forEach(initCrab);
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot);
+    } else {
+      boot();
+    }
+  })();
+</script>
