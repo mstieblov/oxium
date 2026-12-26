@@ -264,170 +264,105 @@ const docCards = [
       </div>
     </section>
 
-    <!-- ===== ARCHITECTURE HERO DIAGRAM ===== -->
-    <section class="ox-section ox-reveal" aria-label="oxium system architecture diagram">
+    <!-- ===== SUPPORTED PLATFORMS CAROUSEL ===== -->
+    <section class="ox-section ox-reveal" aria-label="Supported platforms carousel">
       <div class="ox-wrap">
-        <div class="ox-arch-hero">
-          <div class="ox-arch-head">
-            <div>
-              <span class="ox-eyebrow">System Architecture</span>
-              <h2>One wire protocol, end to end.</h2>
-              <p class="ox-muted">
-                Zero business logic in language bindings. Every selector, retry loop, quiescence gate, and TLS stub runs inside compiled Rust crates on a shared Tokio runtime.
-              </p>
-            </div>
-            <a class="ox-btn ox-btn-ghost" href={`${base}/overview/`}>Read Architecture Docs →</a>
+        <div class="ox-plat-head">
+          <div>
+            <span class="ox-eyebrow">Coverage</span>
+            <h2>Supported Platforms</h2>
+            <p class="ox-muted">One test suite and 48-byte binary protocol across phones, watches, TVs, and CI loopbacks.</p>
           </div>
-
-          <div class="ox-arch-canvas">
-            <svg class="ox-arch-svg" viewBox="0 0 1080 390" role="img" aria-label="oxium architecture diagram connecting Python, TypeScript, and MCP clients through the Rust Tokio core to Android, iOS, and Virtual device daemons">
-              <defs>
-                <linearGradient id="arch-bus-in" gradientUnits="userSpaceOnUse" x1="250" y1="0" x2="360" y2="0">
-                  <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.35" />
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.95" />
-                </linearGradient>
-                <linearGradient id="arch-bus-out" gradientUnits="userSpaceOnUse" x1="720" y1="0" x2="830" y2="0">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.95" />
-                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.85" />
-                </linearGradient>
-                <radialGradient id="arch-core-glow" cx="50%" cy="50%" r="55%">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.18" />
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0" />
-                </radialGradient>
-              </defs>
-
-              <!-- Background glow under Rust Core -->
-              <rect x="330" y="20" width="420" height="350" rx="28" fill="url(#arch-core-glow)" />
-
-              <!-- Animated connection paths: Left -> Core -->
-              <path class="ox-arch-wire" d="M250 88 C305 88, 305 155, 360 155" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M250 195 L360 195" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M250 302 C305 302, 305 235, 360 235" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-
-              <!-- Animated connection paths: Core -> Right -->
-              <path class="ox-arch-wire" d="M720 155 C775 155, 775 88, 830 88" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M720 195 L830 195" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M720 235 C775 235, 775 302, 830 302" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-
-              <!-- Animated pulse packets -->
-              <path class="ox-arch-pulse" d="M250 88 C305 88, 305 155, 360 155" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-1" d="M250 195 L360 195" stroke="#f97316" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-2" d="M250 302 C305 302, 305 235, 360 235" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-
-              <path class="ox-arch-pulse ox-delay-1" d="M720 155 C775 155, 775 88, 830 88" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-2" d="M720 195 L830 195" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse" d="M720 235 C775 235, 775 302, 830 302" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-
-              <!-- Tier Labels -->
-              <text x="135" y="26" text-anchor="middle" class="ox-svg-tier">01 · BINDINGS &amp; AGENTS</text>
-              <text x="540" y="26" text-anchor="middle" class="ox-svg-tier is-rust">02 · RUST + TOKIO ENGINE</text>
-              <text x="945" y="26" text-anchor="middle" class="ox-svg-tier is-ok">03 · ON-DEVICE DAEMONS</text>
-
-              <!-- Left Nodes -->
-              <g class="ox-svg-node">
-                <rect x="20" y="50" width="230" height="76" rx="14" />
-                <text x="42" y="82" class="ox-svg-title">Python (pytest)</text>
-                <text x="42" y="104" class="ox-svg-sub">oxium-py · GIL released</text>
-                <circle cx="226" cy="70" r="4.5" fill="#22d3ee" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="20" y="157" width="230" height="76" rx="14" />
-                <text x="42" y="189" class="ox-svg-title">TypeScript (Vitest)</text>
-                <text x="42" y="211" class="ox-svg-sub">oxium-node · napi-rs async</text>
-                <circle cx="226" cy="177" r="4.5" fill="#38bdf8" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="20" y="264" width="230" height="76" rx="14" />
-                <text x="42" y="296" class="ox-svg-title">AI Agents (MCP)</text>
-                <text x="42" y="318" class="ox-svg-sub">oxium mcp · 17 stdio tools</text>
-                <circle cx="226" cy="284" r="4.5" fill="#fb923c" />
-              </g>
-
-              <!-- Center Rust Core Hub -->
-              <g class="ox-svg-core">
-                <rect x="360" y="48" width="360" height="294" rx="20" class="ox-svg-core-frame" />
-                <text x="390" y="84" class="ox-svg-core-head">oxium Rust Core</text>
-                <text x="690" y="84" text-anchor="end" class="ox-svg-badge">TOKIO</text>
-
-                <!-- Inner crate modules -->
-                <rect x="386" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="400" y="132" class="ox-svg-mod-t">oxium-core</text>
-                <text x="400" y="152" class="ox-svg-mod-s">Selectors &amp; XXH3</text>
-                <text x="400" y="168" class="ox-svg-mod-s">quiescence loop</text>
-
-                <rect x="546" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="560" y="132" class="ox-svg-mod-t">oxium-protocol</text>
-                <text x="560" y="152" class="ox-svg-mod-s">48B FlatUiNode</text>
-                <text x="560" y="168" class="ox-svg-mod-s">binary wire framing</text>
-
-                <rect x="386" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="400" y="226" class="ox-svg-mod-t">oxium-netmock</text>
-                <text x="400" y="246" class="ox-svg-mod-s">Per-worker HTTPS</text>
-                <text x="400" y="262" class="ox-svg-mod-s">&amp; WebSocket proxy</text>
-
-                <rect x="546" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="560" y="226" class="ox-svg-mod-t">oxium-recorder</text>
-                <text x="560" y="246" class="ox-svg-mod-s">0 B pass disk I/O</text>
-                <text x="560" y="262" class="ox-svg-mod-s">fail-only HAR/trace</text>
-
-                <!-- Bottom Bus Strip -->
-                <rect x="386" y="292" width="308" height="32" rx="8" class="ox-svg-bus" />
-                <text x="540" y="312" text-anchor="middle" class="ox-svg-bus-t">Multiplexed Binary Socket Stream · 2–8 ms</text>
-              </g>
-
-              <!-- Right Nodes -->
-              <g class="ox-svg-node">
-                <rect x="830" y="50" width="230" height="76" rx="14" />
-                <text x="852" y="82" class="ox-svg-title">Android · Wear · TV</text>
-                <text x="852" y="104" class="ox-svg-sub">app_process · UID 2000</text>
-                <circle cx="1036" cy="70" r="4.5" fill="#10b981" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="830" y="157" width="230" height="76" rx="14" />
-                <text x="852" y="189" class="ox-svg-title">iOS Sim &amp; USB</text>
-                <text x="852" y="211" class="ox-svg-sub">Swift 6 OxiumIOSDaemon</text>
-                <circle cx="1036" cy="177" r="4.5" fill="#10b981" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="830" y="264" width="230" height="76" rx="14" />
-                <text x="852" y="296" class="ox-svg-title">Virtual Loopback</text>
-                <text x="852" y="318" class="ox-svg-sub">In-process · 0.4 ms CI</text>
-                <circle cx="1036" cy="284" r="4.5" fill="#10b981" />
-              </g>
-            </svg>
+          <div class="ox-car-controls">
+            <button type="button" class="ox-car-btn" data-car-prev aria-label="Previous platform">←</button>
+            <button type="button" class="ox-car-btn" data-car-next aria-label="Next platform">→</button>
+            <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
           </div>
         </div>
-      </div>
-    </section>
 
-    <!-- ===== INTERACTIVE EXECUTION TIME COMPARISON ===== -->
-    <section class="ox-section ox-reveal" aria-label="Execution time comparison">
-      <div class="ox-wrap">
-        <div class="ox-panel ox-exec-card">
-          <div class="ox-exec-head">
-            <div>
-              <span class="ox-eyebrow">Head-to-Head · Android API 34</span>
-              <h2>Execution Time Comparison</h2>
-              <p class="ox-muted">Same 15-step native app flow, median of 3 isolated runs. Lower is better.</p>
+        <div class="ox-car-track" data-car-track role="region" aria-label="Platform cards carousel" tabindex="0">
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                  <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Verified live</span>
             </div>
-            <div class="ox-exec-controls">
-              <div class="ox-seg" role="tablist" aria-label="Benchmark metric">
-                <button type="button" class="ox-seg-btn is-active" data-exec-metric="totalMs" role="tab" aria-selected="true">Total</button>
-                <button type="button" class="ox-seg-btn" data-exec-metric="flowMs" role="tab" aria-selected="false">Flow Only</button>
-                <button type="button" class="ox-seg-btn" data-exec-metric="startupMs" role="tab" aria-selected="false">Startup</button>
-              </div>
-              <button type="button" class="ox-toggle-btn" data-exec-log aria-pressed="false">Log scale</button>
+            <h3>Android</h3>
+            <code class="ox-pc-floor">API 28+ → 18 Beta 2</code>
+            <p>Emulators &amp; physical USB/wireless devices via <code>app_process</code> (UID 2000) and Conscrypt APEX CA overlay.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+                  <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Simulator verified</span>
             </div>
-          </div>
+            <h3>iOS</h3>
+            <code class="ox-pc-floor">iOS 16+ · Swift 6</code>
+            <p>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>) with zero-prompt root cert trust.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
 
-          <div id="ox-exec-bars" class="ox-exec-bars" aria-live="polite"></div>
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="6" />
+                  <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9" />
+                  <path d="M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
+                  <path d="M12 9.5V12l1.8 1.2" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Verified live</span>
+            </div>
+            <h3>Wear OS</h3>
+            <code class="ox-pc-floor">API 28+ · 466×466</code>
+            <p>Verified on OnePlus Watch over ADB with <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, and swipe clamping.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
 
-          <div class="ox-exec-foot">
-            <span class="ox-muted" id="ox-exec-note">
-              <strong>Total wall-clock per run</strong> — oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
-            </span>
-            <a class="ox-inline-link" href={`${base}/benchmarks/`}>Full benchmark dashboard →</a>
-          </div>
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="4" width="20" height="13" rx="2.5" />
+                  <path d="M8 20h8" />
+                  <path d="m10 10.5 5 0" stroke-width="0" />
+                  <path d="m9.5 9.2-.9-1.4M14.5 9.2l.9-1.4M8.5 13h7a3.5 3.5 0 0 0-7 0Z" fill="currentColor" stroke="currentColor" stroke-width="0.6" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-info">Supported</span>
+            </div>
+            <h3>Android TV</h3>
+            <code class="ox-pc-floor">API 28+ · D-Pad</code>
+            <p>Emulators &amp; Google TV over ADB with remote/media keys, long-press, and <code>focus_with_dpad</code> helpers.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 7l5 5-5 5" />
+                  <path d="M12 17h8" />
+                  <path d="M16 5l4 4-4 4" opacity="0.55" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Always ready</span>
+            </div>
+            <h3>Virtual Loopback</h3>
+            <code class="ox-pc-floor">Any host · 0.4 ms</code>
+            <p>In-process Rust engine with full NetMock proxy parity — run CI smoke tests and MCP demos with zero emulators.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
         </div>
       </div>
     </section>
@@ -865,6 +800,174 @@ conditions_preset = "slow_3g"</code></pre>
       </div>
     </section>
 
+    <!-- ===== INTERACTIVE EXECUTION TIME COMPARISON ===== -->
+    <section class="ox-section ox-reveal" aria-label="Execution time comparison">
+      <div class="ox-wrap">
+        <div class="ox-panel ox-exec-card">
+          <div class="ox-exec-head">
+            <div>
+              <span class="ox-eyebrow">Head-to-Head · Android API 34</span>
+              <h2>Execution Time Comparison</h2>
+              <p class="ox-muted">Same 15-step native app flow, median of 3 isolated runs. Lower is better.</p>
+            </div>
+            <div class="ox-exec-controls">
+              <div class="ox-seg" role="tablist" aria-label="Benchmark metric">
+                <button type="button" class="ox-seg-btn is-active" data-exec-metric="totalMs" role="tab" aria-selected="true">Total</button>
+                <button type="button" class="ox-seg-btn" data-exec-metric="flowMs" role="tab" aria-selected="false">Flow Only</button>
+                <button type="button" class="ox-seg-btn" data-exec-metric="startupMs" role="tab" aria-selected="false">Startup</button>
+              </div>
+              <button type="button" class="ox-toggle-btn" data-exec-log aria-pressed="false">Log scale</button>
+            </div>
+          </div>
+
+          <div id="ox-exec-bars" class="ox-exec-bars" aria-live="polite"></div>
+
+          <div class="ox-exec-foot">
+            <span class="ox-muted" id="ox-exec-note">
+              <strong>Total wall-clock per run</strong> — oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
+            </span>
+            <a class="ox-inline-link" href={`${base}/benchmarks/`}>Full benchmark dashboard →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== ARCHITECTURE HERO DIAGRAM ===== -->
+    <section class="ox-section ox-reveal" aria-label="oxium system architecture diagram">
+      <div class="ox-wrap">
+        <div class="ox-arch-hero">
+          <div class="ox-arch-head">
+            <div>
+              <span class="ox-eyebrow">System Architecture</span>
+              <h2>One wire protocol, end to end.</h2>
+              <p class="ox-muted">
+                Zero business logic in language bindings. Every selector, retry loop, quiescence gate, and TLS stub runs inside compiled Rust crates on a shared Tokio runtime.
+              </p>
+            </div>
+            <a class="ox-btn ox-btn-ghost" href={`${base}/overview/`}>Read Architecture Docs →</a>
+          </div>
+
+          <div class="ox-arch-canvas">
+            <svg class="ox-arch-svg" viewBox="0 0 1080 390" role="img" aria-label="oxium architecture diagram connecting Python, TypeScript, and MCP clients through the Rust Tokio core to Android, iOS, and Virtual device daemons">
+              <defs>
+                <linearGradient id="arch-bus-in" gradientUnits="userSpaceOnUse" x1="250" y1="0" x2="360" y2="0">
+                  <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.35" />
+                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.95" />
+                </linearGradient>
+                <linearGradient id="arch-bus-out" gradientUnits="userSpaceOnUse" x1="720" y1="0" x2="830" y2="0">
+                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.95" />
+                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.85" />
+                </linearGradient>
+                <radialGradient id="arch-core-glow" cx="50%" cy="50%" r="55%">
+                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.18" />
+                  <stop offset="100%" stop-color="#f97316" stop-opacity="0" />
+                </radialGradient>
+              </defs>
+
+              <!-- Background glow under Rust Core -->
+              <rect x="330" y="20" width="420" height="350" rx="28" fill="url(#arch-core-glow)" />
+
+              <!-- Animated connection paths: Left -> Core -->
+              <path class="ox-arch-wire" d="M250 88 C305 88, 305 155, 360 155" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
+              <path class="ox-arch-wire" d="M250 195 L360 195" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
+              <path class="ox-arch-wire" d="M250 302 C305 302, 305 235, 360 235" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
+
+              <!-- Animated connection paths: Core -> Right -->
+              <path class="ox-arch-wire" d="M720 155 C775 155, 775 88, 830 88" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
+              <path class="ox-arch-wire" d="M720 195 L830 195" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
+              <path class="ox-arch-wire" d="M720 235 C775 235, 775 302, 830 302" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
+
+              <!-- Animated pulse packets -->
+              <path class="ox-arch-pulse" d="M250 88 C305 88, 305 155, 360 155" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
+              <path class="ox-arch-pulse ox-delay-1" d="M250 195 L360 195" stroke="#f97316" stroke-width="3" fill="none" stroke-dasharray="14 220" />
+              <path class="ox-arch-pulse ox-delay-2" d="M250 302 C305 302, 305 235, 360 235" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
+
+              <path class="ox-arch-pulse ox-delay-1" d="M720 155 C775 155, 775 88, 830 88" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
+              <path class="ox-arch-pulse ox-delay-2" d="M720 195 L830 195" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
+              <path class="ox-arch-pulse" d="M720 235 C775 235, 775 302, 830 302" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
+
+              <!-- Tier Labels -->
+              <text x="135" y="26" text-anchor="middle" class="ox-svg-tier">01 · BINDINGS &amp; AGENTS</text>
+              <text x="540" y="26" text-anchor="middle" class="ox-svg-tier is-rust">02 · RUST + TOKIO ENGINE</text>
+              <text x="945" y="26" text-anchor="middle" class="ox-svg-tier is-ok">03 · ON-DEVICE DAEMONS</text>
+
+              <!-- Left Nodes -->
+              <g class="ox-svg-node">
+                <rect x="20" y="50" width="230" height="76" rx="14" />
+                <text x="42" y="82" class="ox-svg-title">Python (pytest)</text>
+                <text x="42" y="104" class="ox-svg-sub">oxium-py · GIL released</text>
+                <circle cx="226" cy="70" r="4.5" fill="#22d3ee" />
+              </g>
+              <g class="ox-svg-node">
+                <rect x="20" y="157" width="230" height="76" rx="14" />
+                <text x="42" y="189" class="ox-svg-title">TypeScript (Vitest)</text>
+                <text x="42" y="211" class="ox-svg-sub">oxium-node · napi-rs async</text>
+                <circle cx="226" cy="177" r="4.5" fill="#38bdf8" />
+              </g>
+              <g class="ox-svg-node">
+                <rect x="20" y="264" width="230" height="76" rx="14" />
+                <text x="42" y="296" class="ox-svg-title">AI Agents (MCP)</text>
+                <text x="42" y="318" class="ox-svg-sub">oxium mcp · 17 stdio tools</text>
+                <circle cx="226" cy="284" r="4.5" fill="#fb923c" />
+              </g>
+
+              <!-- Center Rust Core Hub -->
+              <g class="ox-svg-core">
+                <rect x="360" y="48" width="360" height="294" rx="20" class="ox-svg-core-frame" />
+                <text x="390" y="84" class="ox-svg-core-head">oxium Rust Core</text>
+                <text x="690" y="84" text-anchor="end" class="ox-svg-badge">TOKIO</text>
+
+                <!-- Inner crate modules -->
+                <rect x="386" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
+                <text x="400" y="132" class="ox-svg-mod-t">oxium-core</text>
+                <text x="400" y="152" class="ox-svg-mod-s">Selectors &amp; XXH3</text>
+                <text x="400" y="168" class="ox-svg-mod-s">quiescence loop</text>
+
+                <rect x="546" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
+                <text x="560" y="132" class="ox-svg-mod-t">oxium-protocol</text>
+                <text x="560" y="152" class="ox-svg-mod-s">48B FlatUiNode</text>
+                <text x="560" y="168" class="ox-svg-mod-s">binary wire framing</text>
+
+                <rect x="386" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
+                <text x="400" y="226" class="ox-svg-mod-t">oxium-netmock</text>
+                <text x="400" y="246" class="ox-svg-mod-s">Per-worker HTTPS</text>
+                <text x="400" y="262" class="ox-svg-mod-s">&amp; WebSocket proxy</text>
+
+                <rect x="546" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
+                <text x="560" y="226" class="ox-svg-mod-t">oxium-recorder</text>
+                <text x="560" y="246" class="ox-svg-mod-s">0 B pass disk I/O</text>
+                <text x="560" y="262" class="ox-svg-mod-s">fail-only HAR/trace</text>
+
+                <!-- Bottom Bus Strip -->
+                <rect x="386" y="292" width="308" height="32" rx="8" class="ox-svg-bus" />
+                <text x="540" y="312" text-anchor="middle" class="ox-svg-bus-t">Multiplexed Binary Socket Stream · 2–8 ms</text>
+              </g>
+
+              <!-- Right Nodes -->
+              <g class="ox-svg-node">
+                <rect x="830" y="50" width="230" height="76" rx="14" />
+                <text x="852" y="82" class="ox-svg-title">Android · Wear · TV</text>
+                <text x="852" y="104" class="ox-svg-sub">app_process · UID 2000</text>
+                <circle cx="1036" cy="70" r="4.5" fill="#10b981" />
+              </g>
+              <g class="ox-svg-node">
+                <rect x="830" y="157" width="230" height="76" rx="14" />
+                <text x="852" y="189" class="ox-svg-title">iOS Sim &amp; USB</text>
+                <text x="852" y="211" class="ox-svg-sub">Swift 6 OxiumIOSDaemon</text>
+                <circle cx="1036" cy="177" r="4.5" fill="#10b981" />
+              </g>
+              <g class="ox-svg-node">
+                <rect x="830" y="264" width="230" height="76" rx="14" />
+                <text x="852" y="296" class="ox-svg-title">Virtual Loopback</text>
+                <text x="852" y="318" class="ox-svg-sub">In-process · 0.4 ms CI</text>
+                <circle cx="1036" cy="284" r="4.5" fill="#10b981" />
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== PILLARS BENTO ===== -->
     <section class="ox-section ox-reveal" aria-label="Core capabilities">
       <div class="ox-wrap">
@@ -912,109 +1015,6 @@ conditions_preset = "slow_3g"</code></pre>
               </a>
             ))
           }
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== SUPPORTED PLATFORMS CAROUSEL ===== -->
-    <section class="ox-section ox-reveal" aria-label="Supported platforms carousel">
-      <div class="ox-wrap">
-        <div class="ox-plat-head">
-          <div>
-            <span class="ox-eyebrow">Coverage</span>
-            <h2>Supported Platforms</h2>
-            <p class="ox-muted">One test suite and 48-byte binary protocol across phones, watches, TVs, and CI loopbacks.</p>
-          </div>
-          <div class="ox-car-controls">
-            <button type="button" class="ox-car-btn" data-car-prev aria-label="Previous platform">←</button>
-            <button type="button" class="ox-car-btn" data-car-next aria-label="Next platform">→</button>
-            <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
-          </div>
-        </div>
-
-        <div class="ox-car-track" data-car-track role="region" aria-label="Platform cards carousel" tabindex="0">
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-                  <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Android</h3>
-            <code class="ox-pc-floor">API 28+ → 18 Beta 2</code>
-            <p>Emulators &amp; physical USB/wireless devices via <code>app_process</code> (UID 2000) and Conscrypt APEX CA overlay.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
-                  <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Simulator verified</span>
-            </div>
-            <h3>iOS</h3>
-            <code class="ox-pc-floor">iOS 16+ · Swift 6</code>
-            <p>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>) with zero-prompt root cert trust.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="6" />
-                  <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9" />
-                  <path d="M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
-                  <path d="M12 9.5V12l1.8 1.2" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Wear OS</h3>
-            <code class="ox-pc-floor">API 28+ · 466×466</code>
-            <p>Verified on OnePlus Watch over ADB with <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, and swipe clamping.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="4" width="20" height="13" rx="2.5" />
-                  <path d="M8 20h8" />
-                  <path d="m10 10.5 5 0" stroke-width="0" />
-                  <path d="m9.5 9.2-.9-1.4M14.5 9.2l.9-1.4M8.5 13h7a3.5 3.5 0 0 0-7 0Z" fill="currentColor" stroke="currentColor" stroke-width="0.6" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-info">Supported</span>
-            </div>
-            <h3>Android TV</h3>
-            <code class="ox-pc-floor">API 28+ · D-Pad</code>
-            <p>Emulators &amp; Google TV over ADB with remote/media keys, long-press, and <code>focus_with_dpad</code> helpers.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 7l5 5-5 5" />
-                  <path d="M12 17h8" />
-                  <path d="M16 5l4 4-4 4" opacity="0.55" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Always ready</span>
-            </div>
-            <h3>Virtual Loopback</h3>
-            <code class="ox-pc-floor">Any host · 0.4 ms</code>
-            <p>In-process Rust engine with full NetMock proxy parity — run CI smoke tests and MCP demos with zero emulators.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
         </div>
       </div>
     </section>
