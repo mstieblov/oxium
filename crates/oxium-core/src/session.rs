@@ -154,6 +154,10 @@ impl OxiumSession {
         let store = WireMockStore::new(config.network.mode);
         store.set_passthrough_hosts(config.network.passthrough_hosts.clone());
         store.set_idle_ignore_urls(config.network.idle_ignore_urls.clone());
+        let default_conditions = config.network.effective_conditions();
+        if default_conditions != NetworkConditions::default() {
+            store.set_default_conditions(default_conditions);
+        }
         for dir in &config.network.wiremock_dirs {
             if Path::new(dir).exists() {
                 store.load_wiremock_dir(dir)?;

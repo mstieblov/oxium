@@ -45,6 +45,16 @@ idle_ignore_urls = []                          # Glob/substring patterns exclude
 idle_pre_action_ms = 1500                      # Max ms to wait for in-flight HTTP calls before an action (0 disables)
 idle_post_action_ms = 500                      # Max ms to wait for in-flight HTTP calls after an action (0 disables)
 redact_headers = ["Authorization", "Cookie", "X-Api-Key"]
+# Optional baseline simulation preset: "normal" | "offline" | "edge" | "slow_3g" | "fast_3g" | "lossy"
+# conditions_preset = "slow_3g"
+
+# Optional explicit overrides applied on top of conditions_preset:
+# [network.conditions]
+# offline = false
+# latency_ms = 250
+# download_kbps = 500
+# upload_kbps = 250
+# packet_loss_percent = 2
 
 [reporting]
 output_dir = "reports"
@@ -79,6 +89,19 @@ ring_buffer_video_secs = 0     # Optional ring buffer video duration in seconds 
 | `passthrough` | Proxies all traffic live without blocking or requiring stubs; records requests/responses for traces and HAR artifacts. | Smoke tests against live staging environments or exploratory recording. |
 | `hybrid` *(default)* | Serves matching NetMock/WireMock stubs from `wiremock_dirs` and forwards unmatched requests upstream to the real backend. | Local development and incremental migration from live backends to mocked tests. |
 | `hermetic` | Serves matching NetMock/WireMock stubs and immediately rejects any unmatched request with HTTP `599` (including a suggested JSON stub snippet). | Deterministic CI suites with zero external network flakiness or data leaks. |
+
+### Network Condition Simulation Presets (`[network].conditions_preset`)
+
+Set a baseline profile for the whole suite in `oxium.toml` (per-test `set_network_conditions` calls override it for that test and automatically revert to the baseline on teardown). You can combine a preset with explicit `[network.conditions]` overrides (`offline`, `latency_ms`, `download_kbps`, `upload_kbps`, `packet_loss_percent`).
+
+| Preset | Latency | Download / Upload | Packet Loss | Offline |
+| :--- | :--- | :--- | :--- | :--- |
+| `normal` | `0 ms` | Uncapped | `0%` | `false` |
+| `offline` | — | — | — | `true` |
+| `edge` | `400 ms` | `240 / 120 kbps` | `0%` | `false` |
+| `slow_3g` | `250 ms` | `500 / 250 kbps` | `2%` | `false` |
+| `fast_3g` | `120 ms` | `1,600 / 750 kbps` | `0%` | `false` |
+| `lossy` | `150 ms` | Uncapped | `15%` | `false` |
 
 ---
 

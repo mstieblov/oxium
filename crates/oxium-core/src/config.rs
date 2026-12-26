@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use oxium_netmock::NetworkMode;
+use oxium_netmock::{NetworkConditions, NetworkMode};
 use oxium_protocol::{QuiescenceMode, default_visual_settle_cap_ms};
 use oxium_reporter::ReportingConfig;
 use serde::{Deserialize, Serialize};
@@ -212,6 +212,82 @@ fn default_true() -> bool {
     true
 }
 
+/// Built-in declarative network simulation presets for `[network].conditions_preset` in `oxium.toml`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkConditionPreset {
+    /// No artificial delay, caps, or packet loss.
+    Normal,
+    /// Simulated offline device (returns immediate offline error response).
+    Offline,
+    /// Legacy 2G/EDGE profile: 400ms latency, 240 kbps down / 120 kbps up.
+    Edge,
+    /// Slow 3G profile: 250ms latency, 500 kbps down / 250 kbps up, 2% packet loss.
+    #[serde(rename = "slow_3g")]
+    Slow3g,
+    /// Fast 3G profile: 120ms latency, 1,600 kbps down / 750 kbps up.
+    #[serde(rename = "fast_3g")]
+    Fast3g,
+    /// Flaky mobile profile: 150ms latency, 15% deterministic packet loss.
+    Lossy,
+}
+
+impl NetworkConditionPreset {
+    pub fn to_conditions(self) -> NetworkConditions {
+        match self {
+            Self::Normal => NetworkConditions::default(),
+            Self::Offline => NetworkConditions {
+                offline: true,
+                ..Default::default()
+            },
+            Self::Edge => NetworkConditions {
+                offline: false,
+                latency_ms: 400,
+                download_kbps: Some(240),
+                upload_kbps: Some(120),
+                packet_loss_percent: 0,
+            },
+            Self::Slow3g => NetworkConditions {
+                offline: false,
+                latency_ms: 250,
+                download_kbps: Some(500),
+                upload_kbps: Some(250),
+                packet_loss_percent: 2,
+            },
+            Self::Fast3g => NetworkConditions {
+                offline: false,
+                latency_ms: 120,
+                download_kbps: Some(1_600),
+                upload_kbps: Some(750),
+                packet_loss_percent: 0,
+            },
+            Self::Lossy => NetworkConditions {
+                offline: false,
+                latency_ms: 150,
+                download_kbps: None,
+                upload_kbps: None,
+                packet_loss_percent: 15,
+            },
+        }
+    }
+}
+
+/// Optional per-field overrides under `[network.conditions]` in `oxium.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub struct NetworkConditionsConfig {
+    #[serde(default)]
+    pub offline: Option<bool>,
+    #[serde(default)]
+    pub latency_ms: Option<u64>,
+    #[serde(default)]
+    pub download_kbps: Option<u32>,
+    #[serde(default)]
+    pub upload_kbps: Option<u32>,
+    #[serde(default)]
+    pub packet_loss_percent: Option<u8>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NetworkSection {
     #[serde(default = "default_net_mode")]
@@ -231,6 +307,38 @@ pub struct NetworkSection {
     pub idle_post_action_ms: u64,
     #[serde(default = "default_redact")]
     pub redact_headers: Vec<String>,
+    /// Optional built-in baseline network simulation preset (`normal`, `offline`, `edge`, `slow_3g`, `fast_3g`, `lossy`).
+    #[serde(default)]
+    pub conditions_preset: Option<NetworkConditionPreset>,
+    /// Optional explicit `[network.conditions]` overrides applied on top of `conditions_preset`.
+    #[serde(default)]
+    pub conditions: NetworkConditionsConfig,
+}
+
+impl NetworkSection {
+    /// Computes the baseline `NetworkConditions` by starting from `conditions_preset` (if set)
+    /// and overlaying any explicit `[network.conditions]` fields.
+    pub fn effective_conditions(&self) -> NetworkConditions {
+        let mut cond = self
+            .conditions_preset
+            .map_or_else(NetworkConditions::default, NetworkConditionPreset::to_conditions);
+        if let Some(offline) = self.conditions.offline {
+            cond.offline = offline;
+        }
+        if let Some(latency_ms) = self.conditions.latency_ms {
+            cond.latency_ms = latency_ms;
+        }
+        if let Some(download_kbps) = self.conditions.download_kbps {
+            cond.download_kbps = Some(download_kbps);
+        }
+        if let Some(upload_kbps) = self.conditions.upload_kbps {
+            cond.upload_kbps = Some(upload_kbps);
+        }
+        if let Some(packet_loss_percent) = self.conditions.packet_loss_percent {
+            cond.packet_loss_percent = packet_loss_percent.min(100);
+        }
+        cond
+    }
 }
 
 impl Default for NetworkSection {
@@ -243,6 +351,8 @@ impl Default for NetworkSection {
             idle_pre_action_ms: default_idle_pre_action_ms(),
             idle_post_action_ms: default_idle_post_action_ms(),
             redact_headers: default_redact(),
+            conditions_preset: None,
+            conditions: NetworkConditionsConfig::default(),
         }
     }
 }
@@ -309,5 +419,22 @@ mod tests {
         );
         assert_eq!(custom.network.idle_pre_action_ms, 0);
         assert_eq!(custom.network.idle_post_action_ms, 250);
+    }
+
+    #[test]
+    fn test_network_conditions_preset_and_overrides() {
+        let minimal: OxiumConfig = toml::from_str("[project]\nname = \"demo\"\n").unwrap();
+        assert_eq!(minimal.network.effective_conditions(), NetworkConditions::default());
+
+        let preset: OxiumConfig = toml::from_str(
+            "[network]\nconditions_preset = \"slow_3g\"\n[network.conditions]\nlatency_ms = 320\npacket_loss_percent = 120\n",
+        )
+        .unwrap();
+        let eff = preset.network.effective_conditions();
+        assert!(!eff.offline);
+        assert_eq!(eff.latency_ms, 320); // explicit override wins
+        assert_eq!(eff.download_kbps, Some(500)); // inherited from slow_3g
+        assert_eq!(eff.upload_kbps, Some(250));
+        assert_eq!(eff.packet_loss_percent, 100); // clamped to 100
     }
 }

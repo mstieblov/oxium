@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `GraphQlMatcher` on `WireMockRequestPattern.graphql` supporting `POST` JSON (single & batched), `POST application/graphql`, and `GET` query params, plus `graphql-transport-ws` frame parse/build helpers.
   - Added bounded `matchesJsonPath` on `ValueMatcher` (`$`, dot/bracket keys, array index/wildcard with fan-out cap, existence, `==`/`!=` literal comparisons with strict RHS validation).
   - Documented `graphql` and `matchesJsonPath` matching in `docs/guides/wiremock-matching-reference.md`.
+- **Declarative network condition simulations in `oxium.toml` (`oxium-netmock`, `oxium-core`):**
+  - Added `[network].conditions_preset` (`normal`, `offline`, `edge`, `slow_3g`, `fast_3g`, `lossy`) and `[network.conditions]` field overrides (`offline`, `latency_ms`, `download_kbps`, `upload_kbps`, `packet_loss_percent` clamped to `0..=100`).
+  - Added `WireMockStore::set_default_conditions` so suite-wide baseline conditions persist across `reset_test_scope` while per-test overrides automatically revert after each test.
+  - Updated `docs/configuration-and-cli.md` and `docs/device-controls/network-conditions.mdx`.
 
 ### Fixed
 

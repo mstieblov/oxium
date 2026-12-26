@@ -7,7 +7,31 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 Network conditions are applied **per device inside each session's embedded `MitmProxyServer`**. That means Test A on Worker 1 can go offline or run on 3G latency without affecting Test B on Worker 2.
 
-Conditions are automatically reset when `reset_test_scope()` runs between tests.
+Conditions automatically revert to the baseline configured in `oxium.toml` (or normal uncapped networking if none is set) when `reset_test_scope()` runs between tests.
+
+---
+
+## Declarative Defaults (`oxium.toml`)
+
+Set a suite-wide baseline using `conditions_preset` (`normal`, `offline`, `edge`, `slow_3g`, `fast_3g`, `lossy`) and optional `[network.conditions]` field overrides:
+
+```toml
+[network]
+conditions_preset = "slow_3g"
+
+[network.conditions]
+latency_ms = 320          # overrides slow_3g's default 250ms
+packet_loss_percent = 5   # overrides slow_3g's default 2%
+```
+
+| Preset | Latency | Download / Upload | Packet Loss | Offline |
+| :--- | :--- | :--- | :--- | :--- |
+| `normal` | `0 ms` | Uncapped | `0%` | `false` |
+| `offline` | — | — | — | `true` |
+| `edge` | `400 ms` | `240 / 120 kbps` | `0%` | `false` |
+| `slow_3g` | `250 ms` | `500 / 250 kbps` | `2%` | `false` |
+| `fast_3g` | `120 ms` | `1,600 / 750 kbps` | `0%` | `false` |
+| `lossy` | `150 ms` | Uncapped | `15%` | `false` |
 
 ---
 
