@@ -24,6 +24,16 @@ Returns the active target device identifier (e.g., `"virtual-loopback"`, an Andr
     const device: string = app.deviceId;
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    String device = app.deviceId();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val device: String = app.deviceId()
+    ```
+  </TabItem>
 </Tabs>
 
 ---
@@ -47,6 +57,16 @@ Matches React Native `testID`, Android `resource-id` (suffix-normalized), Jetpac
     const locator = app.id("login_submit_btn");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var locator = app.id("login_submit_btn");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val locator = app.id("login_submit_btn")
+    ```
+  </TabItem>
 </Tabs>
 
 ### `label(accessibility_label)` / `label(accessibilityLabel)`
@@ -62,6 +82,16 @@ Matches accessibility labels (`accessibilityLabel` on iOS/RN, `contentDescriptio
   <TabItem label="TypeScript">
     ```ts
     const locator = app.label("Close Dialog");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var locator = app.label("Close Dialog");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val locator = app.label("Close Dialog")
     ```
   </TabItem>
 </Tabs>
@@ -83,6 +113,18 @@ Matches semantic accessibility role (case-insensitive, e.g. `"button"`, `"checkb
     const rows = app.role("list_item");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var payBtn = app.role("button", "Pay Now");
+    var rows = app.role("list_item");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val payBtn = app.role("button", "Pay Now")
+    val rows = app.role("list_item")
+    ```
+  </TabItem>
 </Tabs>
 
 ### `placeholder(hint_text)` / `placeholder(hintText)`
@@ -98,6 +140,16 @@ Matches input hint / placeholder text.
   <TabItem label="TypeScript">
     ```ts
     const search = app.placeholder("Search orders");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var search = app.placeholder("Search orders");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val search = app.placeholder("Search orders")
     ```
   </TabItem>
 </Tabs>
@@ -117,6 +169,16 @@ Matches elements with exact visible text.
     const banner = app.text("Payment confirmed");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var banner = app.text("Payment confirmed");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val banner = app.text("Payment confirmed")
+    ```
+  </TabItem>
 </Tabs>
 
 ### `text_contains(substring)` / `textContains(substring)`
@@ -132,6 +194,16 @@ Matches elements whose visible text contains `substring`.
   <TabItem label="TypeScript">
     ```ts
     const order = app.textContains("INV-2049");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var order = app.textContains("INV-2049");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val order = app.textContains("INV-2049")
     ```
   </TabItem>
 </Tabs>
@@ -155,6 +227,16 @@ Installs an `.apk` (Android) or `.app` bundle (iOS Simulator) onto the active de
     await app.install("artifacts/app-qa.apk");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.installApp("artifacts/app-qa.apk");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.installApp("artifacts/app-qa.apk")
+    ```
+  </TabItem>
 </Tabs>
 
 ### `launch(app_id=None)` / `launch(appId?)`
@@ -174,6 +256,18 @@ Cold-launches or foregrounds the target app. Defaults to the `package` (Android)
     await app.launch("com.example.shop");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.launchApp();
+    app.launchApp("com.example.shop");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.launchApp()
+    app.launchApp("com.example.shop")
+    ```
+  </TabItem>
 </Tabs>
 
 ### `terminate(app_id=None)` / `terminate(appId?)`
@@ -189,6 +283,16 @@ Force-stops / terminates the target app.
   <TabItem label="TypeScript">
     ```ts
     await app.terminate();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.terminateApp();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.terminateApp()
     ```
   </TabItem>
 </Tabs>
@@ -208,6 +312,16 @@ Clears app data and permissions, resetting the app to a clean cold-launch state.
     await app.clearState();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.clearAppState();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.clearAppState()
+    ```
+  </TabItem>
 </Tabs>
 
 ### `open_deep_link(url)` / `openDeepLink(url)`
@@ -223,6 +337,16 @@ Opens a custom URI scheme (`myapp://...`), Universal/App Link (`https://...`), o
   <TabItem label="TypeScript">
     ```ts
     await app.openDeepLink("myapp://orders/INV-2049");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.openDeepLink("myapp://orders/INV-2049");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.openDeepLink("myapp://orders/INV-2049")
     ```
   </TabItem>
 </Tabs>
@@ -242,6 +366,19 @@ Executes an atomic, quiescence-gated system Back navigation and returns the acti
     ```ts
     await app.pressBack();
     await app.pressBack({ timeoutMs: 3000 });
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.performGlobalAction("back");
+    // Or atomic press_back with explicit timeoutMs:
+    app.nativeSession().actJson(Selector.testId("").toJson(), "{\"op\":\"press_back\"}", 3000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.performGlobalAction("back")
+    app.nativeSession().actJson(Selector.testId("").toJson(), """{"op":"press_back"}""", 3000)
     ```
   </TabItem>
 </Tabs>
@@ -269,6 +406,24 @@ Injects a hardware, remote-control, or Wear OS side-button key event (`back`, `h
     await app.pressKey("stem_primary");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    String root = Selector.testId("").toJson();
+    app.nativeSession().actJson(root, "{\"op\":\"press_key\",\"key\":\"wakeup\"}", 0);
+    app.nativeSession().actJson(root, "{\"op\":\"press_key\",\"key\":\"dpad_down\"}", 0);
+    app.nativeSession().actJson(root, "{\"op\":\"press_key\",\"key\":\"home\",\"duration_ms\":700}", 0);
+    app.nativeSession().actJson(root, "{\"op\":\"press_key\",\"key\":\"stem_primary\"}", 0);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val root = Selector.testId("").toJson()
+    app.nativeSession().actJson(root, """{"op":"press_key","key":"wakeup"}""", 0)
+    app.nativeSession().actJson(root, """{"op":"press_key","key":"dpad_down"}""", 0)
+    app.nativeSession().actJson(root, """{"op":"press_key","key":"home","duration_ms":700}""", 0)
+    app.nativeSession().actJson(root, """{"op":"press_key","key":"stem_primary"}""", 0)
+    ```
+  </TabItem>
 </Tabs>
 
 ### `rotary_scroll(delta, *, timeout_ms=None)` / `rotaryScroll(delta, opts?)`
@@ -288,6 +443,20 @@ Injects a Wear OS rotary crown/bezel scroll (`MotionEvent.ACTION_SCROLL` with `S
     await app.rotaryScroll(-6);  // Scroll down (toward bottom)
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    String root = Selector.testId("").toJson();
+    app.nativeSession().actJson(root, "{\"op\":\"rotary_scroll\",\"delta\":6}", 0);   // Scroll up (toward top)
+    app.nativeSession().actJson(root, "{\"op\":\"rotary_scroll\",\"delta\":-6}", 0);  // Scroll down (toward bottom)
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val root = Selector.testId("").toJson()
+    app.nativeSession().actJson(root, """{"op":"rotary_scroll","delta":6}""", 0)   // Scroll up (toward top)
+    app.nativeSession().actJson(root, """{"op":"rotary_scroll","delta":-6}""", 0)  // Scroll down (toward bottom)
+    ```
+  </TabItem>
 </Tabs>
 
 ### `screenshot(save_path=None)` / `screenshot(savePath?)`
@@ -303,6 +472,16 @@ Captures a live PNG screenshot from the device, returning raw PNG bytes (`bytes`
   <TabItem label="TypeScript">
     ```ts
     const png: Buffer = await app.screenshot("reports/manual.png");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    byte[] png = app.screenshot("reports/manual.png");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val png: ByteArray = app.screenshot("reports/manual.png")
     ```
   </TabItem>
 </Tabs>

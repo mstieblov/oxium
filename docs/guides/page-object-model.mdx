@@ -133,6 +133,127 @@ Follow these principles when writing Page Objects for Oxium:
     });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    Define typed Page Objects holding `ElementHandle` fields and pass `oxium.app()` from your JUnit 5 test:
+
+    ```java
+    // src/test/java/pages/LoginPage.java
+    package pages;
+
+    import io.oxium.AppDriver;
+    import io.oxium.ElementHandle;
+    import static io.oxium.OxiumAssertions.expect;
+
+    public final class LoginPage {
+        private final AppDriver app;
+        public final ElementHandle emailInput;
+        public final ElementHandle passwordInput;
+        public final ElementHandle submitButton;
+        public final ElementHandle errorBanner;
+
+        public LoginPage(AppDriver app) {
+            this.app = app;
+            this.emailInput = app.id("email_input");
+            this.passwordInput = app.id("password_input");
+            this.submitButton = app.id("login_submit_btn");
+            this.errorBanner = app.id("login_error_banner");
+        }
+
+        public void openViaDeepLink() {
+            app.openDeepLink("myapp://login");
+        }
+
+        public void signIn(String email, String password) {
+            emailInput.typeText(email);
+            passwordInput.typeText(password);
+            expect(submitButton).toBeEnabled();
+            submitButton.tap();
+        }
+    }
+    ```
+
+    ```java
+    // src/test/java/specs/AuthTest.java
+    import io.oxium.Oxium;
+    import io.oxium.OxiumSession;
+    import java.util.Map;
+    import org.junit.jupiter.api.Test;
+    import pages.LoginPage;
+    import static io.oxium.OxiumAssertions.expect;
+
+    class AuthTest {
+        @Test
+        void invalidCredentialsShowsError() {
+            try (OxiumSession oxium = Oxium.connect()) {
+                var app = oxium.app();
+                var net = oxium.net();
+
+                net.stub("POST", "/v1/auth/login")
+                    .status(401)
+                    .jsonBody(Map.of("error", "invalid_credentials"))
+                    .register();
+
+                var loginPage = new LoginPage(app);
+                loginPage.signIn("qa@oxium.dev", "wrong-pass");
+
+                expect(loginPage.errorBanner).toBeVisible();
+                expect(loginPage.errorBanner).toContainText("invalid");
+            }
+        }
+    }
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    Define typed Page Objects holding `ElementHandle` properties and instantiate them inside `oxiumSession { ... }`:
+
+    ```kotlin
+    // src/test/kotlin/pages/LoginPage.kt
+    package pages
+
+    import io.oxium.AppDriver
+    import io.oxium.ElementHandle
+    import io.oxium.kotlin.expect
+
+    class LoginPage(private val app: AppDriver) {
+        val emailInput: ElementHandle = app.id("email_input")
+        val passwordInput: ElementHandle = app.id("password_input")
+        val submitButton: ElementHandle = app.id("login_submit_btn")
+        val errorBanner: ElementHandle = app.id("login_error_banner")
+
+        fun openViaDeepLink() = app.openDeepLink("myapp://login")
+
+        fun signIn(email: String, password: String) {
+            emailInput.typeText(email)
+            passwordInput.typeText(password)
+            expect(submitButton).toBeEnabled()
+            submitButton.tap()
+        }
+    }
+    ```
+
+    ```kotlin
+    // src/test/kotlin/specs/AuthTest.kt
+    import io.oxium.kotlin.*
+    import org.junit.jupiter.api.Test
+    import pages.LoginPage
+
+    class AuthTest {
+        @Test
+        fun invalidCredentialsShowsError() = oxiumSession {
+            net.stub("POST", "/v1/auth/login") {
+                status(401)
+                json(mapOf("error" to "invalid_credentials"))
+            }
+
+            val loginPage = LoginPage(app)
+            loginPage.signIn("qa@oxium.dev", "wrong-pass")
+
+            expect(loginPage.errorBanner).toBeVisible()
+            expect(loginPage.errorBanner).toContainText("invalid")
+        }
+    }
+    ```
+  </TabItem>
 </Tabs>
 
 ## Composing Reusable Screen Components
@@ -181,6 +302,67 @@ For shared mobile UI patterns (navigation bars, bottom sheets, confirmation moda
       async goToOrders(): Promise<void> {
         await this.ordersTab.tap();
       }
+    }
+    ```
+    Keep component classes small and inject `app` at construction time.
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    public final class TabBar {
+        public final ElementHandle homeTab;
+        public final ElementHandle ordersTab;
+        public final ElementHandle profileTab;
+
+        public TabBar(AppDriver app) {
+            this.homeTab = app.id("tab_home");
+            this.ordersTab = app.id("tab_orders");
+            this.profileTab = app.id("tab_profile");
+        }
+
+        public void goToOrders() {
+            ordersTab.tap();
+        }
+    }
+
+    public final class OrdersPage {
+        private final AppDriver app;
+        public final TabBar tabs;
+        public final ElementHandle orderRows;
+
+        public OrdersPage(AppDriver app) {
+            this.app = app;
+            this.tabs = new TabBar(app);
+            this.orderRows = app.role("list_item");
+        }
+
+        public void openOrder(String orderId) {
+            var order = app.id("order_" + orderId);
+            order.scrollUntilVisible(5, 0, -500, 300);
+            order.tap();
+        }
+    }
+    ```
+    Keep component classes small and inject `app` at construction time.
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    class TabBar(app: AppDriver) {
+        val homeTab: ElementHandle = app.id("tab_home")
+        val ordersTab: ElementHandle = app.id("tab_orders")
+        val profileTab: ElementHandle = app.id("tab_profile")
+
+        fun goToOrders() = ordersTab.tap()
+    }
+
+    class OrdersPage(private val app: AppDriver) {
+        val tabs = TabBar(app)
+        val orderRows: ElementHandle = app.role("list_item")
+
+        fun openOrder(orderId: String) {
+            val order = app.id("order_$orderId")
+            order.scrollUntilVisible(maxSwipes = 5, dx = 0, dy = -500, durationMs = 300)
+            order.tap()
+        }
     }
     ```
     Keep component classes small and inject `app` at construction time.

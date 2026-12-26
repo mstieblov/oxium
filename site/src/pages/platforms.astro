@@ -114,7 +114,7 @@ const devicesJson = JSON.stringify(devices);
           <span class="op-title-accent">Every form factor.</span>
         </h1>
         <p class="op-lead">
-          Prebuilt binaries for 8 host targets across Rust, Python, and TypeScript — automating phones,
+          Prebuilt binaries for 8 host targets across Rust, Python, and TypeScript (plus source-built JVM / Java &amp; Kotlin JNI bindings) — automating phones,
           watches, TVs, iOS simulators, and zero-device CI loopbacks with the same 48-byte binary stream.
         </p>
 
@@ -251,7 +251,8 @@ const devicesJson = JSON.stringify(devices);
           <h2>8 prebuilt host architectures.</h2>
           <p class="ox-muted">
             <code>npm install -D oxium</code> fetches only the matching native package. Python ships single
-            <code>cp310-abi3</code> wheels per target (Python &gt;= 3.10, Node.js &gt;= 22).
+            <code>cp310-abi3</code> wheels per target (Python &gt;= 3.10, Node.js &gt;= 22). JVM (Java 17+ &amp; Kotlin)
+            bundles native JNI libraries under <code>/native/&lt;os&gt;-&lt;arch&gt;/</code> inside the JAR via Maven Central publishing.
           </p>
         </div>
 

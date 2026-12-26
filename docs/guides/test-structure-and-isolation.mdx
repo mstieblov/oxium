@@ -65,6 +65,42 @@ Re-running the login UI flow before every checkout or profile test wastes 5–15
     });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    try (OxiumSession oxium = Oxium.connect("virtual")) {
+        var app = oxium.app();
+        var net = oxium.net();
+        app.beginTest("order_details");
+
+        net.stub("GET", "/v1/orders/INV-2049")
+            .status(200)
+            .jsonBody(Map.of("status", "shipped"))
+            .register();
+        app.openDeepLink("myapp://orders/INV-2049");
+
+        expect(app.id("order_status_badge")).toHaveText("shipped");
+        net.resetTestScope();
+        app.finishTest(true);
+    }
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    oxiumSession(target = "virtual") {
+        app.beginTest("order_details")
+
+        net.stub("GET", "/v1/orders/INV-2049") {
+            status(200)
+            json(mapOf("status" to "shipped"))
+        }
+        app.openDeepLink("myapp://orders/INV-2049")
+
+        expect(app.id("order_status_badge")).toHaveText("shipped")
+        net.resetTestScope()
+        app.finishTest(true)
+    }
+    ```
+  </TabItem>
 </Tabs>
 
 ## Multi-Device Parallel Isolation

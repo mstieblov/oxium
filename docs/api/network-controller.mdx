@@ -40,6 +40,18 @@ Applies per-device hermetic network emulation inside `MitmProxyServer`:
     session.clearNetworkConditions();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    net.setConditions(false, 400, 500, 250, 10);
+    net.clearConditions();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    net.setConditions(false, 400, 500, 250, 10)
+    net.clearConditions()
+    ```
+  </TabItem>
 </Tabs>
 
 ### `add_passthrough_host(host_pattern)` / `addPassthroughHost(hostPattern)`
@@ -82,6 +94,26 @@ Registers an immediate single-response NetMock stub and returns a `StubHandle`.
     });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    StubHandle handle = net.stub("GET", "/v1/profile")
+        .status(200)
+        .jsonBody(Map.of("tier", "enterprise"))
+        .header("X-Env", "qa")
+        .fixedDelayMs(0)
+        .register();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val handle = net.stub("GET", "/v1/profile") {
+        status(200)
+        json(mapOf("tier" to "enterprise"))
+        header("X-Env", "qa")
+        fixedDelayMs(0)
+    }
+    ```
+  </TabItem>
 </Tabs>
 
 ### `sequence(method, url_path, ...)` / `sequence(method, urlPath, opts?)`
@@ -106,6 +138,24 @@ Starts a `StubBuilder` for multi-step stateful responses (e.g., `503 -> 200` ret
       .thenRespond(503, { jsonBody: { retryable: true }, delayMs: 50 })
       .thenRespond(200, { jsonBody: { message: "Payment confirmed" } })
       .register();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    StubHandle stub = net.sequence("POST", "/v2/payments")
+        .fixedDelayMs(50)
+        .thenRespond(503, Map.of("retryable", true))
+        .thenRespond(200, Map.of("message", "Payment confirmed"))
+        .register();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val stub = net.sequence("POST", "/v2/payments") {
+        fixedDelayMs(50)
+        respond(503, mapOf("retryable" to true))
+        respond(200, mapOf("message" to "Payment confirmed"))
+    }
     ```
   </TabItem>
 </Tabs>
@@ -154,6 +204,25 @@ Returned by `net.ws(...)`.
     ws.pushText("connected");
     ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
     ws.close();
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    NetMock.WsChannel ws = net.ws("/v1/orders/stream");
+    ws.addAutoReply("PING", "{\"type\":\"PONG\"}");
+    ws.pushText("connected");
+    ws.pushText("{\"order_id\":\"ORD-42\",\"status\":\"DRIVER_ARRIVED\"}");
+    ws.close();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val ws = net.wsChannel("/v1/orders/stream") {
+        addAutoReply("PING", """{"type":"PONG"}""")
+        pushText("connected")
+        pushText("""{"order_id":"ORD-42","status":"DRIVER_ARRIVED"}""")
+    }
+    ws.close()
     ```
   </TabItem>
 </Tabs>

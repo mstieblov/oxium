@@ -7,13 +7,13 @@ export const GET: APIRoute = ({ site }) => {
 
   const body = `# oxium
 
-> Open-source mobile UI and network automation engine written in Rust, targeting Android, Wear OS, Android TV, iOS, and React Native apps, with Python (pytest), TypeScript (Vitest), and built-in MCP server support.
+> Open-source mobile UI and network automation engine written in Rust, targeting Android, Wear OS, Android TV, iOS, and React Native apps, with Python (pytest), TypeScript (Vitest), Java/Kotlin (JVM), and built-in MCP server support.
 
 oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena and runs element lookup, 3-frame XXH3 quiescence checks, and tap/type actions in a single on-device roundtrip. Every parallel worker gets its own isolated Rust HTTPS proxy (oxium-netmock) for static JSON mocks, retry sequences, and WebSocket stubs. Passing tests write nothing to disk; failures flush screenshots, Perfetto traces, redacted HAR 1.2, and UI dumps.
 
 ## Getting Started
 
-- [Installation](${root}/getting-started/installation/): Install oxium for Python or TypeScript, configure oxium.toml, and run oxium doctor.
+- [Installation](${root}/getting-started/installation/): Install oxium for Python, TypeScript, or JVM (Java & Kotlin), configure oxium.toml, and run oxium doctor.
 - [Writing Tests](${root}/getting-started/writing-tests/): Write cross-platform UI and NetMock tests with locators, atomic actions, and expect().
 - [Running Tests](${root}/getting-started/running-tests/): Run specs on virtual, Android, or iOS targets and inspect reports.
 
@@ -56,7 +56,7 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 - [ElementLocator](${root}/api/element-locator/): Selector actions, gestures, scrolling, and state queries.
 - [NetworkController & NetMock](${root}/api/network-controller/): Dynamic stubs, retry sequences, WebSocket channels, and traffic inspection.
 - [Assertions (expect)](${root}/api/assertions/): Full list of UI and network matchers.
-- [Sessions, connect() & Fixtures](${root}/api/session-and-fixtures/): Pytest fixtures and TypeScript connect() / runTracedTest() setup.
+- [Sessions, connect() & Fixtures](${root}/api/session-and-fixtures/): Pytest fixtures, TypeScript connect() / runTracedTest(), and JVM Oxium.connect() / oxiumSession setup.
 
 ## CI & Architecture
 
@@ -74,6 +74,8 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 - [Python Specs & NetMock](${root}/python/specs-and-wiremock/)
 - [Node.js Getting Started](${root}/node/getting-started/)
 - [Node.js Specs & NetMock](${root}/node/specs-and-wiremock/)
+- [JVM (Java & Kotlin) Getting Started](${root}/jvm/getting-started/)
+- [JVM Specs & NetMock](${root}/jvm/specs-and-wiremock/)
 
 ## Optional
 

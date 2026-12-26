@@ -13,6 +13,7 @@ members = [
     "crates/oxium-sdk",
     "crates/oxium-py",
     "crates/oxium-node",
+    "crates/oxium-jvm",
 ]
 
 [workspace.package]
@@ -35,6 +36,7 @@ http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["http1", "http2", "server", "client"] }
 hyper-util = { version = "0.1.22", features = ["tokio", "server-auto", "client-legacy"] }
+jni = "0.21"
 lz4_flex = { version = "0.14.2", default-features = false, features = ["std"] }
 napi = { version = "3.17.0", default-features = false, features = ["napi8", "async", "tokio_rt"] }
 napi-build = "2.7.0"

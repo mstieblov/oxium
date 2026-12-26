@@ -31,6 +31,36 @@ Hybrid apps (React Native WebView, Cordova, Capacitor, Android `WebView`, Chrome
     }
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import java.util.Arrays;
+
+    String[] contexts = app.listContexts();
+    // e.g. ["NATIVE", "WEBVIEW:webview_devtools_remote_14232"]
+
+    Arrays.stream(contexts)
+        .filter(c -> c.startsWith("WEBVIEW:"))
+        .findFirst()
+        .ifPresent(webview -> {
+            app.switchContext(webview);
+            // ... interact inside webview context ...
+            app.switchContext("NATIVE");
+        });
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val contexts = app.listContexts()
+    // e.g. ["NATIVE", "WEBVIEW:webview_devtools_remote_14232"]
+
+    val webview = contexts.firstOrNull { it.startsWith("WEBVIEW:") }
+    if (webview != null) {
+        app.switchContext(webview)
+        // ... interact inside webview context ...
+        app.switchContext("NATIVE")
+    }
+    ```
+  </TabItem>
 </Tabs>
 
 ## How discovery works

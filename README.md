@@ -7,7 +7,7 @@
 </picture>
 
 Mobile UI & network automation engine written in Rust.<br />
-Android & iOS · Native & React Native · Python & TypeScript.
+Android & iOS · Native & React Native · Python, TypeScript, Java & Kotlin.
 
 <p>
   <a href="https://crates.io/crates/oxium-sdk"><img src="https://img.shields.io/crates/v/oxium-sdk?style=flat-square&logo=rust&logoColor=white&label=crates.io&color=151D32" alt="crates.io" /></a>
@@ -83,6 +83,7 @@ cargo install oxium-cli        # CLI binary
 pip install oxium              # Python (pytest · PyO3 abi3)
 npm install -D oxium vitest                    # TypeScript (Vitest · napi-rs)
 docker pull ghcr.io/mstieblov/oxium:latest     # CLI container (Alpine musl)
+cargo build -p oxium-jvm                       # JVM JNI library (Java & Kotlin)
 ```
 
 > [!TIP]
@@ -139,6 +140,61 @@ test("payment retry", async () => {
 
 </details>
 
+<details>
+<summary><strong>Java (JUnit 5)</strong></summary>
+
+```java
+import io.oxium.Oxium;
+import io.oxium.OxiumSession;
+import java.util.Map;
+import static io.oxium.OxiumAssertions.expect;
+
+try (OxiumSession oxium = Oxium.connect("android")) {
+    var app = oxium.app();
+    var net = oxium.net();
+    var stub = net.sequence("POST", "/v2/payments")
+        .thenRespond(503, Map.of("error", "gateway_timeout"))
+        .thenRespond(200, Map.of("message", "Payment confirmed"))
+        .register();
+
+    app.id("email_input").typeText("qa@oxium.dev");
+    app.id("login_submit_btn").tap();
+    expect(app.id("dashboard_greeting")).toHaveText("Hello, Enterprise QA");
+
+    app.role("button", "Pay Now").tap();
+    expect(app.text("Payment confirmed")).toBeVisible();
+    expect(stub).toHaveBeenCalled(2);
+    expect(net).toHaveNoUnmockedRequests();
+}
+```
+
+</details>
+
+<details>
+<summary><strong>Kotlin DSL</strong></summary>
+
+```kotlin
+import io.oxium.kotlin.*
+
+oxiumSession(target = "android") {
+    val stub = net.sequence("POST", "/v2/payments") {
+        respond(503, mapOf("error" to "gateway_timeout"))
+        respond(200, mapOf("message" to "Payment confirmed"))
+    }
+
+    app.id("email_input").typeText("qa@oxium.dev")
+    app.id("login_submit_btn").tap()
+    expect(app.id("dashboard_greeting")).toHaveText("Hello, Enterprise QA")
+
+    app.role("button", "Pay Now").tap()
+    expect(app.text("Payment confirmed")).toBeVisible()
+    expect(stub).toHaveBeenCalled(2)
+    expect(net).toHaveNoUnmockedRequests()
+}
+```
+
+</details>
+
 ### Comparison
 
 | | Appium | Detox | Maestro | **Oxium** |
@@ -147,7 +203,7 @@ test("payment retry", async () => {
 | **Wire protocol** | HTTP/XML (`400–1800 ms`) | WS + RN hooks | gRPC | **16B binary + 48B arena (`2–8 ms`)** |
 | **Sync** | Manual waits | RN grey-box | Black-box YAML | **Hybrid `XXH3` + ROI + net idle** |
 | **Network mock** | External | None | None | **Embedded HTTPS / WS NetMock** |
-| **Test DSL** | Multi-client | JS / TS | YAML | **Python · TypeScript** |
+| **Test DSL** | Multi-client | JS / TS | YAML | **Python · TypeScript · Java · Kotlin** |
 | **Failure traces** | Video / XML | Basic | Cloud | **RAM ring buffer → HTML / Perfetto / HAR** |
 
 ### CLI

@@ -75,6 +75,60 @@ A typical Oxium test does three things in one place: finds elements with cross-p
     });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    Use `Oxium.connect(...)` inside a try-with-resources block for deterministic teardown. Every call executes in Rust with zero business logic on the JVM.
+
+    ```java
+    // src/test/java/CheckoutTest.java
+    import io.oxium.Oxium;
+    import io.oxium.OxiumSession;
+    import java.util.Map;
+    import static io.oxium.OxiumAssertions.expect;
+
+    try (OxiumSession oxium = Oxium.connect("virtual")) {
+        var app = oxium.app();
+        var net = oxium.net();
+
+        var paymentStub = net.sequence("POST", "/v2/payments")
+            .fixedDelayMs(50)
+            .thenRespond(503, Map.of("retryable", true))
+            .thenRespond(200, Map.of("message", "Payment confirmed"))
+            .register();
+
+        app.id("email_input").typeText("qa@oxium.dev");
+        expect(app.role("button", "Pay Now")).toBeEnabled();
+        app.role("button", "Pay Now").tap();
+
+        expect(app.text("Payment confirmed")).toBeVisible();
+        expect(paymentStub).toHaveBeenCalled(2);
+        expect(net).toHaveNoUnmockedRequests();
+    }
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    Use `oxiumSession { ... }` with trailing-lambda NetMock builders and top-level `expect(...)`:
+
+    ```kotlin
+    // src/test/kotlin/CheckoutTest.kt
+    import io.oxium.kotlin.*
+
+    oxiumSession(target = "virtual") {
+        val paymentStub = net.sequence("POST", "/v2/payments") {
+            fixedDelayMs(50)
+            respond(503, mapOf("retryable" to true))
+            respond(200, mapOf("message" to "Payment confirmed"))
+        }
+
+        app.id("email_input").typeText("qa@oxium.dev")
+        expect(app.role("button", "Pay Now")).toBeEnabled()
+        app.role("button", "Pay Now").tap()
+
+        expect(app.text("Payment confirmed")).toBeVisible()
+        expect(paymentStub).toHaveBeenCalled(2)
+        expect(net).toHaveNoUnmockedRequests()
+    }
+    ```
+  </TabItem>
 </Tabs>
 
 ## What Happens Under the Hood

@@ -49,8 +49,29 @@ if set(opt_deps.keys()) != manifest_names:
 print(ver)
 ')"
 
-if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" ]]; then
-  echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER package.json=$NODE_VER" >&2
+JVM_VER="$(python3 - <<'PY'
+import pathlib, re
+for path in [
+    pathlib.Path("packages/oxium-jvm/build.gradle.kts"),
+    pathlib.Path("packages/oxium-kotlin/build.gradle.kts"),
+]:
+    text = path.read_text()
+    m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    if not m:
+        raise SystemExit(f"missing version in {path}")
+    print(m.group(1))
+PY
+)"
+
+JVM_MISMATCH=0
+while IFS= read -r v; do
+  if [[ "$v" != "$EXPECTED" ]]; then
+    JVM_MISMATCH=1
+  fi
+done <<< "$JVM_VER"
+
+if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" || "$JVM_MISMATCH" -ne 0 ]]; then
+  echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER package.json=$NODE_VER jvm=($JVM_VER)" >&2
   exit 1
 fi
 

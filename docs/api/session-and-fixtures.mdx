@@ -34,6 +34,36 @@ Opens an Oxium mobile automation and NetMock session without requiring `pytest` 
     });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import io.oxium.Oxium;
+    import io.oxium.OxiumSession;
+
+    try (OxiumSession oxium = Oxium.connect(
+            "virtual",       // "virtual" | "android" | "ios"
+            "oxium.toml",    // configPath
+            null,            // ADB serial or iOS daemon host:port
+            null             // Override [reporting].output_dir
+    )) {
+        var app = oxium.app();
+        var net = oxium.net();
+    }
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.*
+
+    oxiumSession(
+        target = "virtual",       // "virtual" | "android" | "ios"
+        configPath = "oxium.toml",
+        serialOrAddr = null,      // ADB serial or iOS daemon host:port
+        reportDir = null,         // Override [reporting].output_dir
+    ) {
+        // `app` and `net` are available directly on OxiumSession
+    }
+    ```
+  </TabItem>
 </Tabs>
 
 ## Test Scope & Flight Recorder Lifecycle
@@ -67,6 +97,95 @@ Opens an Oxium mobile automation and NetMock session without requiring `pytest` 
         });
       });
     });
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    Wrap each `@Test` with `app.beginTest(...)` / `app.finishTest(...)` + `net.resetTestScope()`, and call `app.flushSuiteReports()` + `oxium.close()` in `@AfterAll`:
+
+    ```java
+    import io.oxium.*;
+    import org.junit.jupiter.api.*;
+    import static io.oxium.OxiumAssertions.expect;
+
+    class SuiteTest {
+        private static OxiumSession oxium;
+
+        @BeforeAll
+        static void setup() {
+            oxium = Oxium.connect("virtual", "oxium.toml", null, null);
+        }
+
+        @AfterAll
+        static void teardown() {
+            oxium.app().flushSuiteReports();
+            oxium.close();
+        }
+
+        @Test
+        void runsATracedTest(TestInfo info) {
+            var app = oxium.app();
+            var net = oxium.net();
+            app.beginTest(info.getDisplayName());
+            boolean passed = false;
+            String err = null;
+            try {
+                expect(app.id("email_input")).toBeVisible();
+                passed = true;
+            } catch (Throwable t) {
+                err = t.getMessage();
+                throw t;
+            } finally {
+                app.finishTest(passed, err);
+                net.resetTestScope();
+            }
+        }
+    }
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    Manage the shared `OxiumSession` in `@BeforeAll` / `@AfterAll` and bracket each `@Test` with `beginTest`, `finishTest`, and `resetTestScope`:
+
+    ```kotlin
+    import io.oxium.Oxium
+    import io.oxium.OxiumSession
+    import io.oxium.kotlin.*
+    import org.junit.jupiter.api.*
+
+    class SuiteTest {
+        companion object {
+            private lateinit var oxium: OxiumSession
+
+            @JvmStatic @BeforeAll
+            fun setup() {
+                oxium = Oxium.connect("virtual", "oxium.toml", null, null)
+            }
+
+            @JvmStatic @AfterAll
+            fun teardown() {
+                oxium.app.flushSuiteReports()
+                oxium.close()
+            }
+        }
+
+        @Test
+        fun `runs a traced test`(info: TestInfo) {
+            val app = oxium.app
+            val net = oxium.net
+            app.beginTest(info.displayName)
+            var passed = false
+            var err: String? = null
+            try {
+                expect(app.id("email_input")).toBeVisible()
+                passed = true
+            } catch (t: Throwable) {
+                err = t.message
+                throw t
+            } finally {
+                app.finishTest(passed, err)
+                net.resetTestScope()
+            }
+        }
+    }
     ```
   </TabItem>
 </Tabs>

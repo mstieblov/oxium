@@ -91,6 +91,44 @@ You can also pass raw OS-specific names (`android.permission.CAMERA`, `location-
     await app.resetPermissions({ service: "camera" });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import static io.oxium.OxiumAssertions.expect;
+
+    app.revokePermission("camera", null);
+    app.id("scan_qr_btn").tap();
+    expect(app.text("Camera access is required")).toBeVisible();
+
+    app.grantPermission("camera", null);
+    app.id("retry_scan_btn").tap();
+    expect(app.id("qr_viewfinder")).toBeVisible();
+
+    // Reset all permissions for the app
+    app.resetPermissions(null, null);
+
+    // On iOS Simulator, reset a single privacy service
+    app.resetPermissions(null, "camera");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.*
+
+    app.revokePermission("camera", null)
+    app.id("scan_qr_btn").tap()
+    expect(app.text("Camera access is required")).toBeVisible()
+
+    app.grantPermission("camera", null)
+    app.id("retry_scan_btn").tap()
+    expect(app.id("qr_viewfinder")).toBeVisible()
+
+    // Reset all permissions for the app
+    app.resetPermissions(null, null)
+
+    // On iOS Simulator, reset a single privacy service
+    app.resetPermissions(null, "camera")
+    ```
+  </TabItem>
 </Tabs>
 
 ---

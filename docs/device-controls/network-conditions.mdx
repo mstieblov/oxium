@@ -92,4 +92,38 @@ packet_loss_percent = 5   # overrides slow_3g's default 2%
     net.clearConditions();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import static io.oxium.OxiumAssertions.expect;
+
+    // 1. Full offline banner
+    net.setConditions(true, 0, 0, 0, 0);
+    app.id("refresh_btn").tap();
+    expect(app.text("You are offline")).toBeVisible();
+
+    // 2. Slow 3G with packet loss
+    net.setConditions(false, 600, 400, 150, 20);
+    app.id("retry_btn").tap();
+
+    // 3. Restore normal speed
+    net.clearConditions();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.*
+
+    // 1. Full offline banner
+    net.setConditions(true, 0, 0, 0, 0)
+    app.id("refresh_btn").tap()
+    expect(app.text("You are offline")).toBeVisible()
+
+    // 2. Slow 3G with packet loss
+    net.setConditions(false, 600, 400, 150, 20)
+    app.id("retry_btn").tap()
+
+    // 3. Restore normal speed
+    net.clearConditions()
+    ```
+  </TabItem>
 </Tabs>

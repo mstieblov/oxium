@@ -62,6 +62,49 @@ Testing avatar uploads, receipt scanning, KYC document verification, or CSV expo
     await expect(uploadStub).toHaveBeenCalled({ times: 1 });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import java.util.Map;
+    import static io.oxium.OxiumAssertions.expect;
+
+    var uploadStub = net.stub("POST", "/v1/profile/avatar")
+        .status(200)
+        .jsonBody(Map.of("url", "https://cdn.example.com/u/1/avatar.jpg"))
+        .register();
+
+    // Seed image so gallery/photo picker lists it immediately
+    app.addMedia("tests/fixtures/avatar.jpg", null);
+
+    app.id("edit_profile_btn").tap();
+    app.id("change_avatar_btn").tap();
+    app.text("Choose from Library").tap();
+    app.textContains("avatar").tap();
+
+    expect(uploadStub).toHaveBeenCalled(1);
+    expect(app.text("Profile updated")).toBeVisible();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.*
+
+    val uploadStub = net.stub("POST", "/v1/profile/avatar") {
+        status(200)
+        json(mapOf("url" to "https://cdn.example.com/u/1/avatar.jpg"))
+    }
+
+    // Seed image so gallery/photo picker lists it immediately
+    app.addMedia("tests/fixtures/avatar.jpg", null)
+
+    app.id("edit_profile_btn").tap()
+    app.id("change_avatar_btn").tap()
+    app.text("Choose from Library").tap()
+    app.textContains("avatar").tap()
+
+    expect(uploadStub).toHaveBeenCalled(1)
+    expect(app.text("Profile updated")).toBeVisible()
+    ```
+  </TabItem>
 </Tabs>
 
 ---

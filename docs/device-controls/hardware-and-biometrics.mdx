@@ -32,6 +32,43 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
     await app.openNotifications();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // Simulated APNs payload on iOS Simulator (`xcrun simctl push`)
+    app.sendPushNotification("""
+        {
+          "aps": {
+            "alert": { "title": "Order Shipped", "body": "ORD-2049 is on the way" },
+            "badge": 1
+          },
+          "order_id": "ORD-2049"
+        }
+        """, null);
+
+    // Expand notification shade on Android (`cmd statusbar expand-notifications`)
+    app.openNotifications();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // Simulated APNs payload on iOS Simulator (`xcrun simctl push`)
+    app.sendPushNotification(
+        """
+        {
+          "aps": {
+            "alert": { "title": "Order Shipped", "body": "ORD-2049 is on the way" },
+            "badge": 1
+          },
+          "order_id": "ORD-2049"
+        }
+        """.trimIndent(),
+        null,
+    )
+
+    // Expand notification shade on Android (`cmd statusbar expand-notifications`)
+    app.openNotifications()
+    ```
+  </TabItem>
 </Tabs>
 
 ---

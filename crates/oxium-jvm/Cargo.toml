@@ -1,0 +1,22 @@
+[package]
+name = "oxium-jvm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Zero-logic JNI bindings for Oxium Java & Kotlin JVM SDKs"
+
+[lib]
+name = "oxium_jvm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni.workspace = true
+oxium-core.workspace = true
+oxium-netmock.workspace = true
+oxium-protocol.workspace = true
+oxium-recorder.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

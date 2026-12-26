@@ -59,6 +59,44 @@ Actions also wait briefly for in-flight HTTP/HTTPS requests to drain (capped at 
     await app.id("slow_report_btn").tap({ timeoutMs: 10_000 });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // Tapping & pressing
+    app.id("submit_btn").tap();
+    app.id("card_item").doubleTap();
+    app.id("context_item").longPress(600);
+
+    // Text entry (clears existing text by default)
+    app.id("email_input").typeText("qa@oxium.dev", true);
+    app.id("email_input").clearText();
+
+    // Gestures & virtualized list scrolling
+    app.id("carousel").swipe(-400, 0, 250);
+    app.id("order_row_42").scrollUntilVisible(5, 0, -500, 300);
+
+    // Per-action deadline override
+    app.id("slow_report_btn").tap(10_000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // Tapping & pressing
+    app.id("submit_btn").tap()
+    app.id("card_item").doubleTap()
+    app.id("context_item").longPress(600)
+
+    // Text entry (clears existing text by default)
+    app.id("email_input").typeText("qa@oxium.dev", clearFirst = true)
+    app.id("email_input").clearText()
+
+    // Gestures & virtualized list scrolling
+    app.id("carousel").swipe(-400, 0, 250)
+    app.id("order_row_42").scrollUntilVisible(maxSwipes = 5, dx = 0, dy = -500, durationMs = 300)
+
+    // Per-action deadline override
+    app.id("slow_report_btn").tap(10_000)
+    ```
+  </TabItem>
 </Tabs>
 
 ## Virtualized Lists (`scroll_until_visible` / `scrollUntilVisible`)
@@ -106,6 +144,44 @@ Native and React Native virtualized lists (`RecyclerView`, `LazyColumn`, `FlatLi
 
     // Live PNG screenshot (returns Buffer)
     const pngBytes = await app.screenshot("artifacts/manual_check.png");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // Lifecycle management
+    app.installApp("artifacts/app-qa.apk");
+    app.launchApp();
+    app.terminateApp();
+    app.clearAppState();
+
+    // Deep links (custom scheme, Universal/App Link, or Expo Go route)
+    app.openDeepLink("myapp://orders/INV-2049");
+    app.openDeepLink("exp://127.0.0.1:8081/--/dashboard?user=QA");
+
+    // Quiescence-gated system Back
+    app.performGlobalAction("back");
+
+    // Live PNG screenshot
+    byte[] pngBytes = app.screenshot("artifacts/manual_check.png");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // Lifecycle management
+    app.installApp("artifacts/app-qa.apk")
+    app.launchApp()
+    app.terminateApp()
+    app.clearAppState()
+
+    // Deep links (custom scheme, Universal/App Link, or Expo Go route)
+    app.openDeepLink("myapp://orders/INV-2049")
+    app.openDeepLink("exp://127.0.0.1:8081/--/dashboard?user=QA")
+
+    // Quiescence-gated system Back
+    app.performGlobalAction("back")
+
+    // Live PNG screenshot
+    val pngBytes = app.screenshot("artifacts/manual_check.png")
     ```
   </TabItem>
 </Tabs>

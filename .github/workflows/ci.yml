@@ -84,7 +84,7 @@ jobs:
         run: |
           cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
                      -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core \
-                     -p oxium-cli -p oxium-sdk
+                     -p oxium-cli -p oxium-sdk -p oxium-jvm
 
       - name: Build CLI & verify WireMock mappings
         run: |

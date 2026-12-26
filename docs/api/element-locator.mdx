@@ -39,6 +39,18 @@ Waits for element uniqueness and 3-frame `XXH3` quiescence, then taps the center
     ```
     - `opts?: { timeoutMs?: number }` — Override `[project].default_timeout_ms`.
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    String res = app.id("login_submit_btn").tap(5000);
+    ```
+    - `timeoutMs: long` (`0` uses `[project].default_timeout_ms`).
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val res = app.id("login_submit_btn").tap(5000)
+    ```
+    - `timeoutMs: Long = 0` (`0` uses `[project].default_timeout_ms`).
+  </TabItem>
 </Tabs>
 
 ---
@@ -56,6 +68,16 @@ Performs a quiescence-gated double-tap gesture on the element.
   <TabItem label="TypeScript">
     ```ts
     await app.id("photo_preview").doubleTap({ timeoutMs: 5000 });
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.id("photo_preview").doubleTap(5000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.id("photo_preview").doubleTap(5000)
     ```
   </TabItem>
 </Tabs>
@@ -80,6 +102,20 @@ Presses and holds the element for `duration_ms` (`durationMs`) milliseconds (use
     ```
     - `durationMs = 600`
     - `opts?: { timeoutMs?: number }`
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.id("message_bubble").longPress(600, 5000);
+    ```
+    - `durationMs: int`
+    - `timeoutMs: long` (optional, default `0`)
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.id("message_bubble").longPress(600, 5000)
+    ```
+    - `durationMs: Int`
+    - `timeoutMs: Long = 0`
   </TabItem>
 </Tabs>
 
@@ -108,6 +144,21 @@ Focuses the element, optionally clears existing text (`clear_first` / `clearFirs
     - `text: string`
     - `opts?: { clearFirst?: boolean; timeoutMs?: number }` (`clearFirst` defaults to `true`)
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.id("email_input").typeText("qa@oxium.dev", true, null, 5000);
+    ```
+    - `text: String`
+    - `clearFirst: boolean` (defaults to `true`)
+    - `imeAction: String` (nullable: `"done"`, `"search"`, `"next"`, `"send"`, `"go"`)
+    - `timeoutMs: long` (defaults to `0`)
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.id("email_input").typeText("qa@oxium.dev", true, null, 5000)
+    ```
+    - `text: String`, `clearFirst: Boolean = true`, `imeAction: String? = null`, `timeoutMs: Long = 0`
+  </TabItem>
 </Tabs>
 
 ---
@@ -125,6 +176,16 @@ Clears all text inside an input field.
   <TabItem label="TypeScript">
     ```ts
     await app.id("email_input").clearText({ timeoutMs: 5000 });
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.id("email_input").clearText(5000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.id("email_input").clearText(5000)
     ```
   </TabItem>
 </Tabs>
@@ -157,6 +218,21 @@ Executes a directional swipe gesture starting from the element's center by delta
     - `durationMs = 250`
     - `opts?: { timeoutMs?: number }`
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // Swipe left on a carousel
+    app.id("hero_carousel").swipe(-400, 0, 250, 5000);
+    ```
+    - `dx: int`, `dy: int`, `durationMs: int`
+    - `timeoutMs: long` (optional, default `0`)
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // Swipe left on a carousel
+    app.id("hero_carousel").swipe(-400, 0, 250, 5000)
+    ```
+    - `dx: Int`, `dy: Int`, `durationMs: Int`, `timeoutMs: Long = 0`
+  </TabItem>
 </Tabs>
 
 ---
@@ -188,6 +264,16 @@ Atomically swipes and waits for 3-frame quiescence up to `max_swipes` (`maxSwipe
     });
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.id("order_row_42").scrollUntilVisible(5, 0, -500, 250, 10_000);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.id("order_row_42").scrollUntilVisible(5, 0, -500, 250, 10_000)
+    ```
+  </TabItem>
 </Tabs>
 
 ---
@@ -205,6 +291,24 @@ Moves Android TV / D-pad focus by pressing `key` (default `"dpad_down"`) up to `
   <TabItem label="TypeScript">
     ```ts
     await app.id("movie_card_3").focusWithDpad("dpad_right", { maxSteps: 10 });
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    app.nativeSession().actJson(
+        Selector.testId("movie_card_3").toJson(),
+        "{\"op\":\"focus_with_dpad\",\"key\":\"dpad_right\",\"max_steps\":10}",
+        0
+    );
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    app.nativeSession().actJson(
+        Selector.testId("movie_card_3").toJson(),
+        """{"op":"focus_with_dpad","key":"dpad_right","max_steps":10}""",
+        0
+    )
     ```
   </TabItem>
 </Tabs>

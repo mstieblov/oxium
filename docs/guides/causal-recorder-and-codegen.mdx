@@ -22,6 +22,32 @@ Run the built-in virtual mobile app demo with zero emulator or simulator setup:
     oxium record --demo --lang ts --out tests/recorded/demo.test.ts --mocks-out tests/recorded/mocks
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    Generate redacted NetMock `mappings/*.json` stubs with `oxium record` and load them into your JUnit 5 session, or record programmatically via `AppDriver`:
+
+    ```java
+    // Option 1: Load CLI-recorded WireMock stubs into your JVM test
+    net.loadWiremockDir("tests/recorded/mocks");
+
+    // Option 2: Programmatic causal recording from Java
+    app.startRecording();
+    // ... perform interactions ...
+    String recordingJson = app.stopAndGenerateRecording("checkout_flow");
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    Generate redacted NetMock `mappings/*.json` stubs with `oxium record` and load them inside `oxiumSession`, or record programmatically:
+
+    ```kotlin
+    // Option 1: Load CLI-recorded WireMock stubs into your Kotlin test
+    net.loadWiremockDir("tests/recorded/mocks")
+
+    // Option 2: Programmatic causal recording from Kotlin
+    app.startRecording()
+    // ... perform interactions ...
+    val recordingJson = app.stopAndGenerateRecording("checkout_flow")
+    ```
+  </TabItem>
 </Tabs>
 
 ## Record Against a Live Android or iOS Device

@@ -32,6 +32,32 @@ Supported values:
     await app.setOrientation("portrait");
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    import static io.oxium.OxiumAssertions.expect;
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+
+    app.setOrientation("landscape_left");
+    assertEquals("landscape_left", app.getOrientation());
+    expect(app.id("player_controls")).toBeVisible();
+
+    app.setOrientation("portrait");
+    assertEquals("portrait", app.getOrientation());
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    import io.oxium.kotlin.*
+    import org.junit.jupiter.api.Assertions.assertEquals
+
+    app.setOrientation("landscape_left")
+    assertEquals("landscape_left", app.getOrientation())
+    expect(app.id("player_controls")).toBeVisible()
+
+    app.setOrientation("portrait")
+    assertEquals("portrait", app.getOrientation())
+    ```
+  </TabItem>
 </Tabs>
 
 > On Android, `set_orientation` locks auto-rotation (`settings put system accelerometer_rotation 0`) before setting `user_rotation`.

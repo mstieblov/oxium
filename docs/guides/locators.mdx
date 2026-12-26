@@ -56,6 +56,44 @@ Pick selectors in this order so the same test works across Android, iOS, and Rea
     await expect(app.textContains("INV-2049")).toBeVisible();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // 1. Test ID (RN testID, Android resource-id, Compose testTag, iOS accessibilityIdentifier)
+    app.id("email_input").typeText("user@corp.io");
+
+    // 2. Accessibility Label (contentDescription / accessibilityLabel)
+    app.label("Close Dialog").tap();
+
+    // 3. Semantic Role + Optional Visible Text
+    app.role("button", "Pay Now").tap();
+
+    // 4. Placeholder / Hint Text
+    app.placeholder("Search orders").typeText("INV-2049");
+
+    // 5. Exact Text & Substring Text
+    expect(app.text("Order #INV-2049")).toBeVisible();
+    expect(app.textContains("INV-2049")).toBeVisible();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // 1. Test ID (RN testID, Android resource-id, Compose testTag, iOS accessibilityIdentifier)
+    app.id("email_input").typeText("user@corp.io")
+
+    // 2. Accessibility Label (contentDescription / accessibilityLabel)
+    app.label("Close Dialog").tap()
+
+    // 3. Semantic Role + Optional Visible Text
+    app.role("button", "Pay Now").tap()
+
+    // 4. Placeholder / Hint Text
+    app.placeholder("Search orders").typeText("INV-2049")
+
+    // 5. Exact Text & Substring Text
+    expect(app.text("Order #INV-2049")).toBeVisible()
+    expect(app.textContains("INV-2049")).toBeVisible()
+    ```
+  </TabItem>
 </Tabs>
 
 ## How Frameworks Map to `FlatUiNode`

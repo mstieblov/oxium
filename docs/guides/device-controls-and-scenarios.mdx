@@ -62,6 +62,36 @@ Oxium normalizes common cross-platform permission aliases automatically (`"camer
     await app.resetPermissions();
     ```
   </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    // Cross-platform alias works on both Android and iOS Simulator (null = configured app)
+    app.revokePermission("camera", null);
+    app.id("scan_qr_btn").tap();
+    expect(app.text("Camera access is required")).toBeVisible();
+
+    app.grantPermission("camera", null);
+    app.id("retry_scan_btn").tap();
+    expect(app.id("qr_viewfinder")).toBeVisible();
+
+    // Reset all permissions (pass an iOS privacy service as the second arg if needed)
+    app.resetPermissions(null, null);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    // Cross-platform alias works on both Android and iOS Simulator (null = configured app)
+    app.revokePermission("camera", null)
+    app.id("scan_qr_btn").tap()
+    expect(app.text("Camera access is required")).toBeVisible()
+
+    app.grantPermission("camera", null)
+    app.id("retry_scan_btn").tap()
+    expect(app.id("qr_viewfinder")).toBeVisible()
+
+    // Reset all permissions (pass an iOS privacy service as the second arg if needed)
+    app.resetPermissions(null, null)
+    ```
+  </TabItem>
 </Tabs>
 
 ### C. Testing the native Allow / Deny dialog
@@ -110,6 +140,42 @@ To test avatar uploads, document attachments, KYC ID verification, or photo pick
     const mediaPath = await session.addMedia("tests/fixtures/avatar.jpg");
     await session.pushFile("tests/fixtures/invoice.pdf", "/sdcard/Download/invoice.pdf");
     await session.pullFile("/sdcard/Download/exported.csv", "reports/exported.csv");
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var stub = net.stub("POST", "/v1/profile/avatar")
+        .status(200)
+        .jsonBody(Map.of("ok", true))
+        .register();
+
+    String remotePath = app.addMedia("tests/fixtures/avatar.jpg", null);
+    app.pushFile("tests/fixtures/invoice.pdf", "/sdcard/Download/invoice.pdf", null);
+    app.pullFile("/sdcard/Download/exported.csv", "reports/exported.csv", null);
+
+    app.id("change_avatar_btn").tap();
+    app.text("Choose from Library").tap();
+    app.textContains("avatar").tap();
+
+    expect(stub).toHaveBeenCalled(1);
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val stub = net.stub("POST", "/v1/profile/avatar") {
+        status(200)
+        json(mapOf("ok" to true))
+    }
+
+    val remotePath = app.addMedia("tests/fixtures/avatar.jpg", null)
+    app.pushFile("tests/fixtures/invoice.pdf", "/sdcard/Download/invoice.pdf", null)
+    app.pullFile("/sdcard/Download/exported.csv", "reports/exported.csv", null)
+
+    app.id("change_avatar_btn").tap()
+    app.text("Choose from Library").tap()
+    app.textContains("avatar").tap()
+
+    expect(stub).toHaveBeenCalled(1)
     ```
   </TabItem>
 </Tabs>
