@@ -204,6 +204,10 @@ jobs:
         shell: bash
         env:
           BUILD_RUSTFLAGS: ${{ matrix.rustflags }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           if [[ -n "${{ matrix.target }}" ]]; then
             if [[ -n "${BUILD_RUSTFLAGS}" ]]; then
@@ -282,9 +286,12 @@ jobs:
       - name: Publish per-platform native packages and `oxium` to npmjs.org
         env:
           DRY_RUN: ${{ inputs.dry_run }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN_SECRET: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
+          if [[ -n "${NPM_TOKEN_SECRET}" ]]; then
+            export NODE_AUTH_TOKEN="${NPM_TOKEN_SECRET}"
+          fi
           VERSION="$(tr -d '[:space:]' < VERSION)"
           TRIPLES=(
             linux-x64-gnu
@@ -311,7 +318,7 @@ jobs:
           done
 
           cd packages/oxium
-          npm install
+          npm ci --omit=optional
           npm run build
           if [[ "${DRY_RUN}" == "true" ]]; then
             echo "[INFO] dry_run=true; validating oxium tarball via npm pack --dry-run"

@@ -126,6 +126,10 @@ jobs:
           ALT_TARGET_TRIPLE: ${{ matrix.alt_cli_target }}
           ALT_ARCHIVE_NAME: ${{ matrix.alt_cli_archive }}
           RUNNER_OS_NAME: ${{ runner.os }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           mkdir -p dist-cli
           cargo build --release -p oxium-cli --target "${TARGET_TRIPLE}"
@@ -155,6 +159,10 @@ jobs:
           ALT_NODE_LIB: ${{ matrix.alt_node_lib }}
           ALT_NODE_RUSTFLAGS: ${{ matrix.alt_node_rustflags }}
           ALT_STRIP_CMD: ${{ matrix.alt_strip_cmd }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           mkdir -p dist-node packages/oxium/native
           cargo build --release -p oxium-node
@@ -181,7 +189,7 @@ jobs:
 
           if [[ "${NODE_PLATFORM}" == "linux-x64-gnu" ]]; then
             OUT_NODE_DIR="$PWD/dist-node"
-            (cd packages/oxium && npm install && npm pack --pack-destination "$OUT_NODE_DIR")
+            (cd packages/oxium && npm ci --omit=optional && npm pack --pack-destination "$OUT_NODE_DIR")
           fi
 
       - name: Build Python cp310-abi3 wheels & sdist
@@ -221,12 +229,6 @@ jobs:
         with:
           name: node-${{ matrix.label }}
           path: dist-node/*
-
-      - name: Upload npm native binary artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: npm-native-${{ matrix.label }}
-          path: packages/oxium/native/*.node
 
       - name: Upload Python wheel & sdist artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

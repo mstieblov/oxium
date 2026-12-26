@@ -240,8 +240,10 @@ fn is_pid_alive(pid: u32) -> bool {
                 if !out.status.success() {
                     return false;
                 }
-                let needle = format!("\"{pid}\"");
-                String::from_utf8_lossy(&out.stdout).contains(&needle)
+                let expected = format!("\"{pid}\"");
+                String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .any(|line| line.split(',').nth(1).is_some_and(|col| col.trim() == expected))
             })
     }
     #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]

@@ -118,11 +118,7 @@ function isMusl(): boolean {
   } catch {
     // Fall back to filesystem probes when diagnostic reports are disabled.
   }
-  const muslLoader =
-    process.arch === "arm64"
-      ? "/lib/ld-musl-aarch64.so.1"
-      : "/lib/ld-musl-x86_64.so.1";
-  return existsSync(muslLoader) || existsSync("/etc/alpine-release");
+  return existsSync("/etc/alpine-release");
 }
 
 function platformAddonTriple(): string {
