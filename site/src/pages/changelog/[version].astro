@@ -30,129 +30,222 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 <StarlightPage
   frontmatter={{
-    title: `Oxium ${release.tag}`,
-    description: `Framework changelog for Oxium ${release.tag} (${release.date}).`,
+    title: `oxium ${release.tag}`,
+    description: `Framework changelog for oxium ${release.tag} (${release.date}).`,
   }}
 >
-  <div class="ox-version-meta">
-    <div class="ox-version-meta-left">
-      <time datetime={release.date}>Released {release.date}</time>
-      {release.isLatest && <span class="ox-badge-latest">Latest</span>}
+  <div class="ox-v-meta">
+    <div class="ox-v-meta-left">
+      <span class="ox-v-date-label">Released</span>
+      <time class="ox-v-date" datetime={release.date}>{release.date}</time>
+      {release.isLatest && <span class="ox-v-badge">Latest</span>}
     </div>
     <a
-      class="ox-gh-btn"
+      class="ox-v-gh"
       href={release.githubUrl}
       target="_blank"
       rel="noopener noreferrer"
     >
-      View {release.tag} on GitHub Releases ↗
+      View {release.tag} on GitHub ↗
     </a>
   </div>
 
-  {release.sections.map((section) => (
-    <section class="ox-changelog-section">
-      <h2>{section.heading}</h2>
-      <ul>
-        {section.items.map((item) => (
-          <li>
-            <span set:html={renderInlineMarkdown(item.text)} />
-            {item.children.length > 0 && (
-              <ul>
-                {item.children.map((child) => (
-                  <li set:html={renderInlineMarkdown(child)} />
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  ))}
+  <div class="ox-v-sections">
+    {release.sections.map((section) => (
+      <section class="ox-v-section">
+        <div class="ox-v-sec-head">
+          <h2>{section.heading}</h2>
+          <span class="ox-v-sec-count">{section.items.length}</span>
+        </div>
+        <ul>
+          {section.items.map((item) => (
+            <li>
+              <span set:html={renderInlineMarkdown(item.text)} />
+              {item.children.length > 0 && (
+                <ul>
+                  {item.children.map((child) => (
+                    <li set:html={renderInlineMarkdown(child)} />
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </div>
 
-  <nav class="ox-version-nav" aria-label="Release version navigation">
-    <div>
-      {newer ? (
-        <a href={`${base}/changelog/${newer.slug}/`}>← Newer: {newer.tag}</a>
-      ) : (
-        <a href={`${base}/changelog/`}>← All Releases</a>
-      )}
-    </div>
-    <div>
-      {older && (
-        <a href={`${base}/changelog/${older.slug}/`}>Older: {older.tag} →</a>
-      )}
-    </div>
+  <nav class="ox-v-nav" aria-label="Release version navigation">
+    {newer ? (
+      <a class="ox-v-nav-card" href={`${base}/changelog/${newer.slug}/`}>
+        <span class="ox-v-nav-dir">← Newer</span>
+        <strong>{newer.tag}</strong>
+      </a>
+    ) : (
+      <a class="ox-v-nav-card" href={`${base}/changelog/`}>
+        <span class="ox-v-nav-dir">← Back</span>
+        <strong>All Releases</strong>
+      </a>
+    )}
+    {older && (
+      <a class="ox-v-nav-card is-next" href={`${base}/changelog/${older.slug}/`}>
+        <span class="ox-v-nav-dir">Older →</span>
+        <strong>{older.tag}</strong>
+      </a>
+    )}
   </nav>
 </StarlightPage>
 
 <style>
-  .ox-version-meta {
+  .ox-v-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 0.85rem 1rem;
-    margin-bottom: 1.5rem;
-    border: 1px solid var(--sl-color-hairline-light);
-    border-radius: 0.65rem;
-    background: var(--sl-color-bg-nav);
+    padding: 0.95rem 1.15rem;
+    margin-bottom: 1.75rem;
+    border: 1px solid var(--ox-border);
+    border-radius: 0.85rem;
+    background: var(--ox-surface);
   }
 
-  .ox-version-meta-left {
+  .ox-v-meta-left {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    font-size: 0.9rem;
-    color: var(--sl-color-gray-2);
+    gap: 0.55rem;
+    font-size: 0.88rem;
   }
 
-  .ox-badge-latest {
-    font-size: 0.72rem;
+  .ox-v-date-label {
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-v-date {
+    font-family: var(--ox-font-mono);
+    color: var(--ox-ink);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 0.15rem 0.5rem;
-    border-radius: 999px;
-    background: var(--sl-color-accent-low);
-    color: var(--sl-color-text-accent);
-    border: 1px solid var(--sl-color-accent);
   }
 
-  .ox-gh-btn {
+  .ox-v-badge {
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.16rem 0.52rem;
+    border-radius: 999px;
+    background: var(--ox-accent-soft);
+    color: var(--ox-accent-bright);
+    border: 1px solid var(--ox-accent-line);
+  }
+
+  .ox-v-gh {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.4rem 0.85rem;
-    border-radius: 0.5rem;
-    font-size: 0.85rem;
+    padding: 0.44rem 0.85rem;
+    border-radius: 0.55rem;
+    font-family: var(--ox-font-mono);
+    font-size: 0.78rem;
     font-weight: 600;
     text-decoration: none;
-    background: var(--sl-color-accent-low);
-    color: var(--sl-color-text-accent);
-    border: 1px solid var(--sl-color-accent);
+    background: var(--ox-accent-soft);
+    color: var(--ox-accent-bright);
+    border: 1px solid var(--ox-accent-line);
   }
 
-  .ox-gh-btn:hover {
-    filter: brightness(1.1);
+  .ox-v-gh:hover {
+    filter: brightness(1.08);
   }
 
-  .ox-version-nav {
+  .ox-v-sections {
     display: flex;
-    justify-content: space-between;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .ox-v-section {
+    padding: 1.25rem 1.35rem;
+    border: 1px solid var(--ox-border);
+    border-radius: 0.9rem;
+    background: var(--ox-surface);
+  }
+
+  .ox-v-sec-head {
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.85rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--ox-border);
+  }
+
+  .ox-v-sec-head h2 {
+    margin: 0 !important;
+    font-size: 1.15rem;
+    color: var(--ox-ink);
+  }
+
+  .ox-v-sec-count {
+    font-family: var(--ox-font-mono);
+    font-size: 0.74rem;
+    color: var(--ox-ink-dim);
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+  }
+
+  .ox-v-section ul {
+    margin: 0;
+    padding-left: 1.25rem;
+  }
+
+  .ox-v-section li {
+    margin-block: 0.42rem;
+    color: var(--ox-ink-muted);
+    line-height: 1.62;
+  }
+
+  .ox-v-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
     margin-top: 2.5rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--sl-color-hairline-light);
-    font-size: 0.92rem;
-    font-weight: 600;
   }
 
-  .ox-version-nav a {
+  .ox-v-nav-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 1rem 1.15rem;
+    border-radius: 0.85rem;
+    border: 1px solid var(--ox-border);
+    background: var(--ox-surface);
     text-decoration: none;
+    color: var(--ox-ink);
+    transition: border-color 150ms ease, background-color 150ms ease;
   }
 
-  .ox-version-nav a:hover {
-    text-decoration: underline;
+  .ox-v-nav-card:hover {
+    border-color: var(--ox-accent-line);
+    background: var(--ox-surface-hover);
+  }
+
+  .ox-v-nav-card.is-next {
+    text-align: right;
+    grid-column: 2;
+  }
+
+  .ox-v-nav-dir {
+    font-family: var(--ox-font-mono);
+    font-size: 0.74rem;
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-v-nav-card strong {
+    font-family: var(--ox-font-mono);
+    font-size: 1rem;
   }
 </style>

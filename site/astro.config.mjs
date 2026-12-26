@@ -77,7 +77,7 @@ export default defineConfig({
   },
   integrations: [
     starlight({
-      title: 'Oxium',
+      title: 'oxium',
       description:
         'Fast, reliable mobile UI and network testing for Android, iOS, and React Native apps, built in Rust.',
       logo: {
@@ -88,12 +88,53 @@ export default defineConfig({
         ...(isPreview
           ? [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' } }]
           : []),
-        { tag: 'meta', attrs: { name: 'theme-color', content: '#4f46e5' } },
+        { tag: 'meta', attrs: { name: 'theme-color', content: '#09090b' } },
+        {
+          tag: 'meta',
+          attrs: {
+            name: 'keywords',
+            content:
+              'mobile E2E testing, Rust, Android automation, iOS automation, React Native testing, Appium alternative, Detox alternative, NetMock, MCP mobile testing',
+          },
+        },
+        { tag: 'meta', attrs: { name: 'author', content: 'oxium Contributors' } },
         { tag: 'meta', attrs: { property: 'og:type', content: 'website' } },
-        { tag: 'meta', attrs: { property: 'og:site_name', content: 'Oxium' } },
+        { tag: 'meta', attrs: { property: 'og:site_name', content: 'oxium' } },
+        { tag: 'meta', attrs: { property: 'og:locale', content: 'en_US' } },
         { tag: 'meta', attrs: { property: 'og:image', content: ogImageUrl } },
+        { tag: 'meta', attrs: { property: 'og:image:alt', content: 'oxium — Deterministic mobile UI & network testing built in Rust' } },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
         { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
+        { tag: 'link', attrs: { rel: 'sitemap', href: `${normalizedBase}/sitemap-index.xml` } },
+        {
+          tag: 'script',
+          attrs: { type: 'application/ld+json' },
+          content: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'SoftwareApplication',
+            name: 'oxium',
+            applicationCategory: 'DeveloperApplication',
+            operatingSystem: 'Linux, macOS, Windows, Android, iOS',
+            description:
+              'Deterministic mobile UI and network automation engine written in Rust for Android, iOS, and React Native apps.',
+            url: `${siteUrl.replace(/\/$/, '')}${normalizedBase}/`,
+            license: 'https://opensource.org/licenses/Apache-2.0',
+            offers: {
+              '@type': 'Offer',
+              price: '0',
+              priceCurrency: 'USD',
+            },
+          }),
+        },
+        { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.googleapis.com' } },
+        { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' } },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'stylesheet',
+            href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap',
+          },
+        },
         {
           tag: 'link',
           attrs: {
@@ -108,11 +149,13 @@ export default defineConfig({
           content: `(() => {
             try {
               const key = 'starlight-theme';
-              if (!localStorage.getItem(key)) {
-                localStorage.setItem(key, 'dark');
-                document.documentElement.dataset.theme = 'dark';
-              }
-            } catch {}
+              const saved = localStorage.getItem(key);
+              const next = saved === 'light' ? 'light' : 'dark';
+              localStorage.setItem(key, next);
+              document.documentElement.dataset.theme = next;
+            } catch {
+              document.documentElement.dataset.theme = 'dark';
+            }
           })();`,
         },
       ],
@@ -155,7 +198,7 @@ export default defineConfig({
             {
               label: 'Network & NetMock',
               items: [
-                { label: 'Network & Oxium NetMock', slug: 'guides/network-and-wiremock' },
+                { label: 'Network & oxium NetMock', slug: 'guides/network-and-wiremock' },
                 { label: 'NetMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
               ],
             },

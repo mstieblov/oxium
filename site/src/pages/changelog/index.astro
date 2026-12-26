@@ -12,38 +12,50 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     description: 'Framework release notes by version with direct links to GitHub Releases.',
   }}
 >
-  <p>
-    Select a version below to inspect its framework changes, or jump straight to the corresponding
+  <p class="ox-cl-intro">
+    Every oxium release tracked chronologically. Select a version to inspect full notes, or jump directly to{' '}
     <a href="https://github.com/mstieblov/oxium/releases" target="_blank" rel="noopener noreferrer">
-      GitHub Release
+      GitHub Releases &#x2197;&#xFE0E;
     </a>.
   </p>
 
-  <div class="ox-release-list">
+  <div class="ox-timeline">
     {releases.map((rel) => (
-      <article class="ox-release-card">
-        <div class="ox-release-header">
-          <div class="ox-release-title-row">
-            <a class="ox-release-version" href={`${base}/changelog/${rel.slug}/`}>
-              {rel.tag}
-            </a>
-            {rel.isLatest && <span class="ox-badge-latest">Latest</span>}
-            <time class="ox-release-date" datetime={rel.date}>{rel.date}</time>
-          </div>
-          <a
-            class="ox-gh-link"
-            href={rel.githubUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            GitHub Release ↗
-          </a>
+      <article class:list={['ox-tl-item', { 'is-latest': rel.isLatest }]}>
+        <div class="ox-tl-rail" aria-hidden="true">
+          <span class="ox-tl-dot"></span>
+          <span class="ox-tl-line"></span>
         </div>
-        {rel.summary && <p class="ox-release-summary">{rel.summary}</p>}
-        <div class="ox-release-footer">
-          <a class="ox-read-more" href={`${base}/changelog/${rel.slug}/`}>
-            Read {rel.tag} notes →
-          </a>
+
+        <div class="ox-tl-card">
+          <div class="ox-tl-head">
+            <div class="ox-tl-title-row">
+              <a class="ox-tl-version" href={`${base}/changelog/${rel.slug}/`}>
+                {rel.tag}
+              </a>
+              {rel.isLatest && <span class="ox-tl-badge">Latest</span>}
+              <time class="ox-tl-date" datetime={rel.date}>{rel.date}</time>
+            </div>
+            <a
+              class="ox-tl-gh"
+              href={rel.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub ↗
+            </a>
+          </div>
+
+          {rel.summary && <p class="ox-tl-summary">{rel.summary}</p>}
+
+          <div class="ox-tl-foot">
+            <a class="ox-tl-more" href={`${base}/changelog/${rel.slug}/`}>
+              Read {rel.tag} notes <span aria-hidden="true">→</span>
+            </a>
+            <span class="ox-tl-count">
+              {rel.sections.length} {rel.sections.length === 1 ? 'section' : 'sections'}
+            </span>
+          </div>
         </div>
       </article>
     ))}
@@ -51,21 +63,79 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 </StarlightPage>
 
 <style>
-  .ox-release-list {
+  .ox-cl-intro {
+    color: var(--ox-ink-muted);
+    font-size: 0.98rem;
+    line-height: 1.6;
+  }
+
+  .ox-timeline {
     display: flex;
     flex-direction: column;
+    margin-top: 2rem;
+  }
+
+  .ox-tl-item {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
     gap: 1rem;
-    margin-top: 1.5rem;
+    padding-bottom: 1.25rem;
   }
 
-  .ox-release-card {
-    border: 1px solid var(--sl-color-hairline-light);
-    border-radius: 0.75rem;
-    padding: 1.15rem 1.25rem;
-    background: var(--sl-color-bg-nav);
+  .ox-tl-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 1.25rem;
   }
 
-  .ox-release-header {
+  .ox-tl-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--ox-surface-hover);
+    border: 2px solid var(--ox-border-strong);
+    flex-shrink: 0;
+  }
+
+  .ox-tl-item.is-latest .ox-tl-dot {
+    background: var(--ox-accent);
+    border-color: var(--ox-accent-bright);
+    box-shadow: 0 0 14px rgba(249, 115, 22, 0.7);
+  }
+
+  .ox-tl-line {
+    width: 1px;
+    flex: 1;
+    margin-top: 0.5rem;
+    background: var(--ox-border);
+  }
+
+  .ox-tl-item:last-child .ox-tl-line {
+    display: none;
+  }
+
+  .ox-tl-card {
+    border: 1px solid var(--ox-border);
+    border-radius: 0.95rem;
+    padding: 1.25rem 1.35rem;
+    background: var(--ox-surface);
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+
+  .ox-tl-item.is-latest .ox-tl-card {
+    border-color: var(--ox-accent-line);
+    background:
+      radial-gradient(420px 180px at 100% 0%, rgba(249, 115, 22, 0.08), transparent 70%),
+      var(--ox-surface);
+  }
+
+  .ox-tl-card:hover {
+    border-color: var(--ox-border-strong);
+    background: var(--ox-surface-hover);
+  }
+
+  .ox-tl-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -73,69 +143,90 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     gap: 0.75rem;
   }
 
-  .ox-release-title-row {
+  .ox-tl-title-row {
     display: flex;
     align-items: center;
     gap: 0.65rem;
+    flex-wrap: wrap;
   }
 
-  .ox-release-version {
-    font-size: 1.2rem;
+  .ox-tl-version {
+    font-family: var(--ox-font-mono);
+    font-size: 1.15rem;
     font-weight: 700;
     text-decoration: none;
-    color: var(--sl-color-white);
+    color: var(--ox-ink);
   }
 
-  .ox-release-version:hover {
-    color: var(--sl-color-text-accent);
+  .ox-tl-version:hover {
+    color: var(--ox-accent-bright);
   }
 
-  .ox-badge-latest {
-    font-size: 0.72rem;
-    font-weight: 600;
+  .ox-tl-badge {
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 0.15rem 0.5rem;
+    letter-spacing: 0.06em;
+    padding: 0.16rem 0.52rem;
     border-radius: 999px;
-    background: var(--sl-color-accent-low);
-    color: var(--sl-color-text-accent);
-    border: 1px solid var(--sl-color-accent);
+    background: var(--ox-accent-soft);
+    color: var(--ox-accent-bright);
+    border: 1px solid var(--ox-accent-line);
   }
 
-  .ox-release-date {
-    font-size: 0.85rem;
-    color: var(--sl-color-gray-3);
+  .ox-tl-date {
+    font-family: var(--ox-font-mono);
+    font-size: 0.8rem;
+    color: var(--ox-ink-dim);
   }
 
-  .ox-gh-link {
-    font-size: 0.85rem;
+  .ox-tl-gh {
+    font-family: var(--ox-font-mono);
+    font-size: 0.78rem;
     font-weight: 600;
     text-decoration: none;
-    color: var(--sl-color-text-accent);
+    color: var(--ox-ink-muted);
+    padding: 0.25rem 0.6rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--ox-border);
   }
 
-  .ox-gh-link:hover {
-    text-decoration: underline;
+  .ox-tl-gh:hover {
+    color: var(--ox-ink);
+    border-color: var(--ox-border-strong);
   }
 
-  .ox-release-summary {
-    margin: 0.65rem 0 0.75rem;
+  .ox-tl-summary {
+    margin: 0.75rem 0 0.9rem;
     font-size: 0.92rem;
-    color: var(--sl-color-gray-2);
+    line-height: 1.6;
+    color: var(--ox-ink-muted);
   }
 
-  .ox-release-footer {
+  .ox-tl-foot {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--ox-border);
   }
 
-  .ox-read-more {
-    font-size: 0.88rem;
+  .ox-tl-more {
+    font-size: 0.86rem;
     font-weight: 600;
     text-decoration: none;
+    color: var(--ox-accent-bright);
   }
 
-  .ox-read-more:hover {
+  .ox-tl-more:hover {
     text-decoration: underline;
+  }
+
+  .ox-tl-count {
+    font-family: var(--ox-font-mono);
+    font-size: 0.74rem;
+    color: var(--ox-ink-dim);
   }
 </style>

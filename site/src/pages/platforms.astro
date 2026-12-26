@@ -1,0 +1,901 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const devices = [
+  {
+    id: 'android',
+    label: 'Android',
+    kind: 'phone',
+    floor: 'API 28+ (Android 9 → 18 Beta 2)',
+    status: 'Verified live',
+    statusTone: 'ok',
+    daemon: 'app_process micro-daemon (UID 2000)',
+    transport: 'Pure-Rust multiplexed ADB sockets',
+    tls: 'oxium android-netsec XML or Conscrypt APEX CA overlay (API 34+)',
+    highlights: ['16 KB page-size ready', 'Zero APK re-signing', 'Hybrid WebView contexts', 'USB & wireless ADB'],
+    snippet: `oxium run tests/ --device emulator-5554`,
+    screenTitle: 'Checkout · API 34',
+    screenMeta: 'FlatUiNode[48B] · 3.1ms',
+  },
+  {
+    id: 'ios',
+    label: 'iOS',
+    kind: 'iphone',
+    floor: 'iOS 16+ (verified Xcode 27.3)',
+    status: 'Simulator verified',
+    statusTone: 'ok',
+    daemon: 'Swift 6 OxiumIOSDaemon (arm64 + x86_64)',
+    transport: 'simctl (Sim) / devicectl + iproxy (USB)',
+    tls: 'Zero-prompt simctl keychain add-root-cert',
+    highlights: ['SIMCTL_CHILD_HTTP_PROXY routing', 'Verified on iPhone 18 Pro Sim', 'Same binary FlatUiNode protocol', 'Physical USB via devicectl'],
+    snippet: `oxium run tests/ --device ios:booted`,
+    screenTitle: 'iPhone 18 Pro',
+    screenMeta: 'Swift 6 · XCTest Daemon',
+  },
+  {
+    id: 'wear',
+    label: 'Wear OS',
+    kind: 'watch',
+    floor: 'API 28+',
+    status: 'Verified live',
+    statusTone: 'ok',
+    daemon: 'Same app_process micro-daemon',
+    transport: 'USB / wireless ADB',
+    tls: 'Shared NetMock CA trust flow',
+    highlights: ['Verified on OnePlus Watch (466×466)', 'rotary_scroll() crown input', 'stem_primary / stem_1–3 / wakeup', 'Screen-relative swipe clamping'],
+    snippet: `app.rotary_scroll(steps=4, direction="down")`,
+    screenTitle: '10:09',
+    screenMeta: '466×466 · OPWWE251',
+  },
+  {
+    id: 'tv',
+    label: 'Android TV',
+    kind: 'tv',
+    floor: 'API 28+',
+    status: 'Supported',
+    statusTone: 'info',
+    daemon: 'Same app_process micro-daemon',
+    transport: 'ADB over LAN or USB',
+    tls: 'oxium android-netsec or rooted overlay',
+    highlights: ['D-pad & remote media keys', 'focus_with_dpad() navigation', 'Long-press key events', 'App switch & search keys'],
+    snippet: `app.focus_with_dpad(app.text("Continue"))`,
+    screenTitle: 'Featured Streams · 1080p',
+    screenMeta: 'D-Pad Focus · Remote OK',
+  },
+  {
+    id: 'virtual',
+    label: 'Virtual',
+    kind: 'virtual',
+    floor: 'Any host OS',
+    status: 'Always ready',
+    statusTone: 'ok',
+    daemon: 'In-process Rust loopback engine',
+    transport: 'Zero-copy local channel',
+    tls: 'Direct NetMock proxy binding',
+    highlights: ['Zero emulator or device required', 'Sub-millisecond CI smoke tests', 'Fast SDK & MCP iteration', 'Full stub & sequence parity'],
+    snippet: `oxium run tests/ --device virtual`,
+    screenTitle: 'oxium::virtual',
+    screenMeta: 'Loopback · 0.4ms frame',
+  },
+];
+
+const hosts = [
+  { os: 'Linux x86_64', abi: 'glibc', cli: 'oxium-cli-linux-x86_64.tar.gz', pypi: 'manylinux (cp310-abi3)', npm: 'oxium-linux-x64-gnu', targets: 'Android, Wear, TV, Virtual' },
+  { os: 'Linux arm64', abi: 'glibc', cli: 'oxium-cli-linux-aarch64.tar.gz', pypi: 'manylinux (cp310-abi3)', npm: 'oxium-linux-arm64-gnu', targets: 'Android, Wear, TV, Virtual' },
+  { os: 'Linux x86_64', abi: 'musl', cli: 'oxium-cli-linux-x86_64-musl.tar.gz', pypi: 'musllinux (cp310-abi3)', npm: 'oxium-linux-x64-musl', targets: 'Android, Wear, TV, Virtual' },
+  { os: 'Linux arm64', abi: 'musl', cli: 'oxium-cli-linux-aarch64-musl.tar.gz', pypi: 'musllinux (cp310-abi3)', npm: 'oxium-linux-arm64-musl', targets: 'Android, Wear, TV, Virtual' },
+  { os: 'macOS arm64', abi: 'Apple Silicon', cli: 'oxium-cli-macos-arm64.tar.gz', pypi: 'macosx (arm64)', npm: 'oxium-darwin-arm64', targets: 'Android, Wear, TV, iOS, Virtual' },
+  { os: 'macOS x86_64', abi: 'Intel Mac', cli: 'oxium-cli-macos-x86_64.tar.gz', pypi: 'macosx (x86_64)', npm: 'oxium-darwin-x64', targets: 'Android, Wear, TV, iOS, Virtual' },
+  { os: 'Windows x86_64', abi: 'MSVC', cli: 'oxium-cli-windows-x86_64.zip', pypi: 'win_amd64', npm: '@oxium-rs/win32-x64-msvc', targets: 'Android, Wear, TV, Virtual' },
+  { os: 'Windows arm64', abi: 'MSVC', cli: 'oxium-cli-windows-aarch64.zip', pypi: 'win_arm64', npm: '@oxium-rs/win32-arm64-msvc', targets: 'Android, Wear, TV, Virtual' },
+];
+
+const devicesJson = JSON.stringify(devices);
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Platforms — oxium',
+    description:
+      'Explore every oxium target form factor (Android, Wear OS, Android TV, iOS, Virtual) and 8 prebuilt host architectures.',
+    template: 'splash',
+  }}
+>
+  <div class="ox-plat-page not-content" data-plat-root>
+    <!-- Hero -->
+    <section class="op-hero">
+      <div class="op-hero-grid" aria-hidden="true"></div>
+      <div class="op-wrap">
+        <span class="ox-eyebrow">Cross-Platform Engine</span>
+        <h1 class="op-title">
+          One wire protocol.<br />
+          <span class="op-title-accent">Every form factor.</span>
+        </h1>
+        <p class="op-lead">
+          Prebuilt binaries for 8 host targets across Rust, Python, and TypeScript — automating phones,
+          watches, TVs, iOS simulators, and zero-device CI loopbacks with the same 48-byte binary stream.
+        </p>
+
+        <div class="op-switcher" role="tablist" aria-label="Select device form factor">
+          {devices.map((d, idx) => (
+            <button
+              type="button"
+              class:list={['op-tab', { 'is-active': idx === 0 }]}
+              data-plat-tab={d.id}
+              role="tab"
+              aria-selected={idx === 0 ? 'true' : 'false'}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Device Form-Factor Stage -->
+    <section class="op-section">
+      <div class="op-wrap">
+        <div class="op-stage" data-plat-stage>
+          <!-- Visual Hardware Bezel -->
+          <div class="op-bezel-area">
+            <div class="op-bezel" data-plat-bezel data-kind="phone">
+              <div class="op-bezel-notch" aria-hidden="true"></div>
+              <div class="op-bezel-screen">
+                <div class="op-screen-top">
+                  <span class="op-screen-dot"></span>
+                  <span class="ox-mono" data-plat-screen-meta>FlatUiNode[48B] · 3.1ms</span>
+                </div>
+                <div class="op-screen-center">
+                  <strong data-plat-screen-title>Checkout · API 34</strong>
+                  <div class="op-screen-bars" aria-hidden="true">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
+                </div>
+                <div class="op-screen-foot">
+                  <span class="op-chip-ok">XXH3 3/3</span>
+                  <span class="ox-mono" data-plat-screen-id>android</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Telemetry & Details -->
+          <div class="op-details">
+            <div class="op-detail-head">
+              <div>
+                <span class="op-status" data-plat-status>Verified live</span>
+                <h2 data-plat-name>Android</h2>
+                <p class="ox-mono op-floor" data-plat-floor>API 28+ (Android 9 → 18 Beta 2)</p>
+              </div>
+            </div>
+
+            <dl class="op-specs">
+              <div>
+                <dt>Daemon</dt>
+                <dd data-plat-daemon>app_process micro-daemon (UID 2000)</dd>
+              </div>
+              <div>
+                <dt>Transport</dt>
+                <dd data-plat-transport>Pure-Rust multiplexed ADB sockets</dd>
+              </div>
+              <div>
+                <dt>TLS Trust</dt>
+                <dd data-plat-tls>oxium android-netsec XML or Conscrypt APEX CA overlay (API 34+)</dd>
+              </div>
+            </dl>
+
+            <ul class="op-highlights" data-plat-highlights>
+              <li>16 KB page-size ready</li>
+              <li>Zero APK re-signing</li>
+              <li>Hybrid WebView contexts</li>
+              <li>USB &amp; wireless ADB</li>
+            </ul>
+
+            <div class="op-cmd-box">
+              <span class="op-prompt" aria-hidden="true">$</span>
+              <code data-plat-snippet>oxium run tests/ --device emulator-5554</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Transport Architecture Comparison -->
+    <section class="op-section">
+      <div class="op-wrap">
+        <div class="op-sec-head">
+          <span class="ox-eyebrow">Under the Hood</span>
+          <h2>Native micro-daemons, zero app changes.</h2>
+        </div>
+
+        <div class="op-two-col">
+          <article class="op-card ox-spotlight">
+            <div class="op-card-top">
+              <span class="ox-eyebrow">Android · Wear OS · TV</span>
+              <span class="op-tag">UID 2000</span>
+            </div>
+            <h3>app_process + Pure-Rust ADB</h3>
+            <p>
+              oxium launches a lightweight JVM micro-daemon directly via <code>app_process</code> over
+              multiplexed Rust ADB sockets — skipping the UiAutomator2 HTTP server completely. On API 34+,
+              HTTPS interception works via <code>oxium android-netsec</code> or a Conscrypt APEX system CA overlay.
+            </p>
+          </article>
+
+          <article class="op-card ox-spotlight">
+            <div class="op-card-top">
+              <span class="ox-eyebrow">iOS Simulator &amp; Device</span>
+              <span class="op-tag">Swift 6</span>
+            </div>
+            <h3>OxiumIOSDaemon + simctl / devicectl</h3>
+            <p>
+              Built for both <code>arm64</code> and <code>x86_64</code>, the Swift 6 XCTest micro-daemon speaks
+              the exact same 48-byte binary frame format. Simulators get zero-prompt{' '}
+              <code>simctl keychain add-root-cert</code> and automatic{' '}
+              <code>SIMCTL_CHILD_HTTP_PROXY</code> NetMock routing.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8 Prebuilt Host Targets -->
+    <section class="op-section">
+      <div class="op-wrap">
+        <div class="op-sec-head">
+          <span class="ox-eyebrow">Distribution</span>
+          <h2>8 prebuilt host architectures.</h2>
+          <p class="ox-muted">
+            <code>npm install -D oxium</code> fetches only the matching native package. Python ships single
+            <code>cp310-abi3</code> wheels per target (Python &gt;= 3.10, Node.js &gt;= 22).
+          </p>
+        </div>
+
+        <div class="op-table-wrap">
+          <table class="op-table">
+            <thead>
+              <tr>
+                <th>Host OS &amp; Arch</th>
+                <th>ABI</th>
+                <th>npm Package</th>
+                <th>PyPI Wheel</th>
+                <th>Mobile Targets</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hosts.map((h) => (
+                <tr>
+                  <td><strong>{h.os}</strong></td>
+                  <td><code>{h.abi}</code></td>
+                  <td><code>{h.npm}</code></td>
+                  <td><code>{h.pypi}</code></td>
+                  <td class="ox-muted">{h.targets}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom CTA -->
+    <section class="op-section op-bottom">
+      <div class="op-wrap">
+        <div class="op-cta">
+          <div>
+            <span class="ox-eyebrow">Next Step</span>
+            <h2>Verify your host environment in one command.</h2>
+            <p class="ox-muted">Run <code>oxium doctor</code> to check ADB, Xcode, emulators, and prebuilt bindings.</p>
+          </div>
+          <div class="op-cta-actions">
+            <a class="ox-btn ox-btn-primary" href={`${base}/getting-started/installation/`}>Installation Guide →</a>
+            <a class="ox-btn ox-btn-ghost" href={`${base}/guides/device-controls-and-scenarios/`}>Support Matrix</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</StarlightPage>
+
+<script is:inline define:vars={{ devicesJson }}>
+  (() => {
+    const devices = JSON.parse(devicesJson);
+    const byId = Object.fromEntries(devices.map((d) => [d.id, d]));
+
+    const selectPlatform = (id) => {
+      const d = byId[id];
+      if (!d) return;
+
+      document.querySelectorAll('[data-plat-tab]').forEach((btn) => {
+        const active = btn.getAttribute('data-plat-tab') === id;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+
+      const bezel = document.querySelector('[data-plat-bezel]');
+      if (bezel) bezel.setAttribute('data-kind', d.kind);
+
+      const setText = (sel, val) => {
+        const el = document.querySelector(sel);
+        if (el) el.textContent = val;
+      };
+
+      setText('[data-plat-name]', d.label);
+      setText('[data-plat-floor]', d.floor);
+      setText('[data-plat-status]', d.status);
+      setText('[data-plat-daemon]', d.daemon);
+      setText('[data-plat-transport]', d.transport);
+      setText('[data-plat-tls]', d.tls);
+      setText('[data-plat-snippet]', d.snippet);
+      setText('[data-plat-screen-title]', d.screenTitle);
+      setText('[data-plat-screen-meta]', d.screenMeta);
+      setText('[data-plat-screen-id]', d.id);
+
+      const list = document.querySelector('[data-plat-highlights]');
+      if (list) {
+        list.innerHTML = d.highlights.map((h) => `<li>${h}</li>`).join('');
+      }
+    };
+
+    const init = () => {
+      document.querySelectorAll('[data-plat-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => selectPlatform(btn.getAttribute('data-plat-tab')));
+      });
+
+      // Cursor spotlight tracking
+      document.addEventListener('pointermove', (ev) => {
+        const card = ev.target && ev.target.closest ? ev.target.closest('.ox-spotlight') : null;
+        if (!card) return;
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${ev.clientX - r.left}px`);
+        card.style.setProperty('--my', `${ev.clientY - r.top}px`);
+      }, { passive: true });
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  })();
+</script>
+
+<style>
+  .ox-plat-page {
+    width: 100%;
+    overflow-x: clip;
+  }
+
+  .op-wrap {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding-inline: 1.5rem;
+  }
+
+  .op-hero {
+    position: relative;
+    padding: clamp(3rem, 6vw, 4.75rem) 0 2.5rem;
+    border-bottom: 1px solid var(--ox-border);
+    overflow: hidden;
+  }
+
+  .op-hero-grid {
+    display: none;
+  }
+
+  .op-title {
+    margin: 0.65rem 0 1rem;
+    font-family: var(--ox-font-display);
+    font-size: clamp(2.4rem, 5vw, 3.85rem);
+    line-height: 1.04;
+    letter-spacing: -0.04em;
+    color: var(--ox-ink);
+  }
+
+  .op-title-accent {
+    background: linear-gradient(105deg var(--in-oklch), var(--ox-accent-bright), #fbbf24 65%, var(--ox-cyan));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .op-lead {
+    max-width: 60ch;
+    color: var(--ox-ink-muted);
+    font-size: 1.04rem;
+    line-height: 1.62;
+    margin: 0 0 1.85rem;
+  }
+
+  .op-switcher {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.28rem;
+    border-radius: 999px;
+    border: 1px solid var(--ox-border-strong);
+    background: var(--ox-surface);
+  }
+
+  .op-tab {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--ox-ink-muted);
+    font-family: var(--ox-font-mono);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.48rem 0.95rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .op-tab:hover {
+    color: var(--ox-ink);
+  }
+
+  .op-tab.is-active {
+    background: var(--ox-accent);
+    color: #fff;
+  }
+
+  .op-section {
+    padding-top: clamp(2.4rem, 5vw, 3.8rem);
+  }
+
+  .op-bottom {
+    padding-bottom: 1rem;
+  }
+
+  /* Interactive Hardware Bezel Stage */
+  .op-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 2rem;
+    align-items: center;
+    padding: clamp(1.6rem, 4vw, 2.5rem);
+    border-radius: 1.25rem;
+    border: 1px solid var(--ox-border-strong);
+    background:
+      radial-gradient(500px 260px at 20% 50%, rgba(249, 115, 22, 0.12), transparent 70%),
+      var(--ox-surface);
+  }
+
+  .op-bezel-area {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 290px;
+  }
+
+  .op-bezel {
+    position: relative;
+    border: 2px solid var(--ox-border-strong);
+    background: #09090b;
+    box-shadow:
+      0 26px 60px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    transition: all 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .op-bezel[data-kind='phone'] {
+    width: 176px;
+    height: 310px;
+    border-radius: 28px;
+    padding: 12px 10px;
+  }
+
+  .op-bezel[data-kind='iphone'] {
+    width: 180px;
+    height: 314px;
+    border-radius: 34px;
+    padding: 14px 10px 10px;
+    border-color: rgba(34, 211, 238, 0.45);
+  }
+
+  .op-bezel[data-kind='watch'] {
+    width: 224px;
+    height: 224px;
+    border-radius: 50%;
+    padding: 20px;
+    border-width: 4px;
+    border-color: rgba(249, 115, 22, 0.55);
+  }
+
+  .op-bezel[data-kind='tv'] {
+    width: 320px;
+    height: 192px;
+    border-radius: 12px;
+    padding: 10px;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .op-bezel[data-kind='virtual'] {
+    width: 280px;
+    height: 180px;
+    border-radius: 16px;
+    border-style: dashed;
+    border-color: rgba(16, 185, 129, 0.55);
+    padding: 14px;
+  }
+
+  .op-bezel-notch {
+    width: 44px;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    margin: 0 auto 8px;
+  }
+
+  .op-bezel[data-kind='watch'] .op-bezel-notch,
+  .op-bezel[data-kind='tv'] .op-bezel-notch,
+  .op-bezel[data-kind='virtual'] .op-bezel-notch {
+    display: none;
+  }
+
+  .op-bezel-screen {
+    flex: 1;
+    border-radius: inherit;
+    background: linear-gradient(160deg, #16161d, #0d0d12);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: center;
+  }
+
+  .op-screen-top {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-size: 0.58rem;
+    line-height: 1.25;
+    color: var(--ox-ink-muted);
+    white-space: nowrap;
+  }
+
+  .op-screen-dot {
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--ox-emerald);
+    box-shadow: 0 0 8px var(--ox-emerald);
+  }
+
+  .op-screen-center strong {
+    display: block;
+    font-family: var(--ox-font-display);
+    font-size: 0.88rem;
+    line-height: 1.2;
+    color: #fff;
+    margin-bottom: 0.65rem;
+  }
+
+  .op-screen-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-width: 140px;
+    margin: 0 auto;
+  }
+
+  .op-screen-bars span {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .op-screen-bars span:nth-child(1) {
+    width: 100%;
+    background: rgba(249, 115, 22, 0.45);
+  }
+  .op-screen-bars span:nth-child(2) { width: 78%; margin: 0 auto; }
+  .op-screen-bars span:nth-child(3) { width: 58%; margin: 0 auto; }
+
+  .op-screen-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.64rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .op-chip-ok {
+    font-family: var(--ox-font-mono);
+    font-weight: 700;
+    color: var(--ox-emerald);
+    background: var(--ox-emerald-soft);
+    padding: 0.12rem 0.42rem;
+    border-radius: 0.32rem;
+  }
+
+  .op-status {
+    display: inline-block;
+    font-family: var(--ox-font-mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ox-emerald);
+    background: var(--ox-emerald-soft);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    padding: 0.2rem 0.56rem;
+    border-radius: 999px;
+    margin-bottom: 0.55rem;
+  }
+
+  .op-details h2 {
+    margin: 0;
+    font-size: 2rem;
+    color: var(--ox-ink);
+  }
+
+  .op-floor {
+    margin: 0.25rem 0 1.15rem;
+    font-size: 0.84rem;
+    color: var(--ox-accent-bright);
+  }
+
+  .op-specs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    margin: 0 0 1.25rem;
+    padding: 1rem;
+    border-radius: 0.85rem;
+    border: 1px solid var(--ox-border);
+    background: var(--ox-bg);
+  }
+
+  .op-specs div {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 0.75rem;
+    font-size: 0.86rem;
+  }
+
+  .op-specs dt {
+    font-family: var(--ox-font-mono);
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    color: var(--ox-ink-dim);
+  }
+
+  .op-specs dd {
+    margin: 0;
+    color: var(--ox-ink-muted);
+  }
+
+  .op-highlights {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.2rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem 0.9rem;
+    font-size: 0.86rem;
+    color: var(--ox-ink-muted);
+  }
+
+  .op-highlights li::before {
+    content: '✓ ';
+    color: var(--ox-emerald);
+    font-weight: 700;
+  }
+
+  .op-cmd-box {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.72rem 0.95rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--ox-border-strong);
+    background: #0c0c0f;
+    font-family: var(--ox-font-mono);
+    font-size: 0.82rem;
+    color: #f4f4f5;
+    overflow-x: auto;
+  }
+
+  .op-prompt {
+    color: var(--ox-accent-bright);
+    user-select: none;
+  }
+
+  .op-sec-head {
+    max-width: 62ch;
+    margin-bottom: 1.5rem;
+  }
+
+  .op-sec-head h2 {
+    margin: 0.35rem 0 0.45rem;
+    font-size: clamp(1.6rem, 2.8vw, 2.2rem);
+  }
+
+  .op-two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .op-card {
+    position: relative;
+    padding: 1.5rem;
+    border-radius: 1rem;
+    border: 1px solid var(--ox-border);
+    background: var(--ox-surface);
+    overflow: hidden;
+  }
+
+  .op-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(249, 115, 22, 0.12), transparent 65%);
+    opacity: 0;
+    transition: opacity 220ms ease;
+    pointer-events: none;
+  }
+
+  .op-card:hover::before {
+    opacity: 1;
+  }
+
+  .op-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+
+  .op-tag {
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
+    color: var(--ox-cyan);
+    background: var(--ox-cyan-soft);
+    padding: 0.18rem 0.52rem;
+    border-radius: 999px;
+  }
+
+  .op-card h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1.2rem;
+  }
+
+  .op-card p {
+    margin: 0;
+    font-size: 0.91rem;
+    line-height: 1.62;
+    color: var(--ox-ink-muted);
+  }
+
+  .op-table-wrap {
+    overflow-x: auto;
+    border-radius: 1rem;
+    border: 1px solid var(--ox-border);
+    background: var(--ox-surface);
+  }
+
+  .op-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+  }
+
+  .op-table th,
+  .op-table td {
+    padding: 0.82rem 1rem;
+    border-bottom: 1px solid var(--ox-border);
+    text-align: left;
+  }
+
+  .op-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .op-table th {
+    font-family: var(--ox-font-mono);
+    font-size: 0.71rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ox-ink-dim);
+    background: var(--ox-surface-2);
+  }
+
+  .op-table code {
+    font-family: var(--ox-font-mono);
+    font-size: 0.82em;
+    background: var(--sl-color-bg-inline-code);
+    border: 1px solid var(--ox-border);
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.3rem;
+  }
+
+  .op-cta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1.25rem;
+    padding: clamp(1.5rem, 3.5vw, 2.25rem);
+    border-radius: 1.15rem;
+    border: 1px solid var(--ox-accent-line);
+    background:
+      radial-gradient(480px 200px at 0% 50%, rgba(249, 115, 22, 0.14), transparent 70%),
+      var(--ox-surface);
+  }
+
+  .op-cta h2 {
+    margin: 0.35rem 0 0.4rem;
+    font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+  }
+
+  .op-cta p {
+    margin: 0;
+    font-size: 0.94rem;
+  }
+
+  .op-cta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+  }
+
+  @media (max-width: 900px) {
+    .op-stage,
+    .op-two-col {
+      grid-template-columns: 1fr;
+    }
+    .op-highlights {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .op-wrap {
+      padding-inline: 1rem;
+    }
+    .op-switcher {
+      width: 100%;
+      border-radius: 1rem;
+      justify-content: flex-start;
+    }
+    .op-tab {
+      padding: 0.44rem 0.72rem;
+      font-size: 0.74rem;
+    }
+    .op-bezel-area {
+      min-height: 240px;
+    }
+    .op-bezel[data-kind='tv'] {
+      width: 100%;
+      max-width: 280px;
+      height: 168px;
+    }
+    .op-bezel[data-kind='virtual'] {
+      width: 100%;
+      max-width: 260px;
+      height: 160px;
+    }
+    .op-specs div {
+      grid-template-columns: 1fr;
+      gap: 0.2rem;
+    }
+    .op-cta-actions,
+    .op-cta-actions .ox-btn {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+</style>
