@@ -29,7 +29,7 @@ pub enum WireMockError {
     },
 }
 
-/// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`).
+/// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`, `matchesJsonPath`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ValueMatcher {
@@ -41,6 +41,8 @@ pub struct ValueMatcher {
     pub matches: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equal_to_json: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches_json_path: Option<String>,
 }
 
 impl ValueMatcher {
@@ -63,11 +65,18 @@ impl ValueMatcher {
                 return false;
             }
         }
-        if let Some(expected_json) = &self.equal_to_json {
+        if self.equal_to_json.is_some() || self.matches_json_path.is_some() {
             let Ok(actual_json) = serde_json::from_str::<Value>(candidate) else {
                 return false;
             };
-            if &actual_json != expected_json {
+            if let Some(expected_json) = &self.equal_to_json
+                && &actual_json != expected_json
+            {
+                return false;
+            }
+            if let Some(path_expr) = &self.matches_json_path
+                && !crate::graphql::matches_json_path(&actual_json, path_expr)
+            {
                 return false;
             }
         }
@@ -97,6 +106,8 @@ pub struct WireMockRequestPattern {
     pub query_parameters: HashMap<String, ValueMatcher>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub body_patterns: Vec<ValueMatcher>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub graphql: Option<crate::graphql::GraphQlMatcher>,
 }
 
 /// Standard WireMock `response` JSON block.
@@ -339,6 +350,12 @@ impl CompiledStub {
             }
         }
 
+        if let Some(gql) = &pat.graphql
+            && !gql.matches_http_request(req.method, query_str, req.headers, req.body)
+        {
+            return false;
+        }
+
         true
     }
 
@@ -444,6 +461,7 @@ struct InFlightEntry {
 #[derive(Clone)]
 pub struct WireMockStore {
     mode: Arc<RwLock<NetworkMode>>,
+    default_conditions: Arc<RwLock<NetworkConditions>>,
     conditions: Arc<RwLock<NetworkConditions>>,
     condition_seq: Arc<AtomicU64>,
     stubs: Arc<RwLock<Vec<Arc<CompiledStub>>>>,
@@ -469,6 +487,7 @@ impl WireMockStore {
     pub fn new(mode: NetworkMode) -> Self {
         Self {
             mode: Arc::new(RwLock::new(mode)),
+            default_conditions: Arc::new(RwLock::new(NetworkConditions::default())),
             conditions: Arc::new(RwLock::new(NetworkConditions::default())),
             condition_seq: Arc::new(AtomicU64::new(0)),
             stubs: Arc::new(RwLock::new(Vec::new())),
@@ -485,6 +504,13 @@ impl WireMockStore {
         }
     }
 
+    /// Sets baseline network conditions loaded from `oxium.toml` and activates them immediately.
+    /// Per-test `set_conditions` overrides are restored back to this baseline by `clear_conditions`.
+    pub fn set_default_conditions(&self, conditions: NetworkConditions) {
+        *self.default_conditions.write() = conditions.clone();
+        *self.conditions.write() = conditions;
+    }
+
     /// Configures per-device offline mode, added latency, bandwidth caps, and packet loss.
     pub fn set_conditions(&self, conditions: NetworkConditions) {
         *self.conditions.write() = conditions;
@@ -495,7 +521,8 @@ impl WireMockStore {
     }
 
     pub fn clear_conditions(&self) {
-        *self.conditions.write() = NetworkConditions::default();
+        let base = self.default_conditions.read().clone();
+        *self.conditions.write() = base;
     }
 
     /// Returns `true` if this request should be dropped due to configured `packet_loss_percent`.

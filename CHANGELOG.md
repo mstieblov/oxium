@@ -5,6 +5,29 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - Unreleased
+
+### Added
+
+- **CLI `help` usage examples (`oxium-cli`):**
+  - Enabled `arg_required_else_help = true` so bare `oxium` prints help instead of an error.
+  - Added an `Examples:` usage block covering every subcommand in `oxium help` / `oxium --help`, with unit tests verifying all commands appear in help output.
+- **GraphQL & `matchesJsonPath` support (`oxium-netmock`):**
+  - Added `crates/oxium-netmock/src/graphql.rs` with a bounded, panic-free GraphQL lexer/parser (spec-aligned BOM/whitespace/comma/comment/string/block-string handling, fragments, directives, aliases, shorthand queries, and Section 6.1 unique `GetOperation` selection).
+  - Added `GraphQlMatcher` on `WireMockRequestPattern.graphql` supporting `POST` JSON (single & batched), `POST application/graphql`, and `GET` query params, plus `graphql-transport-ws` frame parse/build helpers.
+  - Added bounded `matchesJsonPath` on `ValueMatcher` (`$`, dot/bracket keys, array index/wildcard with fan-out cap, existence, `==`/`!=` literal comparisons with strict RHS validation).
+  - Documented `graphql` and `matchesJsonPath` matching in `docs/guides/wiremock-matching-reference.md`.
+- **Declarative network condition simulations in `oxium.toml` (`oxium-netmock`, `oxium-core`):**
+  - Added `[network].conditions_preset` (`normal`, `offline`, `edge`, `slow_3g`, `fast_3g`, `lossy`) and `[network.conditions]` field overrides (`offline`, `latency_ms`, `download_kbps`, `upload_kbps`, `packet_loss_percent` clamped to `0..=100`).
+  - Added `WireMockStore::set_default_conditions` so suite-wide baseline conditions persist across `reset_test_scope` while per-test overrides automatically revert after each test.
+  - Updated `docs/configuration-and-cli.md` and `docs/device-controls/network-conditions.mdx`.
+
+### Fixed
+
+- **Docs & site layout (`docs/`, `site/`):**
+  - Documented missing `oxium.toml` fields (`quiescence_mode`, `visual_settle_cap_ms`, `agent_dex_path`, `xctestrun_path`, `artifacts_on_failure`, `ring_buffer_video_secs`), fixed the `redact_headers` default, added Quiescence/Network mode description tables, and aligned CLI flags (`#57`).
+  - Widened the Starlight docs content column (`--sl-content-width: 64rem`) and replaced `overflow: hidden` with `overflow-x: auto` on markdown tables so wide tables no longer clip (`#57`).
+
 ## [0.10.1] - 2026-12-26
 
 ### Fixed

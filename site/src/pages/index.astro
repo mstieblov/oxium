@@ -264,6 +264,574 @@ const docCards = [
       </div>
     </section>
 
+    <!-- ===== SUPPORTED PLATFORMS CAROUSEL ===== -->
+    <section class="ox-section ox-reveal" aria-label="Supported platforms carousel">
+      <div class="ox-wrap">
+        <div class="ox-plat-head">
+          <div>
+            <span class="ox-eyebrow">Coverage</span>
+            <h2>Supported Platforms</h2>
+            <p class="ox-muted">One test suite and 48-byte binary protocol across phones, watches, TVs, and CI loopbacks.</p>
+          </div>
+          <div class="ox-car-controls">
+            <button type="button" class="ox-car-btn" data-car-prev aria-label="Previous platform">←</button>
+            <button type="button" class="ox-car-btn" data-car-next aria-label="Next platform">→</button>
+            <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
+          </div>
+        </div>
+
+        <div class="ox-car-track" data-car-track role="region" aria-label="Platform cards carousel" tabindex="0">
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                  <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Verified live</span>
+            </div>
+            <h3>Android</h3>
+            <code class="ox-pc-floor">API 28+ → 18 Beta 2</code>
+            <p>Emulators &amp; physical USB/wireless devices via <code>app_process</code> (UID 2000) and Conscrypt APEX CA overlay.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+                  <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Simulator verified</span>
+            </div>
+            <h3>iOS</h3>
+            <code class="ox-pc-floor">iOS 16+ · Swift 6</code>
+            <p>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>) with zero-prompt root cert trust.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="6" />
+                  <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9" />
+                  <path d="M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
+                  <path d="M12 9.5V12l1.8 1.2" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Verified live</span>
+            </div>
+            <h3>Wear OS</h3>
+            <code class="ox-pc-floor">API 28+ · 466×466</code>
+            <p>Verified on OnePlus Watch over ADB with <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, and swipe clamping.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="4" width="20" height="13" rx="2.5" />
+                  <path d="M8 20h8" />
+                  <path d="m10 10.5 5 0" stroke-width="0" />
+                  <path d="m9.5 9.2-.9-1.4M14.5 9.2l.9-1.4M8.5 13h7a3.5 3.5 0 0 0-7 0Z" fill="currentColor" stroke="currentColor" stroke-width="0.6" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-info">Supported</span>
+            </div>
+            <h3>Android TV</h3>
+            <code class="ox-pc-floor">API 28+ · D-Pad</code>
+            <p>Emulators &amp; Google TV over ADB with remote/media keys, long-press, and <code>focus_with_dpad</code> helpers.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+
+          <article class="ox-plat-card ox-spotlight">
+            <div class="ox-pc-top">
+              <span class="ox-pc-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 7l5 5-5 5" />
+                  <path d="M12 17h8" />
+                  <path d="M16 5l4 4-4 4" opacity="0.55" />
+                </svg>
+              </span>
+              <span class="ox-pc-status is-ok">Always ready</span>
+            </div>
+            <h3>Virtual Loopback</h3>
+            <code class="ox-pc-floor">Any host · 0.4 ms</code>
+            <p>In-process Rust engine with full NetMock proxy parity — run CI smoke tests and MCP demos with zero emulators.</p>
+            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== INTERACTIVE LAB: 48-BYTE WIRE INSPECTOR + QUIESCENCE SIM ===== -->
+    <section class="ox-section ox-reveal" aria-label="Interactive protocol inspector and quiescence simulator">
+      <div class="ox-wrap">
+        <div class="ox-section-head">
+          <span class="ox-eyebrow">Interactive Lab</span>
+          <h2>Inspect the wire format &amp; quiescence gate.</h2>
+          <p class="ox-muted">
+            Hover or click any field in the exact 48-byte <code>FlatUiNode</code> record from
+            <code>crates/oxium-protocol/src/arena.rs</code>, or trigger a live UI mutation to watch the 3-frame XXH3 lock.
+          </p>
+        </div>
+
+        <div class="ox-lab-grid">
+          <!-- 48-Byte Wire Frame Inspector inside Smartphone Frame -->
+          <div class="ox-phone-shell" aria-label="48-byte FlatUiNode inspector inside smartphone bezel">
+            <span class="ox-phone-btn-vol" aria-hidden="true"></span>
+            <span class="ox-phone-btn-pwr" aria-hidden="true"></span>
+            <div class="ox-phone-bezel">
+              <div class="ox-phone-notch" aria-hidden="true"></div>
+              <div class="ox-phone-screen ox-wire-lab">
+                <div class="ox-lab-head">
+                  <span class="ox-eyebrow">FlatUiNode · 48B · LE</span>
+                  <span class="ox-lab-pill">#[repr(C)] · 0 pad</span>
+                </div>
+
+            <div class="ox-byte-grid" role="group" aria-label="FlatUiNode byte layout">
+              <button type="button" class="ox-byte-cell is-tree is-active" data-field="parent_idx" style="grid-column: span 4">
+                <span class="ox-bc-off">0..4</span>
+                <strong>parent_idx</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-tree" data-field="first_child_idx" style="grid-column: span 4">
+                <span class="ox-bc-off">4..8</span>
+                <strong>first_child</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-tree" data-field="next_sibling_idx" style="grid-column: span 4">
+                <span class="ox-bc-off">8..12</span>
+                <strong>next_sibling</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+
+              <button type="button" class="ox-byte-cell is-state" data-field="flags" style="grid-column: span 3">
+                <span class="ox-bc-off">12..16</span>
+                <strong>flags</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-state" data-field="role" style="grid-column: span 2">
+                <span class="ox-bc-off">16..18</span>
+                <strong>role</strong>
+                <span class="ox-bc-type">u16</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-state" data-field="window_layer" style="grid-column: span 2">
+                <span class="ox-bc-off">18</span>
+                <strong>layer</strong>
+                <span class="ox-bc-type">u8</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-state" data-field="opacity_q8" style="grid-column: span 1">
+                <span class="ox-bc-off">19</span>
+                <strong>α</strong>
+                <span class="ox-bc-type">u8</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-geom" data-field="bounds" style="grid-column: span 4">
+                <span class="ox-bc-off">20..28</span>
+                <strong>bounds (RectI16)</strong>
+                <span class="ox-bc-type">i16 × 4</span>
+              </button>
+
+              <button type="button" class="ox-byte-cell is-str" data-field="test_id_str" style="grid-column: span 3">
+                <span class="ox-bc-off">28..32</span>
+                <strong>test_id</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-str" data-field="label_str" style="grid-column: span 3">
+                <span class="ox-bc-off">32..36</span>
+                <strong>label</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-str" data-field="text_str" style="grid-column: span 3">
+                <span class="ox-bc-off">36..40</span>
+                <strong>text</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-str" data-field="placeholder_str" style="grid-column: span 3">
+                <span class="ox-bc-off">40..44</span>
+                <strong>placeholder</strong>
+                <span class="ox-bc-type">u32</span>
+              </button>
+              <button type="button" class="ox-byte-cell is-str" data-field="native_class_str" style="grid-column: span 12">
+                <span class="ox-bc-off">44..48</span>
+                <strong>native_class_str</strong>
+                <span class="ox-bc-type">u32 · interned string pool offset</span>
+              </button>
+            </div>
+
+                <div class="ox-byte-readout" data-wire-readout aria-live="polite">
+                  <div class="ox-br-top">
+                    <code data-wire-name>parent_idx: u32</code>
+                    <span class="ox-mono" data-wire-range>bytes 0..4 (4B)</span>
+                  </div>
+                  <p data-wire-desc>
+                    Dense arena index of this node's parent — zero pointers, zero heap indirection, trivial O(1) tree walks.
+                  </p>
+                </div>
+              </div>
+              <div class="ox-phone-home" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <!-- Quiescence Gate Simulator + Pixel Phone Preview -->
+          <div class="ox-panel ox-quiesce-lab">
+            <div class="ox-lab-head">
+              <span class="ox-eyebrow">XXH3 Quiescence Gate</span>
+              <span class="ox-q-badge is-idle" data-q-state>QUIESCENT</span>
+            </div>
+
+            <div class="ox-q-split">
+              <div class="ox-q-controls">
+                <p class="ox-muted ox-q-intro">
+                  Instead of guessing with <code>sleep(1000)</code>, oxium hashes consecutive UI snapshots with XXH3 and fires atomic actions only after <strong>3 identical idle frames</strong>.
+                </p>
+
+                <div class="ox-q-frames" aria-label="Last 3 frame hashes">
+                  <div class="ox-q-slot is-match" data-q-slot="0">
+                    <span class="ox-q-label">FRAME T-2</span>
+                    <code data-q-hash="0">0x8a3f…c21d</code>
+                  </div>
+                  <div class="ox-q-slot is-match" data-q-slot="1">
+                    <span class="ox-q-label">FRAME T-1</span>
+                    <code data-q-hash="1">0x8a3f…c21d</code>
+                  </div>
+                  <div class="ox-q-slot is-match" data-q-slot="2">
+                    <span class="ox-q-label">FRAME T</span>
+                    <code data-q-hash="2">0x8a3f…c21d</code>
+                  </div>
+                </div>
+
+                <div class="ox-q-meter">
+                  <div class="ox-q-bar" data-q-bar style="width: 100%"></div>
+                </div>
+
+                <div class="ox-q-actions">
+                  <button type="button" class="ox-btn ox-btn-primary" data-q-trigger>
+                    Trigger UI Mutation
+                  </button>
+                  <span class="ox-mono ox-q-log" data-q-log>3/3 identical · tap() unlocked</span>
+                </div>
+              </div>
+
+              <!-- Compact Live Target Preview (no redundant second phone bezel) -->
+              <div class="ox-pixel ox-px-inline" data-pixel aria-label="Live target preview">
+                <div class="ox-pixel-screen ox-px-inline-screen">
+                  <div class="ox-px-card">
+                    <div class="ox-px-row"><span>Pro Plan</span><strong class="ox-mono">$49.99</strong></div>
+                    <div class="ox-px-sub">Order #4092 · Instant</div>
+                  </div>
+                  <div class="ox-px-target" data-pixel-target>
+                    <span class="ox-px-tag ox-mono" data-pixel-tag>parent_idx: 2</span>
+                    <button type="button" class="ox-px-btn" tabindex="-1" aria-hidden="true">
+                      <span class="ox-px-spinner" aria-hidden="true"></span>
+                      <span data-pixel-btn-label>Pay $49.99</span>
+                    </button>
+                    <span class="ox-px-ripple" data-pixel-ripple aria-hidden="true"></span>
+                  </div>
+                </div>
+                <div class="ox-px-note ox-mono" data-pixel-note>Bounds locked · 48B node</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== NETMOCK ENGINE HERO ===== -->
+    <section class="ox-section ox-reveal" aria-label="oxium NetMock MITM proxy engine">
+      <div class="ox-wrap">
+        <div class="ox-nm-hero">
+          <div class="ox-nm-copy">
+            <span class="ox-eyebrow">oxium-netmock · Embedded MITM Proxy</span>
+            <h2>Control every byte between app and backend.</h2>
+            <p class="ox-muted ox-nm-lead">
+              Each parallel worker binds an isolated Rust TLS proxy — stub <strong>HTTP</strong> retries, match{' '}
+              <strong>GraphQL</strong> operations, script <strong>WebSocket</strong> frames, and simulate{' '}
+              <strong>slow 3G, packet loss, or offline</strong> right from <code>oxium.toml</code>.
+            </p>
+
+            <div class="ox-nm-metrics">
+              <div class="ox-nm-metric">
+                <strong>HTTP · WS · GQL</strong>
+                <span>one isolated listener</span>
+              </div>
+              <div class="ox-nm-metric">
+                <strong>599</strong>
+                <span>hermetic leak block</span>
+              </div>
+              <div class="ox-nm-metric">
+                <strong>6 presets</strong>
+                <span>per-device throttling</span>
+              </div>
+            </div>
+
+            <div class="ox-nm-actions">
+              <a class="ox-btn ox-btn-primary" href={`${base}/guides/network-and-wiremock/`}>NetMock Guide →</a>
+              <a class="ox-btn ox-btn-ghost" href={`${base}/device-controls/network-conditions/`}>Network Conditions</a>
+            </div>
+          </div>
+
+          <div class="ox-nm-console" aria-label="Interactive NetMock traffic inspector">
+            <div class="ox-nm-bar">
+              <div class="ox-nm-tabs" role="tablist" aria-label="NetMock protocol view">
+                <button type="button" class="ox-nm-tab is-active" data-nm-tab="https" role="tab" aria-selected="true">HTTP</button>
+                <button type="button" class="ox-nm-tab" data-nm-tab="graphql" role="tab" aria-selected="false">GraphQL</button>
+                <button type="button" class="ox-nm-tab" data-nm-tab="ws" role="tab" aria-selected="false">WebSocket</button>
+                <button type="button" class="ox-nm-tab" data-nm-tab="conditions" role="tab" aria-selected="false">Conditions</button>
+              </div>
+              <span class="ox-mono ox-nm-mode" data-nm-mode-badge>HERMETIC</span>
+            </div>
+
+            <div class="ox-nm-pipeline" aria-hidden="true">
+              <div class="ox-nm-node">
+                <span class="ox-nm-dot is-cyan"></span>
+                <span>App (TLS)</span>
+              </div>
+              <div class="ox-nm-wire"><span class="ox-nm-wire-label ox-mono" data-nm-wire-label>TLS MITM</span></div>
+              <div class="ox-nm-node ox-nm-node-core">
+                <span class="ox-nm-dot is-accent"></span>
+                <span>oxium-netmock</span>
+              </div>
+              <div class="ox-nm-wire"><span class="ox-nm-wire-label ox-mono" data-nm-route-label>WireMockStore</span></div>
+              <div class="ox-nm-node">
+                <span class="ox-nm-dot is-emerald"></span>
+                <span data-nm-dest-label>Stub / 599</span>
+              </div>
+            </div>
+
+            <!-- Panel: HTTPS -->
+            <div class="ox-nm-panel" data-nm-panel="https">
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-post">POST</span>
+                <span class="ox-nm-path ox-mono">/v2/payments</span>
+                <span class="ox-nm-pill is-warn ox-mono">503 → 200</span>
+                <span class="ox-nm-meta ox-mono">retry seq</span>
+              </div>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-get">GET</span>
+                <span class="ox-nm-path ox-mono">/v1/profile</span>
+                <span class="ox-nm-pill is-ok ox-mono">200 STUB</span>
+                <span class="ox-nm-meta ox-mono">0.4 ms</span>
+              </div>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-get">GET</span>
+                <span class="ox-nm-path ox-mono">/v2/analytics/leak</span>
+                <span class="ox-nm-pill is-err ox-mono">599 BLOCK</span>
+                <span class="ox-nm-meta ox-mono">stub hint</span>
+              </div>
+              <pre class="ox-nm-code"><code>&#123;
+  "request":  &#123; "method": "POST", "urlPath": "/v2/payments" &#125;,
+  "responseSequence": [
+    &#123; "status": 503, "jsonBody": &#123; "retryable": true &#125; &#125;,
+    &#123; "status": 200, "jsonBody": &#123; "status": "CONFIRMED" &#125; &#125;
+  ]
+&#125;</code></pre>
+            </div>
+
+            <!-- Panel: GraphQL -->
+            <div class="ox-nm-panel" data-nm-panel="graphql" hidden>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-gql">GQL</span>
+                <span class="ox-nm-path ox-mono">query GetUser</span>
+                <span class="ox-nm-pill is-ok ox-mono">200 STUB</span>
+                <span class="ox-nm-meta ox-mono">root: user</span>
+              </div>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-gql">GQL</span>
+                <span class="ox-nm-path ox-mono">mutation UpdateName</span>
+                <span class="ox-nm-pill is-ok ox-mono">JSONPath</span>
+                <span class="ox-nm-meta ox-mono">$.operationName</span>
+              </div>
+              <pre class="ox-nm-code"><code>&#123;
+  "request": &#123;
+    "method": "POST",
+    "urlPath": "/graphql",
+    "graphql": &#123;
+      "operationType": "query",
+      "operationName": "GetUser",
+      "rootField": "user",
+      "variables": &#123; "id": "42" &#125;
+    &#125;
+  &#125;
+&#125;</code></pre>
+              <p class="ox-nm-foot ox-mono">Ignores comments, commas &amp; block strings · resolves field aliases · supports GET &amp; batch POST</p>
+            </div>
+
+            <!-- Panel: WebSocket -->
+            <div class="ox-nm-panel" data-nm-panel="ws" hidden>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-ws">WSS</span>
+                <span class="ox-nm-path ox-mono">wss://realtime.bank/v1/stream</span>
+                <span class="ox-nm-pill is-cyan ox-mono">101 OPEN</span>
+                <span class="ox-nm-meta ox-mono">idle-safe</span>
+              </div>
+              <div class="ox-nm-frames ox-mono">
+                <div class="ox-nm-frame is-in"><span>←</span><code>&#123;"event":"WELCOME"&#125;</code><span>pre-connect push</span></div>
+                <div class="ox-nm-frame is-out"><span>→</span><code>&#123;"cmd":"SUBSCRIBE"&#125;</code><span>client frame</span></div>
+                <div class="ox-nm-frame is-in"><span>←</span><code>&#123;"event":"SUBSCRIBED"&#125;</code><span>auto-reply</span></div>
+                <div class="ox-nm-frame is-in"><span>←</span><code>&#123;"price":104.5&#125;</code><span>live push</span></div>
+              </div>
+              <p class="ox-nm-foot ox-mono">Upgraded sockets bypass HTTP in_flight quiescence so streams never stall UI taps.</p>
+            </div>
+
+            <!-- Panel: Conditions -->
+            <div class="ox-nm-panel" data-nm-panel="conditions" hidden>
+              <div class="ox-nm-presets" role="group" aria-label="Network simulation preset">
+                <button type="button" class="ox-nm-preset" data-nm-preset="normal">Normal</button>
+                <button type="button" class="ox-nm-preset" data-nm-preset="edge">Edge</button>
+                <button type="button" class="ox-nm-preset is-active" data-nm-preset="slow_3g">Slow 3G</button>
+                <button type="button" class="ox-nm-preset" data-nm-preset="fast_3g">Fast 3G</button>
+                <button type="button" class="ox-nm-preset" data-nm-preset="lossy">Lossy</button>
+                <button type="button" class="ox-nm-preset" data-nm-preset="offline">Offline</button>
+              </div>
+
+              <div class="ox-nm-gauges">
+                <div class="ox-nm-gauge">
+                  <div class="ox-nm-gauge-head"><span>Latency</span><strong class="ox-mono" data-nm-lat>250 ms</strong></div>
+                  <div class="ox-nm-track"><div class="ox-nm-fill is-amber" data-nm-lat-bar style="width: 62%"></div></div>
+                </div>
+                <div class="ox-nm-gauge">
+                  <div class="ox-nm-gauge-head"><span>Down / Up</span><strong class="ox-mono" data-nm-bw>500 / 250 kbps</strong></div>
+                  <div class="ox-nm-track"><div class="ox-nm-fill is-cyan" data-nm-bw-bar style="width: 32%"></div></div>
+                </div>
+                <div class="ox-nm-gauge">
+                  <div class="ox-nm-gauge-head"><span>Packet Loss</span><strong class="ox-mono" data-nm-loss>2%</strong></div>
+                  <div class="ox-nm-track"><div class="ox-nm-fill is-err" data-nm-loss-bar style="width: 2%"></div></div>
+                </div>
+              </div>
+
+              <pre class="ox-nm-code"><code data-nm-toml>[network]
+conditions_preset = "slow_3g"</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== AGENTIC & MCP HERO ===== -->
+    <section class="ox-section ox-reveal" aria-label="Agentic testing and MCP integration">
+      <div class="ox-wrap">
+        <div class="ox-mcp-hero">
+          <div class="ox-mcp-copy">
+            <span class="ox-eyebrow">Agentic &amp; MCP · Built In</span>
+            <h2>Built for AI agents that verify real apps.</h2>
+            <p class="ox-muted ox-mcp-lead">
+              Connect <strong>Claude Code</strong>, <strong>Cursor</strong>, or <strong>Antigravity</strong> directly to{' '}
+              <code>oxium mcp</code>. Agents read compact UI arenas instead of 40k-token XML dumps, stub HTTPS retries,
+              batch actions in one turn, and export clean <code>pytest</code> or <code>Vitest</code> specs.
+            </p>
+
+            <div class="ox-mcp-stats">
+              <div class="ox-mcp-stat">
+                <strong>~20×</strong>
+                <span>fewer tokens per screen</span>
+              </div>
+              <div class="ox-mcp-stat">
+                <strong>17</strong>
+                <span>built-in MCP tools</span>
+              </div>
+              <div class="ox-mcp-stat">
+                <strong>&lt;5 ms</strong>
+                <span>live arena reads</span>
+              </div>
+            </div>
+
+            <div class="ox-mcp-clients" aria-label="Compatible MCP clients">
+              <span>Claude Code</span>
+              <span>Cursor</span>
+              <span>Antigravity</span>
+              <span>Any stdio MCP</span>
+            </div>
+
+            <div class="ox-mcp-actions">
+              <a class="ox-btn ox-btn-primary" href={`${base}/agentic-mcp/`}>Explore MCP Guide →</a>
+              <a class="ox-btn ox-btn-ghost" href={`${base}/mcp/token-efficiency/`}>Token Efficiency</a>
+            </div>
+          </div>
+
+          <div class="ox-mcp-visual">
+            <div class="ox-mcp-card">
+              <div class="ox-mcp-card-head">
+                <span class="ox-mono ox-mcp-cmd">$ oxium mcp --profile core</span>
+                <div class="ox-seg" role="tablist" aria-label="MCP payload mode">
+                  <button type="button" class="ox-seg-btn is-active" data-mcp-mode="oxium" role="tab" aria-selected="true">oxium mcp</button>
+                  <button type="button" class="ox-seg-btn" data-mcp-mode="xml" role="tab" aria-selected="false">Raw XML</button>
+                </div>
+              </div>
+
+              <div class="ox-mcp-meter">
+                <div class="ox-mcp-meter-row">
+                  <span data-mcp-label>Compact FlatUiNode JSON</span>
+                  <strong class="ox-mono" data-mcp-tokens>~1,100 tokens</strong>
+                </div>
+                <div class="ox-mcp-track">
+                  <div class="ox-mcp-fill is-fast" data-mcp-bar style="width: 6%"></div>
+                </div>
+              </div>
+
+              <div class="ox-mcp-compare-note" data-mcp-note>
+                Saves ~95% of your context window per step — keeping long multi-screen debug sessions fast and cheap.
+              </div>
+
+              <ol class="ox-mcp-loop" aria-label="Agentic workflow">
+                <li>
+                  <span class="ox-loop-step">01</span>
+                  <div><strong>Inspect UI</strong><span>Compact selector snapshot (&lt;5 ms)</span></div>
+                </li>
+                <li>
+                  <span class="ox-loop-step">02</span>
+                  <div><strong>Stub Network</strong><span>Inject 503 → 200 retry via NetMock</span></div>
+                </li>
+                <li>
+                  <span class="ox-loop-step">03</span>
+                  <div><strong>Batch Actions</strong><span>Up to 100 steps in 1 agent turn</span></div>
+                </li>
+                <li>
+                  <span class="ox-loop-step">04</span>
+                  <div><strong>Export Spec</strong><span>Verified pytest or Vitest file</span></div>
+                </li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== INTERACTIVE EXECUTION TIME COMPARISON ===== -->
+    <section class="ox-section ox-reveal" aria-label="Execution time comparison">
+      <div class="ox-wrap">
+        <div class="ox-panel ox-exec-card">
+          <div class="ox-exec-head">
+            <div>
+              <span class="ox-eyebrow">Head-to-Head · Android API 34</span>
+              <h2>Execution Time Comparison</h2>
+              <p class="ox-muted">Same 15-step native app flow, median of 3 isolated runs. Lower is better.</p>
+            </div>
+            <div class="ox-exec-controls">
+              <div class="ox-seg" role="tablist" aria-label="Benchmark metric">
+                <button type="button" class="ox-seg-btn is-active" data-exec-metric="totalMs" role="tab" aria-selected="true">Total</button>
+                <button type="button" class="ox-seg-btn" data-exec-metric="flowMs" role="tab" aria-selected="false">Flow Only</button>
+                <button type="button" class="ox-seg-btn" data-exec-metric="startupMs" role="tab" aria-selected="false">Startup</button>
+              </div>
+              <button type="button" class="ox-toggle-btn" data-exec-log aria-pressed="false">Log scale</button>
+            </div>
+          </div>
+
+          <div id="ox-exec-bars" class="ox-exec-bars" aria-live="polite"></div>
+
+          <div class="ox-exec-foot">
+            <span class="ox-muted" id="ox-exec-note">
+              <strong>Total wall-clock per run</strong> — oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
+            </span>
+            <a class="ox-inline-link" href={`${base}/benchmarks/`}>Full benchmark dashboard →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== ARCHITECTURE HERO DIAGRAM ===== -->
     <section class="ox-section ox-reveal" aria-label="oxium system architecture diagram">
       <div class="ox-wrap">
@@ -400,269 +968,6 @@ const docCards = [
       </div>
     </section>
 
-    <!-- ===== INTERACTIVE EXECUTION TIME COMPARISON ===== -->
-    <section class="ox-section ox-reveal" aria-label="Execution time comparison">
-      <div class="ox-wrap">
-        <div class="ox-panel ox-exec-card">
-          <div class="ox-exec-head">
-            <div>
-              <span class="ox-eyebrow">Head-to-Head · Android API 34</span>
-              <h2>Execution Time Comparison</h2>
-              <p class="ox-muted">Same 15-step native app flow, median of 3 isolated runs. Lower is better.</p>
-            </div>
-            <div class="ox-exec-controls">
-              <div class="ox-seg" role="tablist" aria-label="Benchmark metric">
-                <button type="button" class="ox-seg-btn is-active" data-exec-metric="totalMs" role="tab" aria-selected="true">Total</button>
-                <button type="button" class="ox-seg-btn" data-exec-metric="flowMs" role="tab" aria-selected="false">Flow Only</button>
-                <button type="button" class="ox-seg-btn" data-exec-metric="startupMs" role="tab" aria-selected="false">Startup</button>
-              </div>
-              <button type="button" class="ox-toggle-btn" data-exec-log aria-pressed="false">Log scale</button>
-            </div>
-          </div>
-
-          <div id="ox-exec-bars" class="ox-exec-bars" aria-live="polite"></div>
-
-          <div class="ox-exec-foot">
-            <span class="ox-muted" id="ox-exec-note">
-              <strong>Total wall-clock per run</strong> — oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
-            </span>
-            <a class="ox-inline-link" href={`${base}/benchmarks/`}>Full benchmark dashboard →</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== INTERACTIVE LAB: 48-BYTE WIRE INSPECTOR + QUIESCENCE SIM ===== -->
-    <section class="ox-section ox-reveal" aria-label="Interactive protocol inspector and quiescence simulator">
-      <div class="ox-wrap">
-        <div class="ox-section-head">
-          <span class="ox-eyebrow">Interactive Lab</span>
-          <h2>Inspect the wire format &amp; quiescence gate.</h2>
-          <p class="ox-muted">
-            Hover or click any field in the exact 48-byte <code>FlatUiNode</code> record from
-            <code>crates/oxium-protocol/src/arena.rs</code>, or trigger a live UI mutation to watch the 3-frame XXH3 lock.
-          </p>
-        </div>
-
-        <div class="ox-lab-grid">
-          <!-- 48-Byte Wire Frame Inspector -->
-          <div class="ox-panel ox-wire-lab">
-            <div class="ox-lab-head">
-              <span class="ox-eyebrow">FlatUiNode · 48 Bytes · Little-Endian</span>
-              <span class="ox-lab-pill">#[repr(C)] · 0 padding</span>
-            </div>
-
-            <div class="ox-byte-grid" role="group" aria-label="FlatUiNode byte layout">
-              <button type="button" class="ox-byte-cell is-tree is-active" data-field="parent_idx" style="grid-column: span 4">
-                <span class="ox-bc-off">0..4</span>
-                <strong>parent_idx</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-tree" data-field="first_child_idx" style="grid-column: span 4">
-                <span class="ox-bc-off">4..8</span>
-                <strong>first_child</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-tree" data-field="next_sibling_idx" style="grid-column: span 4">
-                <span class="ox-bc-off">8..12</span>
-                <strong>next_sibling</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-
-              <button type="button" class="ox-byte-cell is-state" data-field="flags" style="grid-column: span 3">
-                <span class="ox-bc-off">12..16</span>
-                <strong>flags</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-state" data-field="role" style="grid-column: span 2">
-                <span class="ox-bc-off">16..18</span>
-                <strong>role</strong>
-                <span class="ox-bc-type">u16</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-state" data-field="window_layer" style="grid-column: span 2">
-                <span class="ox-bc-off">18</span>
-                <strong>layer</strong>
-                <span class="ox-bc-type">u8</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-state" data-field="opacity_q8" style="grid-column: span 1">
-                <span class="ox-bc-off">19</span>
-                <strong>α</strong>
-                <span class="ox-bc-type">u8</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-geom" data-field="bounds" style="grid-column: span 4">
-                <span class="ox-bc-off">20..28</span>
-                <strong>bounds (RectI16)</strong>
-                <span class="ox-bc-type">i16 × 4</span>
-              </button>
-
-              <button type="button" class="ox-byte-cell is-str" data-field="test_id_str" style="grid-column: span 3">
-                <span class="ox-bc-off">28..32</span>
-                <strong>test_id</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-str" data-field="label_str" style="grid-column: span 3">
-                <span class="ox-bc-off">32..36</span>
-                <strong>label</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-str" data-field="text_str" style="grid-column: span 3">
-                <span class="ox-bc-off">36..40</span>
-                <strong>text</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-str" data-field="placeholder_str" style="grid-column: span 3">
-                <span class="ox-bc-off">40..44</span>
-                <strong>placeholder</strong>
-                <span class="ox-bc-type">u32</span>
-              </button>
-              <button type="button" class="ox-byte-cell is-str" data-field="native_class_str" style="grid-column: span 12">
-                <span class="ox-bc-off">44..48</span>
-                <strong>native_class_str</strong>
-                <span class="ox-bc-type">u32 · interned string pool offset</span>
-              </button>
-            </div>
-
-            <div class="ox-byte-readout" data-wire-readout aria-live="polite">
-              <div class="ox-br-top">
-                <code data-wire-name>parent_idx: u32</code>
-                <span class="ox-mono" data-wire-range>bytes 0..4 (4B)</span>
-              </div>
-              <p data-wire-desc>
-                Dense arena index of this node's parent — zero pointers, zero heap indirection, trivial O(1) tree walks.
-              </p>
-            </div>
-          </div>
-
-          <!-- Quiescence Gate Simulator -->
-          <div class="ox-panel ox-quiesce-lab">
-            <div class="ox-lab-head">
-              <span class="ox-eyebrow">XXH3 Quiescence Gate</span>
-              <span class="ox-q-badge is-idle" data-q-state>QUIESCENT</span>
-            </div>
-
-            <p class="ox-muted ox-q-intro">
-              Instead of guessing with <code>sleep(1000)</code>, oxium hashes consecutive UI snapshots with XXH3 and fires atomic actions only after <strong>3 identical idle frames</strong>.
-            </p>
-
-            <div class="ox-q-frames" aria-label="Last 3 frame hashes">
-              <div class="ox-q-slot is-match" data-q-slot="0">
-                <span class="ox-q-label">FRAME T-2</span>
-                <code data-q-hash="0">0x8a3f…c21d</code>
-              </div>
-              <div class="ox-q-slot is-match" data-q-slot="1">
-                <span class="ox-q-label">FRAME T-1</span>
-                <code data-q-hash="1">0x8a3f…c21d</code>
-              </div>
-              <div class="ox-q-slot is-match" data-q-slot="2">
-                <span class="ox-q-label">FRAME T</span>
-                <code data-q-hash="2">0x8a3f…c21d</code>
-              </div>
-            </div>
-
-            <div class="ox-q-meter">
-              <div class="ox-q-bar" data-q-bar style="width: 100%"></div>
-            </div>
-
-            <div class="ox-q-actions">
-              <button type="button" class="ox-btn ox-btn-primary" data-q-trigger>
-                Trigger UI Mutation
-              </button>
-              <span class="ox-mono ox-q-log" data-q-log>3/3 identical · tap() unlocked</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== AGENTIC & MCP HERO ===== -->
-    <section class="ox-section ox-reveal" aria-label="Agentic testing and MCP integration">
-      <div class="ox-wrap">
-        <div class="ox-mcp-hero">
-          <div class="ox-mcp-copy">
-            <span class="ox-eyebrow">Agentic &amp; MCP · Built In</span>
-            <h2>Built for AI agents that verify real apps.</h2>
-            <p class="ox-muted ox-mcp-lead">
-              Connect <strong>Claude Code</strong>, <strong>Cursor</strong>, or <strong>Antigravity</strong> directly to{' '}
-              <code>oxium mcp</code>. Agents read compact UI arenas instead of 40k-token XML dumps, stub HTTPS retries,
-              batch actions in one turn, and export clean <code>pytest</code> or <code>Vitest</code> specs.
-            </p>
-
-            <div class="ox-mcp-stats">
-              <div class="ox-mcp-stat">
-                <strong>~20×</strong>
-                <span>fewer tokens per screen</span>
-              </div>
-              <div class="ox-mcp-stat">
-                <strong>17</strong>
-                <span>built-in MCP tools</span>
-              </div>
-              <div class="ox-mcp-stat">
-                <strong>&lt;5 ms</strong>
-                <span>live arena reads</span>
-              </div>
-            </div>
-
-            <div class="ox-mcp-clients" aria-label="Compatible MCP clients">
-              <span>Claude Code</span>
-              <span>Cursor</span>
-              <span>Antigravity</span>
-              <span>Any stdio MCP</span>
-            </div>
-
-            <div class="ox-mcp-actions">
-              <a class="ox-btn ox-btn-primary" href={`${base}/agentic-mcp/`}>Explore MCP Guide →</a>
-              <a class="ox-btn ox-btn-ghost" href={`${base}/mcp/token-efficiency/`}>Token Efficiency</a>
-            </div>
-          </div>
-
-          <div class="ox-mcp-visual">
-            <div class="ox-mcp-card">
-              <div class="ox-mcp-card-head">
-                <span class="ox-mono ox-mcp-cmd">$ oxium mcp --profile core</span>
-                <div class="ox-seg" role="tablist" aria-label="MCP payload mode">
-                  <button type="button" class="ox-seg-btn is-active" data-mcp-mode="oxium" role="tab" aria-selected="true">oxium mcp</button>
-                  <button type="button" class="ox-seg-btn" data-mcp-mode="xml" role="tab" aria-selected="false">Raw XML</button>
-                </div>
-              </div>
-
-              <div class="ox-mcp-meter">
-                <div class="ox-mcp-meter-row">
-                  <span data-mcp-label>Compact FlatUiNode JSON</span>
-                  <strong class="ox-mono" data-mcp-tokens>~1,100 tokens</strong>
-                </div>
-                <div class="ox-mcp-track">
-                  <div class="ox-mcp-fill is-fast" data-mcp-bar style="width: 6%"></div>
-                </div>
-              </div>
-
-              <div class="ox-mcp-compare-note" data-mcp-note>
-                Saves ~95% of your context window per step — keeping long multi-screen debug sessions fast and cheap.
-              </div>
-
-              <ol class="ox-mcp-loop" aria-label="Agentic workflow">
-                <li>
-                  <span class="ox-loop-step">01</span>
-                  <div><strong>Inspect UI</strong><span>Compact selector snapshot (&lt;5 ms)</span></div>
-                </li>
-                <li>
-                  <span class="ox-loop-step">02</span>
-                  <div><strong>Stub Network</strong><span>Inject 503 → 200 retry via NetMock</span></div>
-                </li>
-                <li>
-                  <span class="ox-loop-step">03</span>
-                  <div><strong>Batch Actions</strong><span>Up to 100 steps in 1 agent turn</span></div>
-                </li>
-                <li>
-                  <span class="ox-loop-step">04</span>
-                  <div><strong>Export Spec</strong><span>Verified pytest or Vitest file</span></div>
-                </li>
-              </ol>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- ===== PILLARS BENTO ===== -->
     <section class="ox-section ox-reveal" aria-label="Core capabilities">
       <div class="ox-wrap">
@@ -710,81 +1015,6 @@ const docCards = [
               </a>
             ))
           }
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== SUPPORTED PLATFORMS CAROUSEL ===== -->
-    <section class="ox-section ox-reveal" aria-label="Supported platforms carousel">
-      <div class="ox-wrap">
-        <div class="ox-plat-head">
-          <div>
-            <span class="ox-eyebrow">Coverage</span>
-            <h2>Supported Platforms</h2>
-            <p class="ox-muted">One test suite and 48-byte binary protocol across phones, watches, TVs, and CI loopbacks.</p>
-          </div>
-          <div class="ox-car-controls">
-            <button type="button" class="ox-car-btn" data-car-prev aria-label="Previous platform">←</button>
-            <button type="button" class="ox-car-btn" data-car-next aria-label="Next platform">→</button>
-            <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
-          </div>
-        </div>
-
-        <div class="ox-car-track" data-car-track role="region" aria-label="Platform cards carousel" tabindex="0">
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon is-phone" aria-hidden="true"><span></span></span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Android</h3>
-            <code class="ox-pc-floor">API 28+ → 18 Beta 2</code>
-            <p>Emulators &amp; physical USB/wireless devices via <code>app_process</code> (UID 2000) and Conscrypt APEX CA overlay.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon is-iphone" aria-hidden="true"><span></span></span>
-              <span class="ox-pc-status is-ok">Simulator verified</span>
-            </div>
-            <h3>iOS</h3>
-            <code class="ox-pc-floor">iOS 16+ · Swift 6</code>
-            <p>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>) with zero-prompt root cert trust.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon is-watch" aria-hidden="true"><span></span></span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Wear OS</h3>
-            <code class="ox-pc-floor">API 28+ · 466×466</code>
-            <p>Verified on OnePlus Watch over ADB with <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, and swipe clamping.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon is-tv" aria-hidden="true"><span></span></span>
-              <span class="ox-pc-status is-info">Supported</span>
-            </div>
-            <h3>Android TV</h3>
-            <code class="ox-pc-floor">API 28+ · D-Pad</code>
-            <p>Emulators &amp; Google TV over ADB with remote/media keys, long-press, and <code>focus_with_dpad</code> helpers.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
-
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon is-virtual" aria-hidden="true"><span></span></span>
-              <span class="ox-pc-status is-ok">Always ready</span>
-            </div>
-            <h3>Virtual Loopback</h3>
-            <code class="ox-pc-floor">Any host · 0.4 ms</code>
-            <p>In-process Rust engine with full NetMock proxy parity — run CI smoke tests and MCP demos with zero emulators.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
         </div>
       </div>
     </section>
@@ -1683,6 +1913,84 @@ const docCards = [
   }
 
   /* ===== Interactive Lab: 48B Wire Inspector & Quiescence Simulator ===== */
+  .ox-phone-shell {
+    position: relative;
+    padding: 0 4px;
+  }
+
+  .ox-phone-btn-vol {
+    position: absolute;
+    left: 0;
+    top: 86px;
+    width: 3px;
+    height: 28px;
+    border-radius: 2px 0 0 2px;
+    background: #3f3f46;
+    box-shadow: 0 38px 0 #3f3f46, 0 -28px 0 0 #3f3f46;
+  }
+
+  .ox-phone-btn-pwr {
+    position: absolute;
+    right: 0;
+    top: 108px;
+    width: 3px;
+    height: 44px;
+    border-radius: 0 2px 2px 0;
+    background: #3f3f46;
+  }
+
+  .ox-phone-bezel {
+    position: relative;
+    border-radius: 36px;
+    padding: 10px 10px 12px;
+    background: #0a0a0d;
+    border: 2.5px solid #3f3f46;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    display: flex;
+    flex-direction: column;
+  }
+
+  :root[data-theme='light'] .ox-phone-bezel {
+    background: #ffffff;
+    border-color: #18181b;
+    box-shadow: 0 20px 44px rgba(17, 17, 19, 0.14);
+  }
+
+  .ox-phone-notch {
+    width: 112px;
+    height: 18px;
+    margin: 0 auto 10px;
+    border-radius: 0 0 12px 12px;
+    background: #27272a;
+    position: relative;
+  }
+
+  :root[data-theme='light'] .ox-phone-notch {
+    background: #18181b;
+  }
+
+  .ox-phone-screen {
+    border-radius: 24px;
+    padding: 0.9rem 0.95rem 1rem;
+    background: var(--ox-surface);
+    border: 1px solid var(--ox-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .ox-phone-home {
+    width: 116px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.28);
+    margin: 12px auto 2px;
+  }
+
+  :root[data-theme='light'] .ox-phone-home {
+    background: rgba(17, 17, 19, 0.28);
+  }
+
   .ox-lab-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -1860,6 +2168,260 @@ const docCards = [
     border: 1px solid var(--ox-border);
   }
 
+  .ox-q-split {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .ox-q-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-width: 0;
+  }
+
+  /* Pixel Phone Preview */
+  .ox-pixel {
+    position: relative;
+    width: 100%;
+    max-width: 248px;
+    margin: 0 auto;
+    border-radius: 24px;
+    padding: 8px 8px 10px;
+    background: #0a0a0d;
+    border: 2px solid #2b2b34;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .ox-pixel-cam {
+    position: absolute;
+    top: 13px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #1b1b22;
+    border: 1px solid #32323d;
+    z-index: 2;
+  }
+
+  .ox-pixel-status {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.56rem;
+    color: var(--ox-ink-dim);
+    padding: 2px 6px 0;
+  }
+
+  .ox-pixel-icons { letter-spacing: 0.02em; }
+
+  .ox-pixel-screen {
+    border-radius: 16px;
+    background: linear-gradient(180deg, #131318 0%, #0e0e12 100%);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 12px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-height: 204px;
+  }
+
+  .ox-px-header {
+    font-family: var(--ox-font-display);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--ox-ink);
+    letter-spacing: -0.02em;
+  }
+
+  /* Compact Live Target Preview */
+  .ox-pixel.ox-px-inline {
+    position: relative;
+    width: 100%;
+    max-width: none;
+    margin: 0.25rem 0 0;
+    border-radius: 0.85rem;
+    padding: 0.85rem 0.9rem 0.7rem;
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .ox-px-inline-screen {
+    border-radius: 0.6rem;
+    background: transparent;
+    border: none;
+    padding: 0.25rem 0 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.85rem;
+    align-items: center;
+  }
+
+  .ox-px-inline .ox-px-target {
+    margin-top: 0;
+  }
+
+  .ox-px-inline.is-mutating .ox-px-target {
+    transform: translateY(-6px);
+  }
+
+  @media (max-width: 560px) {
+    .ox-px-inline-screen { grid-template-columns: 1fr; }
+  }
+
+  .ox-px-card {
+    border-radius: 9px;
+    padding: 7px 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .ox-px-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.66rem;
+    color: var(--ox-ink);
+  }
+
+  .ox-px-sub {
+    font-size: 0.55rem;
+    color: var(--ox-ink-dim);
+    margin-top: 2px;
+  }
+
+  .ox-px-target {
+    position: relative;
+    margin-top: auto;
+    padding: 4px;
+    border-radius: 10px;
+    border: 1px dashed rgba(34, 211, 238, 0.6);
+    background: rgba(34, 211, 238, 0.06);
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background 180ms ease;
+  }
+
+  .ox-pixel.is-mutating .ox-px-target {
+    transform: translateY(-22px);
+    border-color: rgba(245, 158, 11, 0.85);
+    background: rgba(245, 158, 11, 0.1);
+  }
+
+  .ox-pixel.is-locked .ox-px-target {
+    border-style: solid;
+    border-color: rgba(16, 185, 129, 0.85);
+    background: rgba(16, 185, 129, 0.09);
+  }
+
+  .ox-px-tag {
+    position: absolute;
+    top: -12px;
+    left: 4px;
+    font-size: 0.5rem;
+    line-height: 1;
+    color: #22d3ee;
+    background: #0d1216;
+    border: 1px solid rgba(34, 211, 238, 0.45);
+    padding: 2px 4px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .ox-pixel.is-mutating .ox-px-tag {
+    color: #f59e0b;
+    border-color: rgba(245, 158, 11, 0.55);
+  }
+
+  .ox-pixel.is-locked .ox-px-tag {
+    color: #10b981;
+    border-color: rgba(16, 185, 129, 0.55);
+  }
+
+  .ox-px-btn {
+    width: 100%;
+    border: none;
+    border-radius: 7px;
+    padding: 7px 6px;
+    background: var(--ox-accent);
+    color: #fff;
+    font-family: var(--ox-font-sans);
+    font-size: 0.66rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    pointer-events: none;
+  }
+
+  .ox-px-spinner {
+    display: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
+    animation: ox-px-spin 0.65s linear infinite;
+  }
+
+  .ox-pixel.is-mutating .ox-px-spinner { display: inline-block; }
+
+  @keyframes ox-px-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .ox-px-ripple {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    border: 2px solid #10b981;
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .ox-pixel.is-tapped .ox-px-ripple {
+    animation: ox-px-tap 520ms ease-out forwards;
+  }
+
+  @keyframes ox-px-tap {
+    0% { transform: translate(-50%, -50%) scale(0.4); opacity: 0.95; }
+    100% { transform: translate(-50%, -50%) scale(4.2); opacity: 0; }
+  }
+
+  .ox-px-note {
+    font-size: 0.52rem;
+    color: var(--ox-ink-dim);
+    text-align: center;
+  }
+
+  .ox-pixel-nav {
+    width: 52px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 2px auto 0;
+  }
+
+  @media (max-width: 680px) {
+    .ox-q-split { grid-template-columns: 1fr; }
+    .ox-pixel { width: 190px; }
+  }
+
   .ox-q-frames {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1955,9 +2517,358 @@ const docCards = [
   }
 
   @media (max-width: 960px) {
-    .ox-lab-grid {
+  .ox-lab-grid {
       grid-template-columns: 1fr;
     }
+  }
+
+  /* ===== NetMock Engine Hero ===== */
+  .ox-nm-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
+    gap: 2.4rem;
+    align-items: center;
+  }
+
+  .ox-nm-copy h2 {
+    margin: 0.65rem 0 0.9rem;
+    font-size: clamp(1.85rem, 3.2vw, 2.55rem);
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+  }
+
+  .ox-nm-lead {
+    font-size: 1rem;
+    line-height: 1.62;
+    margin: 0 0 1.4rem;
+    max-width: 52ch;
+  }
+
+  .ox-nm-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+    padding: 1rem 0;
+    margin: 0 0 1.35rem;
+    border-top: 1px solid var(--ox-border);
+    border-bottom: 1px solid var(--ox-border);
+  }
+
+  .ox-nm-metric strong {
+    display: block;
+    font-family: var(--ox-font-display);
+    font-size: 1.08rem;
+    color: var(--ox-ink);
+    letter-spacing: -0.02em;
+  }
+
+  .ox-nm-metric span {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--ox-ink-dim);
+    margin-top: 0.15rem;
+  }
+
+  .ox-nm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+  }
+
+  .ox-nm-console {
+    background: var(--ox-surface);
+    border: 1px solid var(--ox-border-strong);
+    border-radius: 1rem;
+    overflow: hidden;
+  }
+
+  .ox-nm-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    background: var(--ox-surface-2);
+    border-bottom: 1px solid var(--ox-border);
+    flex-wrap: wrap;
+  }
+
+  .ox-nm-tabs {
+    display: flex;
+    gap: 0.25rem;
+    flex-wrap: wrap;
+  }
+
+  .ox-nm-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ox-ink-muted);
+    font-family: var(--ox-font-sans);
+    font-size: 0.8rem;
+    font-weight: 500;
+    padding: 0.34rem 0.68rem;
+    border-radius: 0.45rem;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+
+  .ox-nm-tab:hover {
+    color: var(--ox-ink);
+    background: var(--ox-surface-hover);
+  }
+
+  .ox-nm-tab.is-active {
+    color: var(--ox-ink);
+    background: var(--ox-surface);
+    border-color: var(--ox-border-strong);
+  }
+
+  .ox-nm-mode {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--ox-accent-bright);
+    padding: 0.2rem 0.5rem;
+    border-radius: 0.35rem;
+    background: var(--ox-accent-soft);
+    border: 1px solid var(--ox-accent-line);
+  }
+
+  .ox-nm-pipeline {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 1.35rem 0.95rem 0.78rem;
+    border-bottom: 1px solid var(--ox-border);
+    font-size: 0.76rem;
+    color: var(--ox-ink-muted);
+    overflow-x: auto;
+  }
+
+  .ox-nm-node {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    white-space: nowrap;
+    padding: 0.25rem 0.55rem;
+    border-radius: 0.45rem;
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    color: var(--ox-ink);
+    font-weight: 500;
+  }
+
+  .ox-nm-node-core {
+    border-color: var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+  }
+
+  .ox-nm-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .ox-nm-dot.is-cyan { background: var(--ox-cyan); }
+  .ox-nm-dot.is-accent { background: var(--ox-accent); }
+  .ox-nm-dot.is-emerald { background: var(--ox-emerald); }
+
+  .ox-nm-wire {
+    flex: 1 1 auto;
+    min-width: 1.5rem;
+    border-top: 1px dashed var(--ox-border-strong);
+    display: flex;
+    justify-content: center;
+    position: relative;
+  }
+
+  .ox-nm-wire-label {
+    position: absolute;
+    top: -1.05rem;
+    font-size: 0.6rem;
+    color: var(--ox-ink-dim);
+    background: var(--ox-surface);
+    padding: 0 0.28rem;
+    white-space: nowrap;
+  }
+
+  .ox-nm-panel {
+    padding: 0.9rem 0.95rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .ox-nm-panel[hidden] {
+    display: none !important;
+  }
+
+  .ox-nm-row {
+    display: grid;
+    grid-template-columns: 3.1rem minmax(0, 1fr) auto auto;
+    gap: 0.6rem;
+    align-items: center;
+    padding: 0.48rem 0.65rem;
+    border-radius: 0.5rem;
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    font-size: 0.78rem;
+  }
+
+  .ox-nm-method {
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .ox-nm-method.is-get { color: var(--ox-cyan); }
+  .ox-nm-method.is-post { color: var(--ox-accent-bright); }
+  .ox-nm-method.is-gql { color: #f472b6; }
+  .ox-nm-method.is-ws { color: var(--ox-emerald); }
+
+  .ox-nm-path {
+    color: var(--ox-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.76rem;
+  }
+
+  .ox-nm-pill {
+    font-size: 0.66rem;
+    font-weight: 600;
+    padding: 0.14rem 0.44rem;
+    border-radius: 0.32rem;
+    white-space: nowrap;
+  }
+  .ox-nm-pill.is-ok { color: var(--ox-emerald); background: var(--ox-emerald-soft); }
+  .ox-nm-pill.is-warn { color: var(--ox-amber); background: rgba(245, 158, 11, 0.13); }
+  .ox-nm-pill.is-err { color: #f87171; background: rgba(239, 68, 68, 0.13); }
+  .ox-nm-pill.is-cyan { color: var(--ox-cyan); background: var(--ox-cyan-soft); }
+
+  .ox-nm-meta {
+    font-size: 0.68rem;
+    color: var(--ox-ink-dim);
+    white-space: nowrap;
+  }
+
+  .ox-nm-code {
+    margin: 0.35rem 0 0;
+    padding: 0.75rem 0.85rem;
+    border-radius: 0.6rem;
+    background: color-mix(in oklab, var(--ox-bg) 88%, var(--ox-surface-2));
+    border: 1px solid var(--ox-border);
+    font-family: var(--ox-font-mono);
+    font-size: 0.74rem;
+    line-height: 1.55;
+    color: var(--ox-ink-muted);
+    overflow-x: auto;
+  }
+
+  .ox-nm-foot {
+    margin: 0.25rem 0 0;
+    font-size: 0.7rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-nm-frames {
+    display: flex;
+    flex-direction: column;
+    gap: 0.32rem;
+    margin-top: 0.15rem;
+  }
+
+  .ox-nm-frame {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.4rem 0.62rem;
+    border-radius: 0.45rem;
+    background: color-mix(in oklab, var(--ox-bg) 82%, var(--ox-surface-2));
+    border: 1px solid var(--ox-border);
+    font-size: 0.73rem;
+  }
+
+  .ox-nm-frame.is-in > span:first-child { color: var(--ox-emerald); }
+  .ox-nm-frame.is-out > span:first-child { color: var(--ox-cyan); }
+  .ox-nm-frame > code { color: var(--ox-ink); }
+  .ox-nm-frame > span:last-child { color: var(--ox-ink-dim); font-size: 0.66rem; }
+
+  .ox-nm-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .ox-nm-preset {
+    appearance: none;
+    border: 1px solid var(--ox-border);
+    background: var(--ox-surface-2);
+    color: var(--ox-ink-muted);
+    font-family: var(--ox-font-sans);
+    font-size: 0.76rem;
+    font-weight: 500;
+    padding: 0.3rem 0.62rem;
+    border-radius: 0.42rem;
+    cursor: pointer;
+  }
+
+  .ox-nm-preset:hover { color: var(--ox-ink); border-color: var(--ox-border-strong); }
+  .ox-nm-preset.is-active {
+    color: var(--ox-ink);
+    background: var(--ox-accent-soft);
+    border-color: var(--ox-accent-line);
+  }
+
+  .ox-nm-gauges {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin: 0.2rem 0 0.1rem;
+  }
+
+  .ox-nm-gauge-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.76rem;
+    color: var(--ox-ink-muted);
+    margin-bottom: 0.24rem;
+  }
+
+  .ox-nm-gauge-head strong { color: var(--ox-ink); font-size: 0.74rem; }
+
+  .ox-nm-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    overflow: hidden;
+  }
+
+  .ox-nm-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ox-nm-fill.is-amber { background: var(--ox-amber); }
+  .ox-nm-fill.is-cyan { background: var(--ox-cyan); }
+  .ox-nm-fill.is-err { background: #ef4444; }
+
+  @media (max-width: 1180px) {
+    .ox-nm-wire-label { display: none; }
+    .ox-nm-pipeline { padding: 0.78rem 0.95rem; }
+  }
+  @media (max-width: 960px) {
+    .ox-nm-hero { grid-template-columns: 1fr; gap: 1.6rem; }
+  }
+  @media (max-width: 560px) {
+    .ox-nm-row { grid-template-columns: 2.8rem minmax(0, 1fr) auto; }
+    .ox-nm-meta { display: none; }
+    .ox-nm-metrics { grid-template-columns: 1fr; gap: 0.6rem; }
+    .ox-nm-wire-label { display: none; }
   }
 
   /* ===== Agentic & MCP Hero ===== */
@@ -2418,20 +3329,14 @@ const docCards = [
     width: 44px;
     height: 44px;
     border-radius: 12px;
-    background: var(--ox-bg);
-    border: 1px solid var(--ox-border-strong);
+    background: var(--ox-surface-2);
+    border: 1px solid var(--ox-border);
+    color: var(--ox-ink);
   }
 
-  .ox-pc-icon span {
+  .ox-pc-icon svg {
     display: block;
-    border: 2px solid var(--ox-accent-bright);
   }
-
-  .ox-pc-icon.is-phone span { width: 15px; height: 24px; border-radius: 4px; }
-  .ox-pc-icon.is-iphone span { width: 15px; height: 25px; border-radius: 5px; border-color: var(--ox-cyan); }
-  .ox-pc-icon.is-watch span { width: 20px; height: 20px; border-radius: 50%; border-color: #fb923c; }
-  .ox-pc-icon.is-tv span { width: 26px; height: 17px; border-radius: 3px; border-color: #e4e4e7; }
-  .ox-pc-icon.is-virtual span { width: 22px; height: 18px; border-radius: 4px; border-style: dashed; border-color: var(--ox-emerald); }
 
   .ox-pc-status {
     font-family: var(--ox-font-mono);
@@ -2634,7 +3539,7 @@ const docCards = [
     .ox-byte-cell[data-field='native_class_str'] {
       grid-column: span 6 !important;
     }
-    .ox-q-frames {
+  .ox-q-frames {
       grid-template-columns: 1fr;
     }
     .ox-telemetry-grid {
@@ -2914,6 +3819,25 @@ const docCards = [
         if (nameEl) nameEl.textContent = info.sig;
         if (rangeEl) rangeEl.textContent = info.range;
         if (descEl) descEl.textContent = info.desc;
+        const pxTag = document.querySelector('[data-pixel-tag]');
+        const pxNote = document.querySelector('[data-pixel-note]');
+        const pxLabels = {
+          parent_idx: 'parent_idx: 2',
+          first_child_idx: 'first_child: 5',
+          next_sibling_idx: 'next_sibling: NONE',
+          flags: 'CLICKABLE | ENABLED',
+          role: 'role: Button (3)',
+          window_layer: 'layer: 0 (App)',
+          opacity_q8: 'opacity: 255 (1.0)',
+          bounds: '[28,312,332,368]',
+          test_id_str: 'id: "pay_btn"',
+          label_str: 'label: "Pay $49.99"',
+          text_str: 'text: "Pay $49.99"',
+          placeholder_str: 'placeholder: NONE',
+          native_class_str: 'class: ComposeBtn',
+        };
+        if (pxTag && pxLabels[key]) pxTag.textContent = pxLabels[key];
+        if (pxNote) pxNote.textContent = `${info.range} · live node`;
       };
 
       document.querySelectorAll('.ox-byte-cell').forEach((cell) => {
@@ -2927,6 +3851,10 @@ const docCards = [
       const qState = document.querySelector('[data-q-state]');
       const qBar = document.querySelector('[data-q-bar]');
       const qLog = document.querySelector('[data-q-log]');
+      const pixelEl = document.querySelector('[data-pixel]');
+      const pixelBtnLbl = document.querySelector('[data-pixel-btn-label]');
+      const pixelTag = document.querySelector('[data-pixel-tag]');
+      const pixelNote = document.querySelector('[data-pixel-note]');
       let qRunning = false;
 
       const setSlot = (idx, hash, match) => {
@@ -2955,6 +3883,13 @@ const docCards = [
           }
           if (qBar) qBar.style.width = '18%';
           if (qLog) qLog.textContent = 'Frame hash drifting · waiting…';
+          if (pixelEl) {
+            pixelEl.classList.remove('is-locked', 'is-tapped');
+            pixelEl.classList.add('is-mutating');
+          }
+          if (pixelBtnLbl) pixelBtnLbl.textContent = 'Updating…';
+          if (pixelTag) pixelTag.textContent = 'bounds shifting';
+          if (pixelNote) pixelNote.textContent = 'tap() held back';
           setSlot(0, randHex(), false);
           setSlot(1, randHex(), false);
           setSlot(2, randHex(), false);
@@ -2985,6 +3920,13 @@ const docCards = [
               qState.classList.remove('is-busy');
               qState.classList.add('is-idle');
             }
+            if (pixelEl) {
+              pixelEl.classList.remove('is-mutating');
+              pixelEl.classList.add('is-locked', 'is-tapped');
+            }
+            if (pixelBtnLbl) pixelBtnLbl.textContent = 'Pay $49.99';
+            if (pixelTag) pixelTag.textContent = '3/3 locked · tap!';
+            if (pixelNote) pixelNote.textContent = 'Atomic tap() fired';
             if (qLog) qLog.textContent = '3/3 identical · tap() unlocked!';
             qTrigger.disabled = false;
             qRunning = false;
@@ -3012,6 +3954,68 @@ const docCards = [
         card.style.setProperty('--mx', `${ev.clientX - r.left}px`);
         card.style.setProperty('--my', `${ev.clientY - r.top}px`);
       }, { passive: true });
+
+      // ===== NetMock Console Tabs & Network Condition Presets =====
+      const nmMeta = {
+        https: { badge: 'HERMETIC', route: 'WireMockStore', dest: 'Stub / 599' },
+        graphql: { badge: 'GQL AST', route: 'GraphQlMatcher', dest: 'Stub / JSON' },
+        ws: { badge: 'WSS RELAY', route: 'WsMockChannel', dest: 'Live Stream' },
+        conditions: { badge: 'THROTTLED', route: 'NetworkConditions', dest: 'Paced / 503' },
+      };
+
+      document.querySelectorAll('[data-nm-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const tab = btn.getAttribute('data-nm-tab') || 'https';
+          document.querySelectorAll('[data-nm-tab]').forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          document.querySelectorAll('[data-nm-panel]').forEach((panel) => {
+            const show = panel.getAttribute('data-nm-panel') === tab;
+            if (show) panel.removeAttribute('hidden');
+            else panel.setAttribute('hidden', '');
+          });
+          const m = nmMeta[tab] || nmMeta.https;
+          const badge = document.querySelector('[data-nm-mode-badge]');
+          const route = document.querySelector('[data-nm-route-label]');
+          const dest = document.querySelector('[data-nm-dest-label]');
+          if (badge) badge.textContent = m.badge;
+          if (route) route.textContent = m.route;
+          if (dest) dest.textContent = m.dest;
+        });
+      });
+
+      const nmPresets = {
+        normal: { lat: '0 ms', latW: '0%', bw: 'Uncapped', bwW: '100%', loss: '0%', lossW: '0%', toml: '[network]\nconditions_preset = "normal"' },
+        edge: { lat: '400 ms', latW: '100%', bw: '240 / 120 kbps', bwW: '15%', loss: '0%', lossW: '0%', toml: '[network]\nconditions_preset = "edge"' },
+        slow_3g: { lat: '250 ms', latW: '62%', bw: '500 / 250 kbps', bwW: '32%', loss: '2%', lossW: '2%', toml: '[network]\nconditions_preset = "slow_3g"' },
+        fast_3g: { lat: '120 ms', latW: '30%', bw: '1,600 / 750 kbps', bwW: '68%', loss: '0%', lossW: '0%', toml: '[network]\nconditions_preset = "fast_3g"' },
+        lossy: { lat: '150 ms', latW: '38%', bw: 'Uncapped', bwW: '100%', loss: '15%', lossW: '15%', toml: '[network]\nconditions_preset = "lossy"' },
+        offline: { lat: '503 Offline', latW: '100%', bw: '0 / 0 kbps', bwW: '0%', loss: '100%', lossW: '100%', toml: '[network]\nconditions_preset = "offline"' },
+      };
+
+      document.querySelectorAll('[data-nm-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-nm-preset') || 'slow_3g';
+          const p = nmPresets[key] || nmPresets.slow_3g;
+          document.querySelectorAll('[data-nm-preset]').forEach((b) => b.classList.toggle('is-active', b === btn));
+          const lat = document.querySelector('[data-nm-lat]');
+          const latBar = document.querySelector('[data-nm-lat-bar]');
+          const bw = document.querySelector('[data-nm-bw]');
+          const bwBar = document.querySelector('[data-nm-bw-bar]');
+          const loss = document.querySelector('[data-nm-loss]');
+          const lossBar = document.querySelector('[data-nm-loss-bar]');
+          const toml = document.querySelector('[data-nm-toml]');
+          if (lat) lat.textContent = p.lat;
+          if (latBar) latBar.style.width = p.latW;
+          if (bw) bw.textContent = p.bw;
+          if (bwBar) bwBar.style.width = p.bwW;
+          if (loss) loss.textContent = p.loss;
+          if (lossBar) lossBar.style.width = p.lossW;
+          if (toml) toml.textContent = p.toml;
+        });
+      });
 
       // ===== MCP Token Mode Switcher =====
       const mcpModes = {

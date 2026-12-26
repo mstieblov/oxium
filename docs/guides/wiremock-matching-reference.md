@@ -61,9 +61,41 @@ tests/mocks/
 - `urlPath`: Exact path match (ignoring query string).
 - `urlPattern`: Regex match against full path + query string.
 - `urlPathPattern`: Regex match against path only (e.g., `"/v1/orders/[0-9]+"`).
-- `headers`: Map of header name → `ValueMatcher` (`equalTo`, `contains`, `matches`, `equalToJson`).
+- `headers`: Map of header name → `ValueMatcher` (`equalTo`, `contains`, `matches`, `equalToJson`, `matchesJsonPath`).
 - `queryParameters`: Map of query parameter name → `ValueMatcher`.
-- `bodyPatterns`: Array of `ValueMatcher` objects (`equalTo`, `contains`, `matches`, `equalToJson`) evaluated against the request body.
+- `bodyPatterns`: Array of `ValueMatcher` objects (`equalTo`, `contains`, `matches`, `equalToJson`, `matchesJsonPath`) evaluated against the request body.
+- `graphql`: Spec-aware GraphQL request matcher (`operationType`, `operationName`, `rootField`, `variables`, `queryContains`). Supports `POST` JSON (single & batched arrays), `POST application/graphql`, and `GET` query params, while safely ignoring comments, commas, BOM, strings, block strings, and resolving field aliases (`alias: realField`).
+
+### GraphQL & `matchesJsonPath` Example
+```json
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/graphql",
+    "graphql": {
+      "operationType": "query",
+      "operationName": "GetUser",
+      "rootField": "user",
+      "variables": { "id": "42" }
+    }
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "data": { "user": { "id": "42", "name": "Ada" } }
+    }
+  }
+}
+```
+
+For REST or GraphQL payloads where you only need a single field check, use `matchesJsonPath` inside `bodyPatterns`:
+
+```json
+"bodyPatterns": [
+  { "matchesJsonPath": "$.operationName == 'UpdateName'" },
+  { "matchesJsonPath": "$.variables.items[*].sku == 'B2'" }
+]
+```
 
 ### `response` & `responseSequence`
 - `status`: HTTP status code (default `200`).
