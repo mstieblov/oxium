@@ -129,6 +129,10 @@ jobs:
             lib_name: liboxium_node.dylib
             addon_name: oxium.darwin-arm64.node
             strip_cmd: strip -x
+          - os: windows-latest
+            lib_name: oxium_node.dll
+            addon_name: oxium.win32-x64-msvc.node
+            strip_cmd: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,11 +144,14 @@ jobs:
           shared-key: publish-npm-${{ matrix.os }}
 
       - name: Build stripped release oxium-node addon
+        shell: bash
         run: |
           cargo build --release -p oxium-node
           mkdir -p packages/oxium/native
           cp "target/release/${{ matrix.lib_name }}" "packages/oxium/native/${{ matrix.addon_name }}"
-          ${{ matrix.strip_cmd }} "packages/oxium/native/${{ matrix.addon_name }}"
+          if [[ -n "${{ matrix.strip_cmd }}" ]]; then
+            ${{ matrix.strip_cmd }} "packages/oxium/native/${{ matrix.addon_name }}"
+          fi
           ls -lh "packages/oxium/native/${{ matrix.addon_name }}"
 
       - name: Upload Node.js native addon artifact
@@ -179,6 +186,7 @@ jobs:
           ls -lh packages/oxium/native/
           test -f packages/oxium/native/oxium.linux-x64-gnu.node
           test -f packages/oxium/native/oxium.darwin-arm64.node
+          test -f packages/oxium/native/oxium.win32-x64-msvc.node
 
       - name: Setup Node.js Active LTS for npmjs.org
         uses: ./.github/actions/setup-node
@@ -213,7 +221,7 @@ jobs:
       contents: read
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,14 +236,17 @@ jobs:
         uses: ./.github/actions/setup-python
         with:
           python-version: "3.14"
-          venv-packages: "maturin patchelf"
+          venv-packages: ${{ runner.os == 'Linux' && 'maturin patchelf' || 'maturin' }}
 
       - name: Build abi3 Python wheel & sdist
+        shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           if [[ "${RUNNER_OS_NAME}" == "Linux" ]]; then
             .venv/bin/maturin build --release --sdist --out dist
+          elif [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+            .venv/Scripts/maturin.exe build --release --out dist
           else
             .venv/bin/maturin build --release --out dist
           fi

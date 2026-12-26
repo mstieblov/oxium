@@ -231,7 +231,20 @@ fn is_pid_alive(pid: u32) -> bool {
     {
         Path::new(&format!("/proc/{pid}")).exists()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output()
+            .is_ok_and(|out| {
+                if !out.status.success() {
+                    return false;
+                }
+                let needle = format!("\"{pid}\"");
+                String::from_utf8_lossy(&out.stdout).contains(&needle)
+            })
+    }
+    #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
     {
         std::process::Command::new("kill")
             .args(["-0", &pid.to_string()])

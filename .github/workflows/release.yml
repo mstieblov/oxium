@@ -35,6 +35,12 @@ jobs:
             node_platform: darwin-arm64
             node_lib: liboxium_node.dylib
             strip_cmd: strip -x
+          - os: windows-latest
+            cli_target: x86_64-pc-windows-msvc
+            cli_archive: oxium-cli-windows-x86_64.zip
+            node_platform: win32-x64-msvc
+            node_lib: oxium_node.dll
+            strip_cmd: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,21 +59,28 @@ jobs:
         uses: ./.github/actions/setup-python
         with:
           python-version: "3.14"
-          venv-packages: "maturin patchelf"
+          venv-packages: ${{ runner.os == 'Linux' && 'maturin patchelf' || 'maturin' }}
 
       - name: Setup Node.js Active LTS
         uses: ./.github/actions/setup-node
 
       - name: Build CLI binary (${{ matrix.cli_target }})
+        shell: bash
         env:
           TARGET_TRIPLE: ${{ matrix.cli_target }}
           ARCHIVE_NAME: ${{ matrix.cli_archive }}
+          RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           mkdir -p dist-cli
           cargo build --release -p oxium-cli --target "${TARGET_TRIPLE}"
-          tar -C "target/${TARGET_TRIPLE}/release" -czf "dist-cli/${ARCHIVE_NAME}" oxium
+          if [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+            python3 -c "import zipfile; z = zipfile.ZipFile('dist-cli/${ARCHIVE_NAME}', 'w', zipfile.ZIP_DEFLATED); z.write('target/${TARGET_TRIPLE}/release/oxium.exe', 'oxium.exe'); z.close()"
+          else
+            tar -C "target/${TARGET_TRIPLE}/release" -czf "dist-cli/${ARCHIVE_NAME}" oxium
+          fi
 
       - name: Build Node.js native addon (${{ matrix.node_platform }})
+        shell: bash
         env:
           NODE_PLATFORM: ${{ matrix.node_platform }}
           LIB_FILENAME: ${{ matrix.node_lib }}
@@ -76,7 +89,9 @@ jobs:
           mkdir -p dist-node packages/oxium/native
           cargo build --release -p oxium-node
           cp "target/release/${LIB_FILENAME}" "dist-node/oxium.${NODE_PLATFORM}.node"
-          ${STRIP_CMD} "dist-node/oxium.${NODE_PLATFORM}.node"
+          if [[ -n "${STRIP_CMD}" ]]; then
+            ${STRIP_CMD} "dist-node/oxium.${NODE_PLATFORM}.node"
+          fi
           cp "dist-node/oxium.${NODE_PLATFORM}.node" "packages/oxium/native/oxium.${NODE_PLATFORM}.node"
           ls -lh "dist-node/oxium.${NODE_PLATFORM}.node"
           if [[ "${NODE_PLATFORM}" == "linux-x64-gnu" ]]; then
@@ -85,11 +100,14 @@ jobs:
           fi
 
       - name: Build Python cp310-abi3 wheel & sdist
+        shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
         run: |
           if [[ "${RUNNER_OS_NAME}" == "Linux" ]]; then
             .venv/bin/maturin build --release --sdist --out dist-py
+          elif [[ "${RUNNER_OS_NAME}" == "Windows" ]]; then
+            .venv/Scripts/maturin.exe build --release --out dist-py
           else
             .venv/bin/maturin build --release --out dist-py
           fi
