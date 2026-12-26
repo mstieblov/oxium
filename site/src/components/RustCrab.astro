@@ -9,17 +9,26 @@
  *   that smoothly track the cursor with gentle parallax.
  * Respects prefers-reduced-motion.
  */
+interface Props {
+  variant?: 'footer' | 'inline' | 'peek';
+}
+
+const { variant = 'footer' } = Astro.props;
+const isInline = variant === 'inline';
+const isPeek = variant === 'peek';
 ---
 
-<div class="ox-crab-stage" data-ox-crab-stage>
+<div class:list={['ox-crab-stage', { 'is-inline': isInline, 'is-peek': isPeek }]} data-ox-crab-stage>
   <button
     type="button"
-    class="ox-crab-btn"
+    class:list={['ox-crab-btn', { 'is-inline': isInline, 'is-peek': isPeek }]}
     data-ox-crab-btn
     aria-label="Interactive Ferris Rust crab mascot — click to say hi"
     title="Powered by Rust"
   >
-    <span class="ox-crab-bubble" data-ox-crab-bubble aria-live="polite">48-byte frames</span>
+    {!isInline && (
+      <span class="ox-crab-bubble" data-ox-crab-bubble aria-live="polite">Hey, I'm Ferris!</span>
+    )}
 
     <svg
       class="ox-crab-svg"
@@ -192,6 +201,66 @@
     outline-offset: 4px;
   }
 
+  .ox-crab-stage.is-inline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: -0.14em;
+    margin-left: 0.16em;
+  }
+
+  .ox-crab-btn.is-inline {
+    padding: 0;
+    border-radius: 0.5rem;
+  }
+
+  .ox-crab-btn.is-inline .ox-crab-svg {
+    width: clamp(46px, 4.6vw, 66px);
+  }
+
+  .ox-crab-stage.is-peek {
+    position: absolute;
+    top: -78px;
+    right: 18px;
+    z-index: 5;
+    pointer-events: auto;
+  }
+
+  .ox-crab-btn.is-peek {
+    padding: 0;
+    position: relative;
+    display: block;
+  }
+
+  .ox-crab-btn.is-peek .ox-crab-svg {
+    width: 122px;
+    clip-path: none;
+    transform: translateY(0);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ox-crab-btn.is-peek:hover .ox-crab-svg,
+  .ox-crab-btn.is-peek.is-talking .ox-crab-svg {
+    transform: translateY(-5px);
+  }
+
+  .ox-crab-btn.is-peek .ox-crab-bubble {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    right: 0;
+    margin: 0;
+  }
+
+  @media (max-width: 640px) {
+    .ox-crab-stage.is-peek {
+      top: -60px;
+      right: 12px;
+    }
+    .ox-crab-btn.is-peek .ox-crab-svg {
+      width: 94px;
+    }
+  }
+
   .ox-crab-svg {
     display: block;
     width: 184px;
@@ -202,22 +271,36 @@
   }
 
   .ox-crab-bubble {
-    font-family: var(--sl-font-mono);
-    font-size: 0.68rem;
+    position: relative;
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
     font-weight: 600;
     letter-spacing: 0.01em;
-    color: var(--sl-color-text);
-    background: color-mix(in oklab, var(--sl-color-bg-nav) 92%, #e83f18 8%);
-    border: 1px solid var(--ox-border-strong, rgba(255, 255, 255, 0.16));
-    padding: 0.28rem 0.62rem;
+    color: var(--ox-ink);
+    background: color-mix(in oklab, var(--ox-surface) 94%, #e83f18 6%);
+    border: 1px solid var(--ox-accent-line, rgba(201, 68, 32, 0.36));
+    padding: 0.36rem 0.78rem;
     border-radius: 999px;
     white-space: nowrap;
-    margin-bottom: -0.35rem;
+    margin-bottom: 0.15rem;
     opacity: 0;
-    transform: translateY(6px) scale(0.94);
-    transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translateY(6px) scale(0.92);
+    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(232, 63, 24, 0.08);
+  }
+
+  .ox-crab-bubble::after {
+    content: '';
+    position: absolute;
+    bottom: -5px;
+    right: 22px;
+    width: 8px;
+    height: 8px;
+    background: color-mix(in oklab, var(--ox-surface) 94%, #e83f18 6%);
+    border-right: 1px solid var(--ox-accent-line, rgba(201, 68, 32, 0.36));
+    border-bottom: 1px solid var(--ox-accent-line, rgba(201, 68, 32, 0.36));
+    transform: rotate(45deg);
   }
 
   .ox-crab-btn:hover .ox-crab-bubble,
@@ -289,7 +372,67 @@
       justify-content: flex-start;
     }
 
-    .ox-crab-svg {
+    .ox-crab-stage.is-inline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: -0.14em;
+    margin-left: 0.16em;
+  }
+
+  .ox-crab-btn.is-inline {
+    padding: 0;
+    border-radius: 0.5rem;
+  }
+
+  .ox-crab-btn.is-inline .ox-crab-svg {
+    width: clamp(46px, 4.6vw, 66px);
+  }
+
+  .ox-crab-stage.is-peek {
+    position: absolute;
+    top: -78px;
+    right: 18px;
+    z-index: 5;
+    pointer-events: auto;
+  }
+
+  .ox-crab-btn.is-peek {
+    padding: 0;
+    position: relative;
+    display: block;
+  }
+
+  .ox-crab-btn.is-peek .ox-crab-svg {
+    width: 122px;
+    clip-path: none;
+    transform: translateY(0);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ox-crab-btn.is-peek:hover .ox-crab-svg,
+  .ox-crab-btn.is-peek.is-talking .ox-crab-svg {
+    transform: translateY(-5px);
+  }
+
+  .ox-crab-btn.is-peek .ox-crab-bubble {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    right: 0;
+    margin: 0;
+  }
+
+  @media (max-width: 640px) {
+    .ox-crab-stage.is-peek {
+      top: -60px;
+      right: 12px;
+    }
+    .ox-crab-btn.is-peek .ox-crab-svg {
+      width: 94px;
+    }
+  }
+
+  .ox-crab-svg {
       width: 150px;
     }
   }
@@ -299,13 +442,14 @@
   (() => {
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const phrases = [
-      '48-byte frames',
-      '0 B pass disk I/O',
-      'No sleep() needed',
-      '107ms warm start',
-      'Rust + Tokio inside',
-      'Per-worker NetMock',
-      '2–8ms UI snapshots',
+      "Hey, I'm Ferris!",
+      '48 bytes of pure speed',
+      'No sleep() on my watch',
+      'Zero-copy. Zero drama.',
+      '0 B disk I/O when green',
+      'Tokio runs the show',
+      'Per-worker TLS magic',
+      '2–8 ms UI snapshots',
     ];
 
     const initCrab = (btn) => {
