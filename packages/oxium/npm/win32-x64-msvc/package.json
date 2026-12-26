@@ -1,5 +1,5 @@
 {
-  "name": "@mstieblov/win32-x64-msvc",
+  "name": "@oxium-rs/win32-x64-msvc",
   "version": "0.10.1",
   "description": "Prebuilt Windows x64 (MSVC) native addon for oxium",
   "license": "Apache-2.0 OR MIT",

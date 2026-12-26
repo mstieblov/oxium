@@ -31,7 +31,7 @@ root = json.loads(pathlib.Path("packages/oxium/package.json").read_text())
 ver = root["version"]
 opt_deps = {
     k: v for k, v in root.get("optionalDependencies", {}).items()
-    if k.startswith("oxium-") or k.startswith("@mstieblov/")
+    if k.startswith("oxium-") or k.startswith("@oxium-rs/")
 }
 for dep_name, dep_ver in opt_deps.items():
     if dep_ver != ver:
