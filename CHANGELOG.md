@@ -5,6 +5,20 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - Unreleased
+
+### Added
+
+- **CLI `help` usage examples (`oxium-cli`):**
+  - Enabled `arg_required_else_help = true` so bare `oxium` prints help instead of an error.
+  - Added an `Examples:` usage block covering every subcommand in `oxium help` / `oxium --help`, with unit tests verifying all commands appear in help output.
+
+### Fixed
+
+- **Docs & site layout (`docs/`, `site/`):**
+  - Documented missing `oxium.toml` fields (`quiescence_mode`, `visual_settle_cap_ms`, `agent_dex_path`, `xctestrun_path`, `artifacts_on_failure`, `ring_buffer_video_secs`), fixed the `redact_headers` default, added Quiescence/Network mode description tables, and aligned CLI flags (`#57`).
+  - Widened the Starlight docs content column (`--sl-content-width: 64rem`) and replaced `overflow: hidden` with `overflow-x: auto` on markdown tables so wide tables no longer clip (`#57`).
+
 ## [0.10.1] - 2026-12-26
 
 ### Fixed

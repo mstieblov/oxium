@@ -1,6 +1,6 @@
 {
   "name": "oxium-linux-arm64-musl",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Prebuilt Linux arm64 (musl) native addon for oxium",
   "license": "Apache-2.0 OR MIT",
   "homepage": "https://github.com/mstieblov/oxium",
