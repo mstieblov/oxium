@@ -162,12 +162,37 @@ describe("Oxium TypeScript SDK (napi-rs) & Rust expect() Engine", () => {
   });
 
   it("packages prebuilt native addon metadata and enforces passthrough, hybrid, and hermetic network modes", async () => {
-    // Packaging invariant regression guard (prevents publishing npm tarball without native/*.node)
+    // Packaging invariant regression guard (verifies split per-platform optionalDependencies layout)
     const pkgDir = resolve(import.meta.dirname, "..");
     const pkgJson = JSON.parse(
       readFileSync(join(pkgDir, "package.json"), "utf-8"),
-    ) as { files?: string[] };
-    vitestExpect(pkgJson.files).toContain("native");
+    ) as {
+      version: string;
+      files?: string[];
+      optionalDependencies?: Record<string, string>;
+    };
+    vitestExpect(pkgJson.files).not.toContain("native");
+    vitestExpect(pkgJson.files).toContain("dist");
+    const expectedTriples = [
+      "linux-x64-gnu",
+      "linux-arm64-gnu",
+      "linux-x64-musl",
+      "linux-arm64-musl",
+      "darwin-arm64",
+      "darwin-x64",
+      "win32-x64-msvc",
+      "win32-arm64-msvc",
+    ];
+    for (const triple of expectedTriples) {
+      const pkgName = `oxium-${triple}`;
+      vitestExpect(pkgJson.optionalDependencies?.[pkgName]).toBe(pkgJson.version);
+      const platformManifest = JSON.parse(
+        readFileSync(join(pkgDir, "npm", triple, "package.json"), "utf-8"),
+      ) as { name: string; version: string; files?: string[] };
+      vitestExpect(platformManifest.name).toBe(pkgName);
+      vitestExpect(platformManifest.version).toBe(pkgJson.version);
+      vitestExpect(platformManifest.files).toContain(`oxium.${triple}.node`);
+    }
     const npmignore = readFileSync(join(pkgDir, ".npmignore"), "utf-8");
     vitestExpect(npmignore).toContain("!native/*.node");
 
