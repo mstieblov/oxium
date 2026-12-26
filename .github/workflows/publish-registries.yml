@@ -315,8 +315,8 @@ jobs:
             win32-arm64-msvc
           )
           for triple in "${TRIPLES[@]}"; do
-            pkg="oxium-${triple}"
             dir="packages/oxium/npm/${triple}"
+            pkg="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "${dir}/package.json")"
             if [[ "${DRY_RUN}" == "true" ]]; then
               echo "[INFO] dry_run=true; validating ${pkg}"
               (cd "${dir}" && npm pack --dry-run)

@@ -1,6 +1,6 @@
 {
   "name": "oxium-darwin-x64",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Prebuilt macOS x64 native addon for oxium",
   "license": "Apache-2.0 OR MIT",
   "homepage": "https://github.com/mstieblov/oxium",

@@ -1,6 +1,6 @@
 {
   "name": "oxium-linux-arm64-gnu",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Prebuilt Linux arm64 (glibc) native addon for oxium",
   "license": "Apache-2.0 OR MIT",
   "homepage": "https://github.com/mstieblov/oxium",

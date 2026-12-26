@@ -184,7 +184,9 @@ describe("Oxium TypeScript SDK (napi-rs) & Rust expect() Engine", () => {
       "win32-arm64-msvc",
     ];
     for (const triple of expectedTriples) {
-      const pkgName = `oxium-${triple}`;
+      const pkgName = triple.startsWith("win32-")
+        ? `@oxium/${triple}`
+        : `oxium-${triple}`;
       vitestExpect(pkgJson.optionalDependencies?.[pkgName]).toBe(pkgJson.version);
       const platformManifest = JSON.parse(
         readFileSync(join(pkgDir, "npm", triple, "package.json"), "utf-8"),
