@@ -10,6 +10,10 @@
   --sl-font: var(--ox-font-sans);
   --sl-font-mono: var(--ox-font-mono);
 
+  /* Wider documentation content column (Playwright-style) so tables don't truncate */
+  --sl-content-width: 64rem;
+  --sl-sidebar-width: 17rem;
+
   /* Obsidian & Rust Ember Dark Theme (default) */
   --ox-bg: #09090b;
   --ox-surface: #111114;
@@ -196,7 +200,7 @@ h1, h2, h3, h4, .sl-markdown-content h1, .sl-markdown-content h2, .sl-markdown-c
 
 .sl-markdown-content table {
   border-radius: 0.75rem;
-  overflow: hidden;
+  overflow-x: auto;
   border: 1px solid var(--ox-border);
 }
 
