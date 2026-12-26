@@ -206,16 +206,16 @@ const docCards = [
               </div>
               <div class="ox-term-tabs" role="tablist" aria-label="Code example language">
                 <button type="button" class="ox-term-tab is-active" data-code-sdk="python" role="tab" aria-selected="true">
-                  test_checkout.py
+                  checkout.py
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="node" role="tab" aria-selected="false">
-                  checkout.test.ts
+                  checkout.ts
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="java" role="tab" aria-selected="false">
-                  CheckoutTest.java
+                  Checkout.java
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="kotlin" role="tab" aria-selected="false">
-                  CheckoutTest.kt
+                  Checkout.kt
                 </button>
               </div>
             </div>
@@ -1426,7 +1426,14 @@ conditions_preset = "slow_3g"</code></pre>
 
   .ox-term-tabs {
     display: flex;
-    gap: 0.25rem;
+    gap: 0.2rem;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ox-term-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .ox-term-tab {
@@ -1435,11 +1442,13 @@ conditions_preset = "slow_3g"</code></pre>
     background: transparent;
     color: var(--ox-ink-dim);
     font-family: var(--ox-font-mono);
-    font-size: 0.72rem;
+    font-size: 0.7rem;
     font-weight: 500;
-    padding: 0.28rem 0.6rem;
+    padding: 0.26rem 0.5rem;
     border-radius: 0.42rem;
     cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .ox-term-tab.is-active {
