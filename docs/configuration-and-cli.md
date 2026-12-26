@@ -14,10 +14,13 @@ Place `oxium.toml` at the root of your repository:
 name = "enterprise-mobile-suite"
 default_timeout_ms = 5000      # Default deadline for atomic UI actions
 quiescence_frames = 3          # Consecutive identical XXH3 layout frames required before tap
+quiescence_mode = "hybrid"     # "structural" | "hybrid" (default) | "visual"
+visual_settle_cap_ms = 500     # Max ms to wait for Tier 2 ROI luma settle before degrading gracefully
 
 [app.android]
 package = "com.example.shop"
 apk = "artifacts/app-qa.apk"
+agent_dex_path = ""            # Optional custom path to oxium-agent.dex (empty uses bundled asset)
 clear_state_each_test = true
 disable_animations = true      # Sets window/transition/animator scales to 0.0 via ADB
 permissions = [                # Auto-granted on launch and re-applied after clear_state
@@ -28,6 +31,7 @@ permissions = [                # Auto-granted on launch and re-applied after cle
 [app.ios]
 bundle_id = "com.example.shop"
 app_path = "artifacts/Shop.app"
+xctestrun_path = ""            # Optional custom path to the iOS .xctestrun bundle
 simulator_device = "iPhone 16"
 simulator_os = "18.2"
 permissions = ["camera", "photos", "location"] # Granted via `simctl privacy grant`
@@ -40,7 +44,7 @@ passthrough_hosts = ["127.0.0.1", "localhost"] # Allows React Native Metro bundl
 idle_ignore_urls = []                          # Glob/substring patterns excluded from network-idle wait (e.g. ["/v1/poll", "*/events/*"])
 idle_pre_action_ms = 1500                      # Max ms to wait for in-flight HTTP calls before an action (0 disables)
 idle_post_action_ms = 500                      # Max ms to wait for in-flight HTTP calls after an action (0 disables)
-redact_headers = ["Authorization", "Cookie", "Set-Cookie", "X-Api-Key"]
+redact_headers = ["Authorization", "Cookie", "X-Api-Key"]
 
 [reporting]
 output_dir = "reports"
@@ -56,22 +60,43 @@ max_ring_frames = 120
 
 [ci]
 parallel_workers = "auto"
+artifacts_on_failure = []      # Optional list of artifact names to retain on failure
+ring_buffer_video_secs = 0     # Optional ring buffer video duration in seconds (0 = unset)
 ```
+
+### Quiescence Modes (`[project].quiescence_mode`)
+
+| Mode | Behavior | When to Use |
+| :--- | :--- | :--- |
+| `structural` | **Tier 1 only:** Waits for `quiescence_frames` consecutive snapshots with an identical `XXH3` structural hash, stable target bounds, no occlusion, and a bounded `BUSY_LOADING` soft-wait. Skips pixel sampling completely. | Fastest mode. Recommended when looping animations (e.g. Rive, Lottie, SwiftUI) overlap interactive controls and you want to avoid the `visual_settle_cap_ms` delay. |
+| `hybrid` *(default)* | **Tier 1 + bounded Tier 2:** Runs Tier 1, then checks an in-memory `16×16` quantized luma grid over the target ROI (or viewport for no-element actions) for visual actions and web content assertions. If pixels keep changing past `visual_settle_cap_ms` (default `500ms`), the action still proceeds with `visual_settled = false`. | Best general-purpose default for native, Compose/SwiftUI, React Native, and WebView apps. |
+| `visual` | **Strict visual settle:** Runs Tier 1 plus the Tier 2 `16×16` ROI/viewport luma check on **all** actions and assertions (still bounded by `visual_settle_cap_ms` so infinite animations never deadlock). | High-sensitivity visual transition checks where you also want luma settling on pure visibility assertions. |
+
+### Network Modes (`[network].mode`)
+
+| Mode | Behavior | When to Use |
+| :--- | :--- | :--- |
+| `passthrough` | Proxies all traffic live without blocking or requiring stubs; records requests/responses for traces and HAR artifacts. | Smoke tests against live staging environments or exploratory recording. |
+| `hybrid` *(default)* | Serves matching NetMock/WireMock stubs from `wiremock_dirs` and forwards unmatched requests upstream to the real backend. | Local development and incremental migration from live backends to mocked tests. |
+| `hermetic` | Serves matching NetMock/WireMock stubs and immediately rejects any unmatched request with HTTP `599` (including a suggested JSON stub snippet). | Deterministic CI suites with zero external network flakiness or data leaks. |
 
 ---
 
 ## CLI Command Reference (`oxium`)
 
+Running `oxium` with no arguments or `oxium help` prints the full command list and usage examples. Use `oxium help <COMMAND>` for detailed flags on any subcommand.
+
 | Command | Purpose |
 | :--- | :--- |
+| `oxium help [COMMAND]` | Displays all CLI commands with usage examples, or detailed help for a specific subcommand. |
 | `oxium doctor` | Validates `oxium.toml`, tests ECDSA P-256 NetMock CA generation, lists online ADB devices, and checks `simctl` simulators. |
-| `oxium run [--runner auto\|pytest\|vitest] [ARGS...]` | Runs Python (`pytest`) or TypeScript (`Vitest`) specs with Oxium configuration and flushes configured reports. |
-| `oxium mock-verify --dir tests/mocks` | Parses and validates all NetMock `mappings/*.json` files and URL regexes prior to CI execution. |
-| `oxium ca-export --out oxium-ca.pem` | Exports the deterministic ECDSA P-256 Root CA certificate for physical device trust profiles. |
-| `oxium android-netsec --out network_security_config.xml` | Generates an Android `network_security_config.xml` trusting user/debug CAs for NetMock TLS inspection. |
-| `oxium record [--lang py\|ts] [--out ...]` | Starts an interactive causal UI + NetMock recorder that emits replayable `pytest` or `Vitest` specs and JSON stubs. |
-| `oxium report --input reports/summary.json` | Re-renders the offline HTML Trace & Frame-Scrubber Viewer (`reports/index.html`). |
-| `oxium mcp` | Starts the JSON-RPC 2.0 `stdio` MCP server for AI coding agents. See [MCP Overview & Setup](../agentic-mcp/). |
+| `oxium run [--runner auto\|pytest\|vitest] [-- <ARGS...>]` | Runs Python (`pytest`) or TypeScript (`Vitest`) specs with Oxium configuration and flushes configured reports. |
+| `oxium mock-verify [--dir tests/mocks]` | Parses and validates all NetMock `mappings/*.json` files and URL regexes prior to CI execution. |
+| `oxium ca-export [--out-dir .oxium-cache/ca]` | Exports the ECDSA P-256 MITM Root CA (`oxium-root-ca.pem` & `oxium-root-ca-key.pem`) for physical device trust profiles. |
+| `oxium android-netsec [--res-dir android/app/src/debug/res]` | Generates Android `res/xml/network_security_config.xml` and `res/raw/oxium_root_ca.pem` trusting debug/user CAs for NetMock TLS inspection. |
+| `oxium record [--out ...] [--mocks-out ...] [--lang auto\|py\|ts] [--target android\|ios\|virtual] [--device ...] [--duration-secs ...] [--demo]` | Starts an interactive causal UI + NetMock recorder that emits replayable `pytest` or `Vitest` specs and JSON stubs. |
+| `oxium report [--dir reports]` | Prints the summary of generated suite reports (`summary.json`, `index.html`, `junit.xml`). |
+| `oxium mcp [--profile all\|core] [--workspace-root ...] [--read-only]` | Starts the JSON-RPC 2.0 `stdio` MCP server for AI coding agents. See [MCP Overview & Setup](../agentic-mcp/). |
 
 ---
 

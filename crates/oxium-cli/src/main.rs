@@ -41,7 +41,21 @@ enum CliTarget {
 #[command(
     name = "oxium",
     version,
-    about = "Oxium: High-reliability Rust mobile automation & MITM WireMock engine (Android & iOS)"
+    arg_required_else_help = true,
+    about = "Oxium: High-reliability Rust mobile automation & MITM WireMock engine (Android & iOS)",
+    after_help = "\
+Examples:
+  oxium doctor                                      Validate config, CA, ADB, and iOS simulators
+  oxium run --runner auto                           Run pytest or Vitest specs with oxium.toml
+  oxium run --runner pytest -- -k test_login        Forward extra args to pytest
+  oxium mock-verify --dir tests/mocks               Validate WireMock JSON stubs
+  oxium ca-export --out-dir .oxium-cache/ca         Export MITM Root CA cert & key
+  oxium android-netsec --res-dir app/src/debug/res  Generate Android network security config
+  oxium record --demo                               Run self-contained virtual recorder demo
+  oxium record --target android --out tests/flow.py Record live UI + network flow to pytest
+  oxium report --dir reports                        Inspect suite report summary
+  oxium mcp --profile core --read-only              Start stdio MCP server for AI agents
+  oxium help <COMMAND>                              Show detailed usage for a command"
 )]
 struct Cli {
     /// Path to declarative project config
@@ -542,4 +556,44 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_definition_is_valid() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn help_lists_all_commands_and_usage() {
+        let mut cmd = Cli::command();
+        let help = cmd.render_help().to_string();
+        for sub in [
+            "doctor",
+            "mock-verify",
+            "ca-export",
+            "android-netsec",
+            "record",
+            "run",
+            "report",
+            "mcp",
+            "help",
+        ] {
+            assert!(help.contains(sub), "help output missing subcommand `{sub}`");
+        }
+        assert!(help.contains("Examples:"));
+        assert!(help.contains("oxium help <COMMAND>"));
+    }
+
+    #[test]
+    fn help_subcommand_parses() {
+        let parsed = Cli::try_parse_from(["oxium", "help"]);
+        assert!(parsed.is_err());
+        let err = parsed.unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+    }
 }

@@ -44,6 +44,8 @@ Add an `oxium.toml` file at your repo root to set your app IDs, network mode, Ne
 name = "my-mobile-suite"
 default_timeout_ms = 5000
 quiescence_frames = 3
+quiescence_mode = "hybrid" # "structural" | "hybrid" (default) | "visual"
+visual_settle_cap_ms = 500
 
 [app.android]
 package = "com.example.shop"
@@ -61,7 +63,7 @@ simulator_os = "18.2"
 mode = "hybrid" # "passthrough" | "hybrid" | "hermetic"
 wiremock_dirs = ["tests/mocks"]
 passthrough_hosts = ["127.0.0.1", "localhost"]
-redact_headers = ["Authorization", "Cookie", "Set-Cookie", "X-Api-Key"]
+redact_headers = ["Authorization", "Cookie", "X-Api-Key"]
 
 [reporting]
 output_dir = "reports"
