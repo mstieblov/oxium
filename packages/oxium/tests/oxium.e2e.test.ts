@@ -185,7 +185,7 @@ describe("Oxium TypeScript SDK (napi-rs) & Rust expect() Engine", () => {
     ];
     for (const triple of expectedTriples) {
       const pkgName = triple.startsWith("win32-")
-        ? `@oxium/${triple}`
+        ? `@mstieblov/${triple}`
         : `oxium-${triple}`;
       vitestExpect(pkgJson.optionalDependencies?.[pkgName]).toBe(pkgJson.version);
       const platformManifest = JSON.parse(

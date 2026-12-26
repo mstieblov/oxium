@@ -152,7 +152,7 @@ function loadNativeAddon(): NativeAddonModule {
     }
   }
   const optionalPkg = triple.startsWith("win32-")
-    ? `@oxium/${triple}`
+    ? `@mstieblov/${triple}`
     : `oxium-${triple}`;
   try {
     return require(optionalPkg) as NativeAddonModule;
