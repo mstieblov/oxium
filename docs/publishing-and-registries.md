@@ -14,6 +14,7 @@ Oxium is structured for automated, zero-secret **GitHub Actions OIDC Trusted Pub
 | **Rust (`crates.io`)** | [`oxium-cli`](https://crates.io/crates/oxium-cli) (`oxium` binary), [`oxium-sdk`](https://crates.io/crates/oxium-sdk), [`oxium-core`](https://crates.io/crates/oxium-core), [`oxium-protocol`](https://crates.io/crates/oxium-protocol), [`oxium-netmock`](https://crates.io/crates/oxium-netmock), [`oxium-adb`](https://crates.io/crates/oxium-adb), [`oxium-ios`](https://crates.io/crates/oxium-ios), [`oxium-recorder`](https://crates.io/crates/oxium-recorder), [`oxium-reporter`](https://crates.io/crates/oxium-reporter), [`oxium-mcp`](https://crates.io/crates/oxium-mcp) | `cargo install oxium-cli` / `cargo add oxium-sdk` |
 | **TypeScript / Node.js (`npmjs.com`)** | [`oxium`](https://www.npmjs.com/package/oxium) + 8 per-platform `optionalDependencies` (`oxium-linux-x64-gnu`, `oxium-linux-arm64-gnu`, `oxium-linux-x64-musl`, `oxium-linux-arm64-musl`, `oxium-darwin-arm64`, `oxium-darwin-x64`, `@oxium-rs/win32-x64-msvc`, `@oxium-rs/win32-arm64-msvc`) | `npm install -D oxium vitest` |
 | **Python (`pypi.org`)** | `oxium` | `pip install oxium` / `uv add --dev oxium` |
+| **Docker (`ghcr.io`)** | `ghcr.io/mstieblov/oxium` (`linux/amd64`, `linux/arm64` Alpine CLI) | `docker pull ghcr.io/mstieblov/oxium:0.11.0` |
 
 *(Note: Bare `crates.io/crates/oxium` was pre-occupied on `crates.io` by an unrelated crate; `oxium-cli` installs the `oxium` executable binary and `oxium-sdk` provides the umbrella Rust library crate.)*
 
@@ -36,7 +37,10 @@ Oxium is structured for automated, zero-secret **GitHub Actions OIDC Trusted Pub
      - Repository: `oxium`
      - Workflow name: `publish-registries.yml`
    - No API token is needed — PyPI mints OIDC credentials even for the initial `v0.1.0` publish!
-4. **Trigger Publish:**
+4. **GitHub Container Registry (`ghcr.io/mstieblov/oxium`):**
+   - Built automatically by the `publish-docker` job in [`.github/workflows/release.yml`](../.github/workflows/release.yml) from the prebuilt static `musl` Linux CLI binaries (`x86_64` and `aarch64`) using [`Dockerfile`](../Dockerfile).
+   - Publishes a minimal multi-arch Alpine image (`linux/amd64`, `linux/arm64`) tagged with `<version>`, `<major>.<minor>`, and `latest` (non-prerelease tags only) using `GITHUB_TOKEN` (`packages: write`) with build provenance and SBOM attestations enabled.
+5. **Trigger Publish:**
    - Go to **GitHub Actions -> Publish Registries (crates.io, npm, PyPI) -> Run workflow** (or push a version tag `git tag v0.10.0 && git push origin v0.10.0`).
    - Prebuilt targets cover **Linux `x86_64`/`arm64` (`gnu` + `musl`)**, **macOS `arm64`/`x86_64`**, and **Windows `x86_64`/`arm64`** across CLI releases, PyPI wheels (`manylinux`, `musllinux`, macOS, Windows), and npm `.node` addons.
 
