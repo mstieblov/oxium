@@ -24,3 +24,6 @@ oxium-recorder.workspace = true
 pyo3.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+pyo3 = { workspace = true, features = ["generate-import-lib"] }

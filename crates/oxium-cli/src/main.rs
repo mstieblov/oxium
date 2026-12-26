@@ -443,12 +443,19 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 };
                 let local_vitest = Path::new("packages/oxium/node_modules/.bin").join(vitest_bin);
                 let root_vitest = Path::new("node_modules/.bin").join(vitest_bin);
+                let resolve_bin = |rel: &Path| -> std::io::Result<std::path::PathBuf> {
+                    if cfg!(windows) {
+                        Ok(std::env::current_dir()?.join(rel))
+                    } else {
+                        fs::canonicalize(rel)
+                    }
+                };
                 let mut cmd = if root_vitest.exists() {
-                    let mut c = tokio::process::Command::new(fs::canonicalize(root_vitest)?);
+                    let mut c = tokio::process::Command::new(resolve_bin(&root_vitest)?);
                     c.arg("run");
                     c
                 } else if local_vitest.exists() {
-                    let mut c = tokio::process::Command::new(fs::canonicalize(local_vitest)?);
+                    let mut c = tokio::process::Command::new(resolve_bin(&local_vitest)?);
                     if runner_args.is_empty() {
                         c.current_dir("packages/oxium");
                     }

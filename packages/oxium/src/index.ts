@@ -108,13 +108,21 @@ function isMusl(): boolean {
   if (process.platform !== "linux") {
     return false;
   }
-  const report = process.report?.getReport?.() as
-    | { header?: { glibcVersionRuntime?: string } }
-    | undefined;
-  if (report?.header && "glibcVersionRuntime" in report.header) {
-    return !report.header.glibcVersionRuntime;
+  try {
+    const report = process.report?.getReport?.() as
+      | { header?: { glibcVersionRuntime?: string } }
+      | undefined;
+    if (report?.header && "glibcVersionRuntime" in report.header) {
+      return !report.header.glibcVersionRuntime;
+    }
+  } catch {
+    // Fall back to filesystem probes when diagnostic reports are disabled.
   }
-  return existsSync("/etc/alpine-release");
+  const muslLoader =
+    process.arch === "arm64"
+      ? "/lib/ld-musl-aarch64.so.1"
+      : "/lib/ld-musl-x86_64.so.1";
+  return existsSync(muslLoader) || existsSync("/etc/alpine-release");
 }
 
 function platformAddonTriple(): string {
