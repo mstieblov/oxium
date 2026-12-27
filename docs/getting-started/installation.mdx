@@ -35,26 +35,18 @@ Oxium gives you one Rust mobile test engine with thin bindings for **Python (`py
     ```
   </TabItem>
   <TabItem label="Java (JUnit 5)">
-    > Maven Central publishing is pending namespace verification. Build locally from source for now:
-    ```bash
-    cargo build --release -p oxium-jvm
-    ```
     ```kotlin
-    // build.gradle.kts (after publishing locally via publishToMavenLocal)
+    // build.gradle.kts
     dependencies {
-        testImplementation("io.oxium:oxium:0.11.1")
+        testImplementation("io.github.mstieblov:oxium:0.11.1")
     }
     ```
   </TabItem>
   <TabItem label="Kotlin DSL">
-    > Maven Central publishing is pending namespace verification. Build locally from source for now:
-    ```bash
-    cargo build --release -p oxium-jvm
-    ```
     ```kotlin
-    // build.gradle.kts (after publishing locally via publishToMavenLocal)
+    // build.gradle.kts
     dependencies {
-        testImplementation("io.oxium:oxium-kotlin:0.11.1")
+        testImplementation("io.github.mstieblov:oxium-kotlin:0.11.1")
     }
     ```
   </TabItem>

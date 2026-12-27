@@ -33,9 +33,9 @@ Point the JVM at the compiled shared library using either:
 
 ```kotlin
 dependencies {
-    testImplementation("io.oxium:oxium:0.11.1")
+    testImplementation("io.github.mstieblov:oxium:0.11.1")
     // Optional Kotlin DSL:
-    testImplementation("io.oxium:oxium-kotlin:0.11.1")
+    testImplementation("io.github.mstieblov:oxium-kotlin:0.11.1")
 }
 ```
 
