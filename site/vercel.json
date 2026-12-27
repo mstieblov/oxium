@@ -31,7 +31,7 @@
       ]
     },
     {
-      "source": "/(robots\\.txt|llms\\.txt|sitemap-index\\.xml|sitemap-0\\.xml)",
+      "source": "/(robots\\.txt|llms\\.txt|sitemap-index\\.xml|sitemap-0\\.xml|\\.well-known/security\\.txt)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=3600, s-maxage=86400" }
       ]
