@@ -534,12 +534,17 @@ impl PyOxiumSession {
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))
     }
 
-    #[pyo3(signature = (app_id = None))]
-    pub fn launch_app(&self, py: Python<'_>, app_id: Option<&str>) -> PyResult<()> {
+    #[pyo3(signature = (app_id = None, args = None))]
+    pub fn launch_app(
+        &self,
+        py: Python<'_>,
+        app_id: Option<&str>,
+        args: Option<Vec<String>>,
+    ) -> PyResult<()> {
         let inner = Arc::clone(&self.inner);
         let rt = Arc::clone(&self.rt);
         let owned = app_id.map(str::to_owned);
-        py.detach(|| rt.block_on(inner.launch_app(owned.as_deref())))
+        py.detach(|| rt.block_on(inner.launch_app_with_args(owned.as_deref(), args.as_deref())))
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))
     }
 

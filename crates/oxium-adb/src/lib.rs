@@ -473,12 +473,53 @@ impl AdbClient {
 
     /// Cold-launches or brings `package` to foreground via Android's `LAUNCHER` intent.
     pub async fn launch_app(&self, serial: &str, package: &str) -> Result<(), AdbError> {
+        self.launch_app_with_args(serial, package, &[]).await
+    }
+
+    /// Cold-launches `package` with optional `am start` intent extras / flags (e.g. `["--ez", "fake_ads", "true"]`).
+    /// When `args` is empty, uses `monkey` launcher dispatch for zero-config foreground launch.
+    pub async fn launch_app_with_args(
+        &self,
+        serial: &str,
+        package: &str,
+        args: &[String],
+    ) -> Result<(), AdbError> {
         let clean_pkg = sanitize_shell_token(package);
-        let cmd = format!(
-            "monkey -p '{clean_pkg}' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1"
-        );
+        let cmd = if args.is_empty() {
+            format!("monkey -p '{clean_pkg}' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
+        } else {
+            let escaped_args = args
+                .iter()
+                .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!(
+                "COMP=$(cmd package resolve-activity --brief '{clean_pkg}' | tail -n 1 | tr -d '\\r'); \
+                 if [ -n \"$COMP\" ] && [ \"$COMP\" != \"No activity found\" ]; then \
+                   am start -S -W -n \"$COMP\" {escaped_args}; \
+                 else \
+                   monkey -p '{clean_pkg}' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; \
+                 fi"
+            )
+        };
         let _ = self.shell(serial, &cmd).await?;
         Ok(())
+    }
+
+    /// Returns a bounded tail of recent `logcat` lines relevant to `dev.oxium.agent`, `UiAutomation`,
+    /// or `adbd` so bootstrap failures surface the real root cause.
+    pub async fn agent_logcat_tail(&self, serial: &str, max_lines: usize) -> Option<String> {
+        let n = max_lines.clamp(1, 20);
+        let cmd = format!(
+            "logcat -d -t 80 2>/dev/null | grep -iE 'oxium|UiAutomation|AndroidRuntime|adbd' | tail -n {n} || true"
+        );
+        let out = self.shell(serial, &cmd).await.ok()?;
+        let trimmed = out.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        }
     }
 
     /// Force-stops `package` (`am force-stop`).

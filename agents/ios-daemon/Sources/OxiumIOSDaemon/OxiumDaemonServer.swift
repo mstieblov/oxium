@@ -1082,7 +1082,16 @@ public final class OxiumDaemonServer: @unchecked Sendable {
             let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - started) * 1000.0)
             if elapsedMs >= timeoutMs {
                 let ids = snap.nodes.compactMap { $0.testId }.prefix(20)
-                let detail = lastReason ?? "selector matched \(matches.count) nodes"
+                let detail: String
+                if let lastReason {
+                    detail = lastReason
+                } else if matches.isEmpty {
+                    detail = "selector matched 0 nodes (not found)"
+                } else if matches.count == 1 {
+                    detail = "selector matched 1 node, timed out waiting for quiescence/actionable state"
+                } else {
+                    detail = "selector matched \(matches.count) nodes (ambiguous; narrow your selector)"
+                }
                 return try encodeActionResponse(
                     ok: false,
                     settled: stableStreak,

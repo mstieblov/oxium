@@ -406,6 +406,16 @@ impl OxiumSession {
 
     /// Cold-launches or foregrounds the target mobile application (`package` or `bundle_id`).
     pub async fn launch_app(&self, app_id: Option<&str>) -> Result<(), OxiumError> {
+        self.launch_app_with_args(app_id, None).await
+    }
+
+    /// Cold-launches the target app with optional Android `am start` intent extras / flags.
+    /// When `args` is `None`, falls back to `[app.android].launch_args` from `oxium.toml`.
+    pub async fn launch_app_with_args(
+        &self,
+        app_id: Option<&str>,
+        args: Option<&[String]>,
+    ) -> Result<(), OxiumError> {
         let configured_perms = match &self.backend {
             RuntimeBackend::Virtual(ctrl) => {
                 let id = app_id.unwrap_or(&self.config.app.android.package);
@@ -414,7 +424,8 @@ impl OxiumSession {
             }
             RuntimeBackend::Android { adb, serial, .. } => {
                 let pkg = app_id.unwrap_or(&self.config.app.android.package);
-                adb.launch_app(serial, pkg).await?;
+                let launch_args = args.unwrap_or(&self.config.app.android.launch_args);
+                adb.launch_app_with_args(serial, pkg, launch_args).await?;
                 self.config.app.android.permissions.clone()
             }
             RuntimeBackend::Ios { ios, udid, .. } => {
@@ -1788,12 +1799,13 @@ impl OxiumSession {
         }
 
         if !resp.ok {
+            let raw_reason = resp
+                .diagnostic
+                .unwrap_or_else(|| "element did not settle before deadline".into());
             return Err(OxiumError::ActionFailed {
+                reason: enrich_action_failure_diagnostic(&selector, raw_reason),
                 selector,
                 action,
-                reason: resp
-                    .diagnostic
-                    .unwrap_or_else(|| "element did not settle before deadline".into()),
             });
         }
 
@@ -2256,14 +2268,55 @@ async fn connect_or_spawn_android_agent(
                 tokio::time::sleep(Duration::from_millis(90)).await;
             }
             Err(AdbError::Fail(msg)) if msg.eq_ignore_ascii_case("closed") => {
+                let timeout_ms = boot_budget.as_millis() as u64;
+                if let Some(log_tail) = adb.agent_logcat_tail(target_serial, 8).await {
+                    return Err(OxiumError::Adb(AdbError::Fail(format!(
+                        "android agent socket '{socket_name}' did not become ready within {timeout_ms}ms (last adb error: {msg})\nrecent device logs:\n{log_tail}"
+                    ))));
+                }
                 return Err(OxiumError::Adb(AdbError::AgentBootstrapTimeout {
                     socket: socket_name.to_owned(),
-                    timeout_ms: boot_budget.as_millis() as u64,
+                    timeout_ms,
                 }));
             }
             Err(e) => return Err(OxiumError::Adb(e)),
         }
     }
+}
+
+fn selector_targets_test_id(selector: &Selector) -> bool {
+    match selector {
+        Selector::TestId(_) => true,
+        Selector::All(items) => items.iter().any(selector_targets_test_id),
+        Selector::Within { ancestor, target } => {
+            selector_targets_test_id(ancestor) || selector_targets_test_id(target)
+        }
+        _ => false,
+    }
+}
+
+fn enrich_action_failure_diagnostic(selector: &Selector, raw: String) -> String {
+    let mut out = if raw.contains("selector matched 1 nodes") {
+        raw.replace(
+            "selector matched 1 nodes",
+            "selector matched 1 node, timed out waiting for quiescence/actionable state",
+        )
+    } else if raw.contains("selector matched 0 nodes") {
+        raw.replace("selector matched 0 nodes", "selector matched 0 nodes (not found)")
+    } else {
+        raw
+    };
+
+    if selector_targets_test_id(selector)
+        && out.contains("matched 0 nodes")
+        && out.contains("visible app ids/labels: [")
+        && !out.contains("visible app ids/labels: []")
+    {
+        out.push_str(
+            " — hint: for Jetpack Compose Dialog/ModalBottomSheet windows, add semantics { testTagsAsResourceId = true } on the dialog/sheet content",
+        );
+    }
+    out
 }
 
 const BUNDLED_ANDROID_AGENT_DEX: &[u8] = include_bytes!("../assets/oxium-agent.dex");
@@ -2300,6 +2353,29 @@ mod android_regression_tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn enrich_action_failure_diagnostic_clarifies_matches_and_compose_hint() {
+        let matched_one = enrich_action_failure_diagnostic(
+            &Selector::test_id("pack_size_8"),
+            "selector matched 1 nodes after 6461ms (visible app ids/labels: [pack_size_8])".into(),
+        );
+        assert!(matched_one.contains("matched 1 node, timed out waiting for quiescence/actionable state"));
+        assert!(!matched_one.contains("testTagsAsResourceId"));
+
+        let missing_test_id = enrich_action_failure_diagnostic(
+            &Selector::test_id("sheet_confirm"),
+            "selector matched 0 nodes after 5000ms (visible app ids/labels: [Confirm, Cancel])".into(),
+        );
+        assert!(missing_test_id.contains("matched 0 nodes (not found)"));
+        assert!(missing_test_id.contains("testTagsAsResourceId = true"));
+
+        let missing_text = enrich_action_failure_diagnostic(
+            &Selector::text("Confirm"),
+            "selector matched 0 nodes after 5000ms (visible app ids/labels: [Cancel])".into(),
+        );
+        assert!(!missing_text.contains("testTagsAsResourceId"));
+    }
 
     #[test]
     fn explicit_android_serial_uses_isolated_socket_name() {

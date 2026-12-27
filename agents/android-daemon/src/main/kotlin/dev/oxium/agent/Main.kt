@@ -1521,7 +1521,11 @@ object Main {
                     .distinct()
                     .take(20)
                     .toList()
-                val reason = lastMismatchReason ?: "selector matched ${matches.size} nodes"
+                val reason = lastMismatchReason ?: when (matches.size) {
+                    0 -> "selector matched 0 nodes (not found)"
+                    1 -> "selector matched 1 node, timed out waiting for quiescence/actionable state"
+                    else -> "selector matched ${matches.size} nodes (ambiguous; narrow your selector)"
+                }
                 return buildActionResponseJson(
                     ok = false,
                     settledFrames = stableStreak,
