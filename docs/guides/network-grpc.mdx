@@ -1,0 +1,80 @@
+---
+title: gRPC & gRPC-Web Mocking
+description: Intercept, match, and mock native gRPC over HTTP/2 (h2/h2c), gRPC-Web, and gRPC-Web-Text traffic including trailers, status codes, protobuf string fields, and streaming.
+---
+
+`oxium-netmock` natively understands gRPC wire framing (`[compressed: u8][length: u32 BE]`), canonical status codes (`0`..`16`), `grpc-timeout` parsing, binary `*-bin` metadata, and interactive streaming via `GrpcHub` / `GrpcMockChannel`.
+
+## Supported Transports
+
+| Transport | `Content-Type` | Notes |
+| :--- | :--- | :--- |
+| Native gRPC (HTTP/2) | `application/grpc`, `application/grpc+proto` | Supports `h2` (TLS) and `h2c` (cleartext) relays. |
+| gRPC-Web (binary) | `application/grpc-web`, `application/grpc-web+proto` | Frames trailers using the `0x80` gRPC-Web trailer flag. |
+| gRPC-Web-Text | `application/grpc-web-text`, `application/grpc-web-text+proto` | Handles chunked standard base64 decoding/encoding. |
+
+## Declarative Mapping Example
+
+```json
+{
+  "request": {
+    "method": "POST",
+    "grpc": {
+      "service": "payments.PaymentService",
+      "method": "CreatePayment",
+      "protoStringFields": { "1": { "equalTo": "order_123" } }
+    }
+  },
+  "response": {
+    "status": 200,
+    "grpc": {
+      "status": 0,
+      "message": "OK",
+      "messageBase64": "CgZvcmRfMQ==",
+      "trailers": { "x-trace-id": "ox-1" }
+    }
+  }
+}
+```
+
+## Request Matcher (`request.grpc`)
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `service` | `string` | Protobuf service name (e.g. `"payments.PaymentService"`). |
+| `method` | `string` | RPC method name (e.g. `"CreatePayment"`). |
+| `fullMethod` | `string` | Full path (`"payments.PaymentService/CreatePayment"` or with leading `/`). |
+| `metadata` | `Record<string, ValueMatcher>` | Case-insensitive HTTP/2 metadata header matchers; matches if any repeated value satisfies the matcher. |
+| `messageHex` | `string` | Exact hex match against the first decoded request payload (case-insensitive). |
+| `messageBase64` | `string` | Exact base64 match against the first decoded request payload. |
+| `messageContains` | `string` | Substring match against the lossy UTF-8 view of the first decoded request payload. |
+| `grpcWeb` | `boolean` | Restrict match to gRPC-Web (`true`) or native HTTP/2 gRPC (`false`). |
+| `protoStringFields` | `Record<number, ValueMatcher>` | Matches top-level protobuf length-delimited UTF-8 string fields by field number (up to 256 scanned fields). |
+
+## Response Definition (`response.grpc`)
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `status` | `number` | Canonical gRPC status code (`0` = `OK` .. `16` = `UNAUTHENTICATED`). Validated eagerly at stub registration time. |
+| `message` | `string` | Optional `grpc-message` trailer (percent-encoded automatically on the wire). |
+| `statusDetailsBase64` | `string` | Optional base64-encoded `grpc-status-details-bin` trailer. |
+| `messageBase64` | `string` | Optional base64-encoded raw protobuf payload wrapped in a 5-byte gRPC frame (`[compressed][len BE]`). |
+| `compressed` | `boolean` | Sets the compression flag byte on the framed response. |
+| `alreadyFramed` | `boolean` | When `true`, sends the body as-is (native gRPC) or decodes/re-frames with trailers (gRPC-Web). |
+| `trailers` | `Record<string, string>` | Additional trailing metadata headers sent alongside `grpc-status` (validated against RFC 9110). |
+
+## Bounded Safety Limits
+
+All gRPC parsing in `oxium-netmock` is strictly bounded and panic-free:
+
+- Default max frame payload: **`4 MiB`** (matching grpc-core defaults)
+- Max frames per message: **`4,096`**
+- Max gRPC-Web trailers block: **`64 KiB`**
+- Max scanned protobuf string fields: **`256`**
+- Invalid status codes, base64 payloads, or non-RFC-9110 trailer keys/values are rejected eagerly at stub registration time.
+
+## Related
+
+- [Network & oxium NetMock](/guides/network-and-wiremock/) — proxy modes, HTTP stubs, and CA trust.
+- [WebSocket Mocking](/guides/network-websockets/) — real-time `ws://` and `wss://` channels.
+- [NetMock Mapping Reference](/guides/wiremock-matching-reference/) — full JSON schema.

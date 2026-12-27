@@ -198,7 +198,10 @@ export default defineConfig({
             {
               label: 'Network & NetMock',
               items: [
-                { label: 'Network & oxium NetMock', slug: 'guides/network-and-wiremock' },
+                { label: 'Overview & HTTP Mocking', slug: 'guides/network-and-wiremock' },
+                { label: 'WebSocket Mocking', slug: 'guides/network-websockets' },
+                { label: 'gRPC & gRPC-Web Mocking', slug: 'guides/network-grpc' },
+                { label: 'GraphQL Mocking', slug: 'guides/network-graphql' },
                 { label: 'NetMock Mapping Reference', slug: 'guides/wiremock-matching-reference' },
               ],
             },

@@ -1,0 +1,88 @@
+---
+title: WebSocket Mocking
+description: Mock real-time ws:// and wss:// streams, push server frames on demand, configure auto-replies, and inspect captured WebSocket traffic in Python, TypeScript, Java, and Kotlin.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`oxium-netmock` intercepts both plaintext `ws://` and TLS `wss://` upgrades on the same isolated per-worker listener used for HTTP traffic. Mock real-time streams, push server frames on demand, register substring auto-replies, and assert on captured frames.
+
+## Interactive WebSocket Channels
+
+<Tabs syncKey="sdk">
+  <TabItem label="Python (pytest)">
+    ```python
+    ws = net.ws("/v1/orders/stream")
+    ws.auto_reply("PING", {"type": "PONG"})
+
+    app.id("track_live_order_btn").tap()
+    expect(ws).to_be_connected()
+
+    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
+    expect(app.id("live_order_banner")).to_have_text("Order ORD-42: DRIVER_ARRIVED")
+    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
+
+    ws.close()
+    expect(ws).to_be_closed()
+    assert len(net.ws_frames()) >= 2
+    ```
+  </TabItem>
+  <TabItem label="TypeScript (Vitest)">
+    ```ts
+    const ws = net.ws("/v1/orders/stream");
+    ws.autoReply("PING", { type: "PONG" });
+
+    await app.id("track_live_order_btn").tap();
+    await expect(ws).toBeConnected();
+
+    ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
+    await expect(app.id("live_order_banner")).toHaveText("Order ORD-77: OUT_FOR_DELIVERY");
+    await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
+
+    ws.close();
+    await expect(ws).toBeClosed();
+    vitestExpect(net.wsFrames().length).toBeGreaterThanOrEqual(2);
+    ```
+  </TabItem>
+  <TabItem label="Java (JUnit 5)">
+    ```java
+    var ws = net.ws("/v1/orders/stream");
+    ws.addAutoReply("PING", "{\"type\":\"PONG\"}");
+
+    app.id("track_live_order_btn").tap();
+    ws.pushText("{\"order_id\":\"ORD-42\",\"status\":\"DRIVER_ARRIVED\"}");
+
+    expect(app.id("live_order_banner")).toHaveText("Order ORD-42: DRIVER_ARRIVED");
+    assertTrue(net.capturedWsFramesJson().contains("ORD-42"));
+
+    ws.close();
+    ```
+  </TabItem>
+  <TabItem label="Kotlin DSL">
+    ```kotlin
+    val ws = net.wsChannel("/v1/orders/stream") {
+        addAutoReply("PING", """{"type":"PONG"}""")
+    }
+
+    app.id("track_live_order_btn").tap()
+    ws.pushText("""{"order_id":"ORD-77","status":"OUT_FOR_DELIVERY"}""")
+
+    expect(app.id("live_order_banner")).toHaveText("Order ORD-77: OUT_FOR_DELIVERY")
+    check(net.capturedWsFramesJson().contains("ORD-77"))
+
+    ws.close()
+    ```
+  </TabItem>
+</Tabs>
+
+## Quiescence & Upstream Relays
+
+- **Never stalls UI taps:** HTTP `101` WebSocket upgrades return immediately without incrementing the `in_flight` network quiescence counter, so open chat or ticker streams never block actions.
+- **Public `wss://` relays:** In `hybrid` and `passthrough` modes, upstream `wss://` connections verify certificates using the host system CA bundle plus any extra registered roots.
+- **Hermetic mode:** Unmocked `ws://` / `wss://` upgrade requests are blocked with HTTP `599` just like unmatched HTTP calls.
+
+## Related
+
+- [Network & oxium NetMock](/guides/network-and-wiremock/) — proxy modes, HTTP stubs, retry sequences, and CA trust.
+- [gRPC & gRPC-Web Mocking](/guides/network-grpc/) — HTTP/2 and streaming RPC interception.
+- [NetworkController API](/api/network-controller/) — full method reference.

@@ -1,0 +1,60 @@
+---
+title: GraphQL Mocking
+description: Match GraphQL queries, mutations, variables, root fields, and field aliases with NetMock's spec-aware GraphQL matcher and JSONPath assertions.
+---
+
+Oxium's `oxium-netmock` engine includes a spec-aware GraphQL matcher (`request.graphql`). It safely ignores comments, commas, BOMs, string literals, and block strings, resolves field aliases (`alias: realField`), and supports:
+
+- `POST` JSON bodies (single operations and batched arrays)
+- `POST` with `Content-Type: application/graphql`
+- `GET` query parameters (`?query=...&operationName=...&variables=...`)
+
+## Declarative Mapping Example
+
+```json
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/graphql",
+    "graphql": {
+      "operationType": "query",
+      "operationName": "GetUser",
+      "rootField": "user",
+      "variables": { "id": "42" }
+    }
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "data": { "user": { "id": "42", "name": "Ada" } }
+    }
+  }
+}
+```
+
+## Supported Fields (`request.graphql`)
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `operationType` | `string` | `"query"`, `"mutation"`, or `"subscription"`. |
+| `operationName` | `string` | Matches the declared or JSON-supplied GraphQL operation name. |
+| `rootField` | `string` | Matches the top-level selection field (resolving aliases automatically). |
+| `variables` | `Record<string, any>` | Partial/exact variable matching against the request's `variables` object. |
+| `queryContains` | `string` | Substring match against the GraphQL document. |
+
+## Quick Field Checks with `matchesJsonPath`
+
+When you only need a single field check inside a REST or GraphQL payload, use `matchesJsonPath` inside `bodyPatterns`:
+
+```json
+"bodyPatterns": [
+  { "matchesJsonPath": "$.operationName == 'UpdateName'" },
+  { "matchesJsonPath": "$.variables.items[*].sku == 'B2'" }
+]
+```
+
+## Related
+
+- [Network & oxium NetMock](/guides/network-and-wiremock/) — proxy modes, HTTP stubs, and retry sequences.
+- [gRPC & gRPC-Web Mocking](/guides/network-grpc/) — HTTP/2 and protobuf stubbing.
+- [NetMock Mapping Reference](/guides/wiremock-matching-reference/) — full JSON schema.
