@@ -5,6 +5,17 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-27
+
+### Added
+- **gRPC & gRPC-Web mocking (`oxium-netmock`):** Native HTTP/2 (`h2` & `h2c`), binary gRPC-Web, and chunked gRPC-Web-Text framing, canonical status codes (`0..=16`), `grpc-timeout` parsing, bounded protobuf string-field matching, RFC 9110 trailer validation, and interactive streaming via `GrpcHub` / `GrpcMockChannel`.
+- **Android clipboard RPCs:** Added `IClipboard` daemon support for `get_clipboard` / `set_clipboard` on Android, plus stateful virtual clipboard fallback.
+- **Documentation & site redesign:** Dedicated sidebar guides for **WebSocket Mocking**, **gRPC & gRPC-Web Mocking**, and **GraphQL Mocking**, updated `llms.txt` index, animated **Architecture & Platform Flow** diagram with SDK tier and pulsing `oxium core` mechanism, full-width HTML **Flight & Trace Report** preview, enlarged language icons with official Devicon Java SVG, and mobile drawer layout fix.
+
+### Fixed
+- **JVM `SequenceBuilder`:** Emits `responseSequence` properly for multi-step retry mocks (`503 -> 200`).
+- **gRPC hardening:** UTF-8-safe `parse_grpc_timeout` and error truncation, bounded body collection, chunked `grpc-web-text` decoding, H2 response hop-by-hop stripping, guaranteed `GrpcMockChannel::Close` delivery, strict RFC 9110 trailer validation, and consistent base64 request body capture.
+
 ## [0.11.1] - 2026-12-26
 
 ### Added
