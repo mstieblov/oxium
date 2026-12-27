@@ -27,6 +27,8 @@ pub enum WireMockError {
         pattern: String,
         source: regex::Error,
     },
+    #[error("invalid gRPC stub definition: {0}")]
+    Grpc(#[from] crate::grpc::GrpcError),
 }
 
 /// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`, `matchesJsonPath`).
@@ -271,6 +273,14 @@ struct CompiledStub {
 
 impl CompiledStub {
     fn matches(&self, req: &IncomingRequestView<'_>) -> bool {
+        self.matches_with_pairs(req, None)
+    }
+
+    fn matches_with_pairs(
+        &self,
+        req: &IncomingRequestView<'_>,
+        header_pairs: Option<&[(String, String)]>,
+    ) -> bool {
         let pat = &self.mapping.request;
 
         if let Some(m) = &pat.method
@@ -363,10 +373,15 @@ impl CompiledStub {
             return false;
         }
 
-        if let Some(grpc) = &pat.grpc
-            && !grpc.matches_http_request(req.path_and_query, req.headers, req.body)
-        {
-            return false;
+        if let Some(grpc) = &pat.grpc {
+            let matched = if let Some(pairs) = header_pairs {
+                grpc.matches_header_pairs(req.path_and_query, pairs, req.body)
+            } else {
+                grpc.matches_http_request(req.path_and_query, req.headers, req.body)
+            };
+            if !matched {
+                return false;
+            }
         }
 
         true
@@ -834,6 +849,16 @@ impl WireMockStore {
             })?;
         }
 
+        // Validate gRPC response definitions eagerly at registration time
+        if let Some(grpc) = &mapping.response.grpc {
+            grpc.validate()?;
+        }
+        for seq_def in &mapping.response_sequence {
+            if let Some(grpc) = &seq_def.grpc {
+                grpc.validate()?;
+            }
+        }
+
         let id = mapping.id.clone().unwrap_or_else(|| {
             let n = self.next_id.fetch_add(1, Ordering::Relaxed);
             format!("stub-{n}")
@@ -862,6 +887,22 @@ impl WireMockStore {
         let guard = self.stubs.read();
         for stub in guard.iter() {
             if stub.matches(req) {
+                let call_idx = stub.calls.fetch_add(1, Ordering::AcqRel);
+                return Some(stub.materialize_response(call_idx));
+            }
+        }
+        None
+    }
+
+    /// Matches a request using full duplicate-preserving header pairs (for repeated HTTP/2 / gRPC metadata keys).
+    pub fn match_request_with_header_pairs(
+        &self,
+        req: &IncomingRequestView<'_>,
+        header_pairs: &[(String, String)],
+    ) -> Option<ResolvedMockResponse> {
+        let guard = self.stubs.read();
+        for stub in guard.iter() {
+            if stub.matches_with_pairs(req, Some(header_pairs)) {
                 let call_idx = stub.calls.fetch_add(1, Ordering::AcqRel);
                 return Some(stub.materialize_response(call_idx));
             }

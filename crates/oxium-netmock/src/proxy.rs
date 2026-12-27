@@ -30,9 +30,9 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 use crate::ca::{CaError, MitmCa};
 use crate::grpc::{
     CapturedGrpcFrame, GRPC_FRAME_HEADER_LEN, GrpcDirection, GrpcFrame, GrpcMockChannel,
-    GrpcProtocol, GrpcServerCommand, GrpcStatus, MAX_GRPC_FRAME_BYTES,
-    detect_grpc_protocol, encode_grpc_frame, encode_grpc_web_response, parse_grpc_path,
-    percent_encode_grpc_message,
+    GrpcProtocol, GrpcServerCommand, GrpcStatus, MAX_GRPC_CHANNEL_BUFFER, MAX_GRPC_FRAME_BYTES,
+    decode_grpc_frames, detect_grpc_protocol, encode_grpc_frame, encode_grpc_web_response,
+    is_grpc_reserved_trailer, parse_grpc_path, percent_encode_grpc_message,
 };
 use crate::websocket::{
     compute_ws_accept_key, relay_upstream_ws_upgraded, serve_mock_ws_upgraded,
@@ -91,7 +91,7 @@ fn body_with_trailers(bytes: Bytes, trailers: HeaderMap) -> BoxBody {
 }
 
 struct ChannelBody {
-    rx: mpsc::UnboundedReceiver<Frame<Bytes>>,
+    rx: mpsc::Receiver<Frame<Bytes>>,
 }
 
 impl Body for ChannelBody {
@@ -109,11 +109,16 @@ impl Body for ChannelBody {
 fn trailers_to_header_map(trailers: &[(String, String)]) -> HeaderMap {
     let mut map = HeaderMap::with_capacity(trailers.len());
     for (k, v) in trailers {
+        let lower = k.to_ascii_lowercase();
         if let (Ok(name), Ok(val)) = (
-            HeaderName::from_bytes(k.to_ascii_lowercase().as_bytes()),
+            HeaderName::from_bytes(lower.as_bytes()),
             HeaderValue::from_str(v),
         ) {
-            map.insert(name, val);
+            if is_grpc_reserved_trailer(&lower) {
+                map.insert(name, val);
+            } else {
+                map.append(name, val);
+            }
         }
     }
     map
@@ -552,11 +557,14 @@ async fn dispatch_http_exchange(
         .to_owned();
 
     let mut req_headers = HashMap::with_capacity(parts.headers.len());
+    let mut req_header_pairs = Vec::with_capacity(parts.headers.len());
     for (k, v) in &parts.headers {
         if let Ok(val) = v.to_str() {
+            req_header_pairs.push((k.as_str().to_owned(), val.to_owned()));
             req_headers.insert(k.as_str().to_owned(), val.to_owned());
         }
     }
+    let raw_req_headers = parts.headers;
 
     let grpc_proto = detect_grpc_protocol(&req_headers);
 
@@ -568,6 +576,24 @@ async fn dispatch_http_exchange(
         && let Some((svc, mth)) = parse_grpc_path(&path_and_query)
         && let Some(grpc_ch) = store.grpc_hub().match_channel(&host, &svc, &mth)
     {
+        let cond = store.conditions();
+        if cond.offline {
+            return build_grpc_error_response(
+                proto,
+                GrpcStatus::Unavailable,
+                "simulated offline mode active",
+            );
+        }
+        if store.should_drop_for_packet_loss(cond.packet_loss_percent) {
+            return build_grpc_error_response(
+                proto,
+                GrpcStatus::Unavailable,
+                "simulated packet loss",
+            );
+        }
+        if cond.latency_ms > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(cond.latency_ms)).await;
+        }
         return serve_mock_grpc_stream(
             body_incoming,
             grpc_ch,
@@ -657,7 +683,7 @@ async fn dispatch_http_exchange(
             body: &req_body_bytes,
         };
 
-        if let Some(mock) = store.match_request(&view) {
+        if let Some(mock) = store.match_request_with_header_pairs(&view, &req_header_pairs) {
             _guard.set_stub_id(mock.stub_id.clone());
             if mock.delay_ms > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(mock.delay_ms)).await;
@@ -689,13 +715,33 @@ async fn dispatch_http_exchange(
 
                 let grpc_def = mock.grpc.clone().unwrap_or_default();
                 let raw_payload = if let Some(b64) = &grpc_def.message_base64 {
-                    BASE64.decode(b64).unwrap_or_default()
+                    match BASE64.decode(b64) {
+                        Ok(bytes) => bytes,
+                        Err(e) => {
+                            return build_grpc_error_response(
+                                proto,
+                                GrpcStatus::Internal,
+                                &format!("invalid mock messageBase64: {e}"),
+                            );
+                        }
+                    }
                 } else {
                     mock.body
                 };
                 let trailers = grpc_def.build_trailers();
                 let framed_bytes = if proto.is_grpc_web() {
-                    let frames = if grpc_def.already_framed || raw_payload.is_empty() {
+                    let frames = if grpc_def.already_framed {
+                        match decode_grpc_frames(&raw_payload) {
+                            Ok(f) => f,
+                            Err(e) => {
+                                return build_grpc_error_response(
+                                    proto,
+                                    GrpcStatus::Internal,
+                                    &format!("invalid already_framed gRPC-Web mock body: {e}"),
+                                );
+                            }
+                        }
+                    } else if raw_payload.is_empty() && grpc_def.status != 0 {
                         Vec::new()
                     } else {
                         vec![GrpcFrame {
@@ -703,22 +749,43 @@ async fn dispatch_http_exchange(
                             payload: raw_payload,
                         }]
                     };
-                    encode_grpc_web_response(&frames, &trailers, proto.is_text())
-                        .unwrap_or_default()
+                    match encode_grpc_web_response(&frames, &trailers, proto.is_text()) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            return build_grpc_error_response(
+                                proto,
+                                GrpcStatus::Internal,
+                                &format!("failed to encode gRPC-Web response: {e}"),
+                            );
+                        }
+                    }
                 } else if grpc_def.already_framed {
                     raw_payload
                 } else if raw_payload.is_empty() && grpc_def.status != 0 {
                     Vec::new()
                 } else {
-                    encode_grpc_frame(grpc_def.compressed, &raw_payload).unwrap_or_default()
+                    match encode_grpc_frame(grpc_def.compressed, &raw_payload) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            return build_grpc_error_response(
+                                proto,
+                                GrpcStatus::Internal,
+                                &format!("failed to encode gRPC frame: {e}"),
+                            );
+                        }
+                    }
                 };
 
+                // Strip reserved gRPC status headers from initial HEADERS frame when sending trailers
                 for (k, v) in &resp_headers {
+                    if !proto.is_grpc_web() && is_grpc_reserved_trailer(k) {
+                        continue;
+                    }
                     builder = builder.header(k.as_str(), v.as_str());
                 }
                 let mut recorded_headers = resp_headers;
                 for (tk, tv) in &trailers {
-                    recorded_headers.entry(tk.clone()).or_insert_with(|| tv.clone());
+                    recorded_headers.insert(tk.clone(), tv.clone());
                 }
                 store.record_exchange(CapturedExchange {
                     started_mono_ms,
@@ -858,7 +925,7 @@ async fn dispatch_http_exchange(
             &method_str,
             &host,
             &path_and_query,
-            &req_headers,
+            &raw_req_headers,
             &req_body_bytes,
             &store.upstream_roots_der(),
             prefer_h2,
@@ -869,27 +936,33 @@ async fn dispatch_http_exchange(
             &method_str,
             &host,
             &path_and_query,
-            &req_headers,
+            &raw_req_headers,
             &req_body_bytes,
             prefer_h2,
         )
         .await
     };
 
-    if let Ok((status, resp_headers, resp_bytes, resp_trailers)) = upstream_res {
-        if is_sse_content_type(&resp_headers) {
+    if let Ok((status, resp_header_map, resp_bytes, resp_trailers)) = upstream_res {
+        let mut resp_headers_flat = HashMap::with_capacity(resp_header_map.len());
+        for (k, v) in &resp_header_map {
+            if let Ok(s) = v.to_str() {
+                resp_headers_flat.insert(k.as_str().to_owned(), s.to_owned());
+            }
+        }
+        if is_sse_content_type(&resp_headers_flat) {
             _guard.release();
         }
         let mut builder = Response::builder().status(status);
-        for (k, v) in &resp_headers {
-            builder = builder.header(k.as_str(), v.as_str());
+        if let Some(hdrs) = builder.headers_mut() {
+            for (k, v) in &resp_header_map {
+                hdrs.append(k.clone(), v.clone());
+            }
         }
-        let mut recorded_headers = resp_headers;
+        let mut recorded_headers = resp_headers_flat;
         for (k, v) in &resp_trailers {
             if let Ok(s) = v.to_str() {
-                recorded_headers
-                    .entry(k.as_str().to_owned())
-                    .or_insert_with(|| s.to_owned());
+                recorded_headers.insert(k.as_str().to_owned(), s.to_owned());
             }
         }
         store.record_exchange(CapturedExchange {
@@ -919,7 +992,14 @@ async fn dispatch_http_exchange(
         } else {
             body_with_trailers(resp_bytes, resp_trailers)
         };
-        return builder.body(out_body).unwrap();
+        return builder.body(out_body).unwrap_or_else(|_| {
+            Response::builder()
+                .status(StatusCode::BAD_GATEWAY)
+                .body(full_body(Bytes::from_static(
+                    b"Oxium proxy: invalid upstream response headers",
+                )))
+                .unwrap_or_else(|_| Response::new(empty_body()))
+        });
     }
 
     Response::builder()
@@ -942,7 +1022,7 @@ fn serve_mock_grpc_stream(
     method: String,
     epoch: Instant,
 ) -> Response<BoxBody> {
-    let (tx, rx) = mpsc::unbounded_channel::<Frame<Bytes>>();
+    let (tx, rx) = mpsc::channel::<Frame<Bytes>>(MAX_GRPC_CHANNEL_BUFFER);
     let (guard, mut cmd_rx, queued) = channel.attach_stream();
 
     tokio::spawn(async move {
@@ -960,18 +1040,23 @@ fn serve_mock_grpc_stream(
                 &method,
                 epoch,
                 cmd,
-            ) {
+            )
+            .await
+            {
                 return;
             }
         }
 
-        // 2. Multiplex incoming client gRPC frames and live server-push commands
+        // 2. Multiplex incoming client gRPC frames, live server-push commands, and client disconnect
+        let max_buf_bytes = MAX_GRPC_FRAME_BYTES.saturating_add(GRPC_FRAME_HEADER_LEN);
         let mut buf: Vec<u8> = Vec::new();
         let mut client_done = false;
 
         loop {
             tokio::select! {
-                Some(cmd) = cmd_rx.recv() => {
+                _ = tx.closed() => return,
+                maybe_cmd = cmd_rx.recv() => {
+                    let Some(cmd) = maybe_cmd else { return; };
                     if send_grpc_server_cmd(
                         &tx,
                         &hub,
@@ -982,7 +1067,9 @@ fn serve_mock_grpc_stream(
                         &method,
                         epoch,
                         cmd,
-                    ) {
+                    )
+                    .await
+                    {
                         return;
                     }
                 }
@@ -990,10 +1077,25 @@ fn serve_mock_grpc_stream(
                     match maybe_frame {
                         Some(Ok(frame)) => {
                             if let Ok(data) = frame.into_data() {
+                                if buf.len().saturating_add(data.len()) > max_buf_bytes {
+                                    let _ = tx.send(Frame::trailers(trailers_to_header_map(&[
+                                        ("grpc-status".to_owned(), GrpcStatus::ResourceExhausted.as_header_value().to_owned()),
+                                        ("grpc-message".to_owned(), percent_encode_grpc_message("gRPC stream buffer exceeds max limit")),
+                                    ]))).await;
+                                    return;
+                                }
                                 buf.extend_from_slice(&data);
                                 // Incrementally extract complete length-prefixed gRPC frames
                                 while buf.len() >= GRPC_FRAME_HEADER_LEN {
-                                    let compressed = (buf[0] & 0x01) != 0;
+                                    let flag = buf[0];
+                                    if flag != 0x00 && flag != 0x01 {
+                                        let _ = tx.send(Frame::trailers(trailers_to_header_map(&[
+                                            ("grpc-status".to_owned(), GrpcStatus::Internal.as_header_value().to_owned()),
+                                            ("grpc-message".to_owned(), percent_encode_grpc_message("invalid gRPC frame compressed flag")),
+                                        ]))).await;
+                                        return;
+                                    }
+                                    let compressed = flag == 0x01;
                                     let msg_len = u32::from_be_bytes([
                                         buf[1], buf[2], buf[3], buf[4],
                                     ]) as usize;
@@ -1001,7 +1103,7 @@ fn serve_mock_grpc_stream(
                                         let _ = tx.send(Frame::trailers(trailers_to_header_map(&[
                                             ("grpc-status".to_owned(), GrpcStatus::ResourceExhausted.as_header_value().to_owned()),
                                             ("grpc-message".to_owned(), percent_encode_grpc_message("gRPC frame exceeds max limit")),
-                                        ])));
+                                        ]))).await;
                                         return;
                                     }
                                     let total_len = match GRPC_FRAME_HEADER_LEN.checked_add(msg_len) {
@@ -1039,14 +1141,26 @@ fn serve_mock_grpc_stream(
                                             &method,
                                             epoch,
                                             GrpcServerCommand::Message(reply),
-                                        ) {
+                                        )
+                                        .await
+                                        {
                                             return;
                                         }
                                     }
                                 }
                             }
                         }
-                        _ => {
+                        Some(Err(_)) => {
+                            return;
+                        }
+                        None => {
+                            if !buf.is_empty() {
+                                let _ = tx.send(Frame::trailers(trailers_to_header_map(&[
+                                    ("grpc-status".to_owned(), GrpcStatus::Internal.as_header_value().to_owned()),
+                                    ("grpc-message".to_owned(), percent_encode_grpc_message("truncated gRPC frame at stream EOF")),
+                                ]))).await;
+                                return;
+                            }
                             client_done = true;
                         }
                     }
@@ -1060,14 +1174,14 @@ fn serve_mock_grpc_stream(
         .status(StatusCode::OK)
         .header("content-type", proto.default_content_type())
         .body(ChannelBody { rx }.boxed())
-        .unwrap()
+        .unwrap_or_else(|_| Response::new(empty_body()))
 }
 
-/// Sends a server-to-client gRPC command onto the response channel.
+/// Sends a server-to-client gRPC command onto the bounded response channel.
 /// Returns `true` when the stream should terminate (either close command sent or receiver dropped).
 #[allow(clippy::too_many_arguments)]
-fn send_grpc_server_cmd(
-    tx: &mpsc::UnboundedSender<Frame<Bytes>>,
+async fn send_grpc_server_cmd(
+    tx: &mpsc::Sender<Frame<Bytes>>,
     hub: &crate::grpc::GrpcHub,
     channel_id: &str,
     scheme: &str,
@@ -1094,7 +1208,7 @@ fn send_grpc_server_cmd(
                 payload_len: payload.len(),
                 payload_base64: BASE64.encode(&payload),
             });
-            tx.send(Frame::data(Bytes::from(framed))).is_err()
+            tx.send(Frame::data(Bytes::from(framed))).await.is_err()
         }
         GrpcServerCommand::MessageCompressed(payload) => {
             let Ok(framed) = encode_grpc_frame(true, &payload) else {
@@ -1112,7 +1226,7 @@ fn send_grpc_server_cmd(
                 payload_len: payload.len(),
                 payload_base64: BASE64.encode(&payload),
             });
-            tx.send(Frame::data(Bytes::from(framed))).is_err()
+            tx.send(Frame::data(Bytes::from(framed))).await.is_err()
         }
         GrpcServerCommand::Close {
             status,
@@ -1126,26 +1240,73 @@ fn send_grpc_server_cmd(
             }
             for (k, v) in trailers {
                 let lower = k.to_ascii_lowercase();
-                if lower != "grpc-status" && lower != "grpc-message" {
+                if !is_grpc_reserved_trailer(&lower) {
                     all.push((lower, v));
                 }
             }
-            let _ = tx.send(Frame::trailers(trailers_to_header_map(&all)));
+            let _ = tx.send(Frame::trailers(trailers_to_header_map(&all))).await;
             true
         }
     }
 }
 
-fn is_h2_forbidden_header(name: &str) -> bool {
-    matches!(
-        name.to_ascii_lowercase().as_str(),
+fn connection_nominated_headers(headers: &HeaderMap) -> Vec<String> {
+    let mut nominated = Vec::new();
+    for val in headers.get_all(http::header::CONNECTION) {
+        if let Ok(s) = val.to_str() {
+            for token in s.split(',') {
+                let t = token.trim().to_ascii_lowercase();
+                if !t.is_empty() {
+                    nominated.push(t);
+                }
+            }
+        }
+    }
+    nominated
+}
+
+fn is_h2_forbidden_header(name: &str, value: &HeaderValue, nominated: &[String]) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
         "connection"
             | "keep-alive"
             | "proxy-connection"
             | "transfer-encoding"
             | "upgrade"
             | "host"
-    )
+    ) {
+        return true;
+    }
+    // RFC 9113 §8.2.2: `te` is only permitted in HTTP/2 when its value is strictly `trailers`.
+    if lower == "te" {
+        return !value
+            .to_str()
+            .is_ok_and(|s| s.trim().eq_ignore_ascii_case("trailers"));
+    }
+    nominated.iter().any(|n| n == &lower)
+}
+
+fn copy_h2_headers(src: &HeaderMap, dst: &mut HeaderMap) {
+    let nominated = connection_nominated_headers(src);
+    for (k, v) in src {
+        if !is_h2_forbidden_header(k.as_str(), v, &nominated) {
+            dst.append(k.clone(), v.clone());
+        }
+    }
+}
+
+fn copy_h1_headers(src: &HeaderMap, dst: &mut HeaderMap, default_host: &str) {
+    for (k, v) in src {
+        if !k.as_str().eq_ignore_ascii_case("proxy-connection") {
+            dst.append(k.clone(), v.clone());
+        }
+    }
+    if !dst.contains_key(http::header::HOST)
+        && let Ok(hv) = HeaderValue::from_str(default_host)
+    {
+        dst.insert(http::header::HOST, hv);
+    }
 }
 
 async fn collect_body_and_trailers(
@@ -1161,10 +1322,10 @@ async fn forward_plain_http(
     method: &str,
     host: &str,
     path_and_query: &str,
-    headers: &HashMap<String, String>,
+    headers: &HeaderMap,
     body: &[u8],
     use_h2c: bool,
-) -> Result<(u16, HashMap<String, String>, Bytes, HeaderMap), std::io::Error> {
+) -> Result<(u16, HeaderMap, Bytes, HeaderMap), std::io::Error> {
     let connect_target = crate::format_connect_addr(host, 80);
     let tcp = TcpStream::connect(&connect_target).await?;
     let _ = tcp.set_nodelay(true);
@@ -1180,10 +1341,8 @@ async fn forward_plain_http(
 
         let uri = format!("http://{host}{path_and_query}");
         let mut req_builder = Request::builder().method(method).uri(&uri);
-        for (k, v) in headers {
-            if !is_h2_forbidden_header(k) {
-                req_builder = req_builder.header(k.as_str(), v.as_str());
-            }
+        if let Some(hdrs) = req_builder.headers_mut() {
+            copy_h2_headers(headers, hdrs);
         }
         let outbound = req_builder
             .body(Full::new(Bytes::copy_from_slice(body)))
@@ -1201,13 +1360,8 @@ async fn forward_plain_http(
         });
 
         let mut req_builder = Request::builder().method(method).uri(path_and_query);
-        for (k, v) in headers {
-            if !k.eq_ignore_ascii_case("proxy-connection") {
-                req_builder = req_builder.header(k.as_str(), v.as_str());
-            }
-        }
-        if !headers.keys().any(|k| k.eq_ignore_ascii_case("host")) {
-            req_builder = req_builder.header("host", host);
+        if let Some(hdrs) = req_builder.headers_mut() {
+            copy_h1_headers(headers, hdrs, host);
         }
         let outbound = req_builder
             .body(Full::new(Bytes::copy_from_slice(body)))
@@ -1219,12 +1373,7 @@ async fn forward_plain_http(
     };
 
     let status = resp.status().as_u16();
-    let mut out_headers = HashMap::new();
-    for (k, v) in resp.headers() {
-        if let Ok(val) = v.to_str() {
-            out_headers.insert(k.as_str().to_owned(), val.to_owned());
-        }
-    }
+    let out_headers = resp.headers().clone();
     let (bytes, trailers) = collect_body_and_trailers(resp.into_body()).await?;
     Ok((status, out_headers, bytes, trailers))
 }
@@ -1255,11 +1404,11 @@ async fn forward_https_upstream(
     method: &str,
     host: &str,
     path_and_query: &str,
-    headers: &HashMap<String, String>,
+    headers: &HeaderMap,
     body: &[u8],
     extra_roots_der: &[Vec<u8>],
     prefer_h2: bool,
-) -> Result<(u16, HashMap<String, String>, Bytes, HeaderMap), std::io::Error> {
+) -> Result<(u16, HeaderMap, Bytes, HeaderMap), std::io::Error> {
     let (sni_bare, _) = crate::split_host_and_port(host);
     let (sni_host, connect_target) = (sni_bare.to_owned(), crate::format_connect_addr(host, 443));
 
@@ -1298,10 +1447,8 @@ async fn forward_https_upstream(
 
         let uri = format!("https://{host}{path_and_query}");
         let mut req_builder = Request::builder().method(method).uri(&uri);
-        for (k, v) in headers {
-            if !is_h2_forbidden_header(k) {
-                req_builder = req_builder.header(k.as_str(), v.as_str());
-            }
+        if let Some(hdrs) = req_builder.headers_mut() {
+            copy_h2_headers(headers, hdrs);
         }
         let outbound = req_builder
             .body(Full::new(Bytes::copy_from_slice(body)))
@@ -1319,13 +1466,8 @@ async fn forward_https_upstream(
         });
 
         let mut req_builder = Request::builder().method(method).uri(path_and_query);
-        for (k, v) in headers {
-            if !k.eq_ignore_ascii_case("proxy-connection") {
-                req_builder = req_builder.header(k.as_str(), v.as_str());
-            }
-        }
-        if !headers.keys().any(|k| k.eq_ignore_ascii_case("host")) {
-            req_builder = req_builder.header("host", host);
+        if let Some(hdrs) = req_builder.headers_mut() {
+            copy_h1_headers(headers, hdrs, host);
         }
         let outbound = req_builder
             .body(Full::new(Bytes::copy_from_slice(body)))
@@ -1337,12 +1479,7 @@ async fn forward_https_upstream(
     };
 
     let status = resp.status().as_u16();
-    let mut out_headers = HashMap::new();
-    for (k, v) in resp.headers() {
-        if let Ok(val) = v.to_str() {
-            out_headers.insert(k.as_str().to_owned(), val.to_owned());
-        }
-    }
+    let out_headers = resp.headers().clone();
     let (bytes, trailers) = collect_body_and_trailers(resp.into_body()).await?;
     Ok((status, out_headers, bytes, trailers))
 }

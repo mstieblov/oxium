@@ -1,14 +1,16 @@
-//! gRPC over HTTP/2 and gRPC-Web wire framing, status codes, declarative request matching,
-//! bounded protobuf wire-field inspection, and interactive streaming mock hub (`GrpcHub`).
+//! gRPC over HTTP/2 and gRPC-Web wire framing, status codes, timeout parsing, binary metadata
+//! encoding, declarative request matching, bounded protobuf wire-field inspection, and interactive
+//! streaming mock hub (`GrpcHub`).
 //!
 //! All parsing is strictly bounded and panic-free (no `.unwrap()` / `.expect()` on untrusted input).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::engine::general_purpose::{STANDARD as BASE64, STANDARD_NO_PAD as BASE64_NO_PAD};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -20,14 +22,24 @@ use crate::wiremock::ValueMatcher;
 pub const GRPC_FRAME_HEADER_LEN: usize = 5;
 /// Default maximum single gRPC frame payload size (4 MiB, matching grpc-core default).
 pub const MAX_GRPC_FRAME_BYTES: usize = 4 * 1024 * 1024;
-/// Maximum number of frames decoded from a single buffered gRPC/gRPC-Web body.
+/// Maximum total number of frames (data + trailer) decoded from a single gRPC/gRPC-Web body.
 pub const MAX_GRPC_FRAMES_PER_MESSAGE: usize = 4_096;
 /// Maximum decoded gRPC-Web trailers frame size (64 KiB).
 pub const MAX_GRPC_TRAILER_BYTES: usize = 64 * 1024;
 /// Maximum protobuf fields inspected by `peek_proto_string_fields`.
 pub const MAX_PROTO_FIELDS_SCANNED: usize = 256;
+/// Maximum valid protobuf field number per Protobuf specification (`2^29 - 1`).
+pub const MAX_PROTO_FIELD_NUMBER: u32 = 536_870_911;
 /// gRPC-Web flag bit marking a frame as the trailing headers block (`0x80`).
 pub const GRPC_WEB_TRAILER_FLAG: u8 = 0x80;
+/// Maximum queued commands per `GrpcMockChannel` before dropping oldest entries.
+pub const MAX_GRPC_PENDING_COMMANDS: usize = 1_024;
+/// Maximum captured frames retained by `GrpcHub` (ring-bounded).
+pub const MAX_GRPC_CAPTURED_FRAMES: usize = 10_000;
+/// Maximum client messages retained per `GrpcMockChannel`.
+pub const MAX_GRPC_RECEIVED_MESSAGES: usize = 4_096;
+/// Bounded channel capacity for streaming gRPC server-to-client command/frame delivery.
+pub const MAX_GRPC_CHANNEL_BUFFER: usize = 1_024;
 
 /// Errors returned by gRPC framing, decoding, or validation helpers.
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
@@ -40,7 +52,13 @@ pub enum GrpcError {
     FrameTooLarge { size: usize, max: usize },
     #[error("gRPC message exceeded max frame count {0}")]
     TooManyFrames(usize),
-    #[error("invalid gRPC-Web base64 payload: {0}")]
+    #[error("invalid gRPC frame flags byte: 0x{0:02x}")]
+    InvalidFlags(u8),
+    #[error("invalid gRPC frame ordering: frame received after trailers frame")]
+    InvalidFrameOrder,
+    #[error("invalid gRPC-Web trailer entry: {0}")]
+    InvalidTrailer(String),
+    #[error("invalid gRPC base64 payload: {0}")]
     InvalidBase64(String),
     #[error("invalid UTF-8 in gRPC trailers frame")]
     InvalidUtf8,
@@ -130,6 +148,20 @@ impl GrpcStatus {
         }
     }
 
+    /// Maps an HTTP status code to its gRPC equivalent per `http-grpc-status-mapping.md`
+    /// when a response omits an explicit `grpc-status` header/trailer.
+    pub fn from_http_status(http_status: u16) -> Self {
+        match http_status {
+            200 => Self::Ok,
+            400 => Self::InvalidArgument,
+            401 => Self::Unauthenticated,
+            403 => Self::PermissionDenied,
+            404 => Self::Unimplemented,
+            429 | 502 | 503 | 504 => Self::Unavailable,
+            _ => Self::Unknown,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ok => "OK",
@@ -173,6 +205,58 @@ impl GrpcStatus {
             Self::Unauthenticated => "16",
         }
     }
+}
+
+/// Parses a `grpc-timeout` header value per `PROTOCOL-HTTP2.md`:
+/// `TimeoutValue` (1..=8 ASCII digits) + `TimeoutUnit` (`H`, `M`, `S`, `m`, `u`, `n`).
+pub fn parse_grpc_timeout(raw: &str) -> Option<Duration> {
+    let s = raw.trim();
+    if s.len() < 2 || s.len() > 9 {
+        return None;
+    }
+    let (digits, unit) = s.split_at(s.len() - 1);
+    if digits.is_empty() || digits.len() > 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let value: u64 = digits.parse().ok()?;
+    match unit {
+        "H" => Some(Duration::from_secs(value.checked_mul(3600)?)),
+        "M" => Some(Duration::from_secs(value.checked_mul(60)?)),
+        "S" => Some(Duration::from_secs(value)),
+        "m" => Some(Duration::from_millis(value)),
+        "u" => Some(Duration::from_micros(value)),
+        "n" => Some(Duration::from_nanos(value)),
+        _ => None,
+    }
+}
+
+/// Encodes binary gRPC metadata (`*-bin` header values) as unpadded standard base64
+/// per `PROTOCOL-HTTP2.md`.
+pub fn encode_bin_metadata(bytes: &[u8]) -> String {
+    BASE64_NO_PAD.encode(bytes)
+}
+
+/// Decodes binary gRPC metadata (`*-bin` header values), accepting both padded and
+/// unpadded standard base64 per `PROTOCOL-HTTP2.md`.
+pub fn decode_bin_metadata(raw: &str) -> Result<Vec<u8>, GrpcError> {
+    let trimmed = raw.trim();
+    if trimmed.contains('=') {
+        BASE64
+            .decode(trimmed)
+            .map_err(|e| GrpcError::InvalidBase64(e.to_string()))
+    } else {
+        BASE64_NO_PAD
+            .decode(trimmed)
+            .map_err(|e| GrpcError::InvalidBase64(e.to_string()))
+    }
+}
+
+/// Returns `true` if `name` is one of the reserved gRPC response status trailer headers.
+pub fn is_grpc_reserved_trailer(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "grpc-status" | "grpc-message" | "grpc-status-details-bin"
+    )
 }
 
 /// Detects gRPC / gRPC-Web / gRPC-Web-Text from a `content-type` header value.
@@ -312,6 +396,8 @@ pub fn encode_grpc_frame(compressed: bool, payload: &[u8]) -> Result<Vec<u8>, Gr
 }
 
 /// Decodes one or more length-prefixed gRPC frames from raw bytes (bounded & panic-free).
+///
+/// Enforces `PROTOCOL-HTTP2.md`: `Compressed-Flag` must be strictly `0x00` or `0x01`.
 pub fn decode_grpc_frames(bytes: &[u8]) -> Result<Vec<GrpcFrame>, GrpcError> {
     let mut frames = Vec::new();
     let mut offset = 0usize;
@@ -324,6 +410,9 @@ pub fn decode_grpc_frames(bytes: &[u8]) -> Result<Vec<GrpcFrame>, GrpcError> {
             return Err(GrpcError::TruncatedHeader(rem));
         }
         let flag = bytes[offset];
+        if flag != 0x00 && flag != 0x01 {
+            return Err(GrpcError::InvalidFlags(flag));
+        }
         let len = u32::from_be_bytes([
             bytes[offset + 1],
             bytes[offset + 2],
@@ -350,7 +439,7 @@ pub fn decode_grpc_frames(bytes: &[u8]) -> Result<Vec<GrpcFrame>, GrpcError> {
             });
         }
         frames.push(GrpcFrame {
-            compressed: (flag & 0x01) != 0,
+            compressed: flag == 0x01,
             payload: bytes[payload_start..payload_end].to_vec(),
         });
         offset = payload_end;
@@ -358,10 +447,33 @@ pub fn decode_grpc_frames(bytes: &[u8]) -> Result<Vec<GrpcFrame>, GrpcError> {
     Ok(frames)
 }
 
+fn validate_trailer_entry(key: &str, value: &str) -> Result<(), GrpcError> {
+    if key.is_empty()
+        || key.contains(':')
+        || key.contains('\r')
+        || key.contains('\n')
+        || key.chars().any(char::is_whitespace)
+    {
+        return Err(GrpcError::InvalidTrailer(format!(
+            "invalid trailer key: {key:?}"
+        )));
+    }
+    if value.contains('\r') || value.contains('\n') {
+        return Err(GrpcError::InvalidTrailer(format!(
+            "trailer value for {key:?} contains CRLF"
+        )));
+    }
+    Ok(())
+}
+
 /// Encodes a gRPC-Web trailers frame (`flag = 0x80`, HTTP/1-style `key: value\r\n` lines).
+///
+/// Rejects keys containing `:`, CRLF, or whitespace and values containing CR/LF to prevent
+/// trailer injection attacks.
 pub fn encode_grpc_web_trailers_frame(trailers: &[(String, String)]) -> Result<Vec<u8>, GrpcError> {
     let mut body = String::new();
     for (k, v) in trailers {
+        validate_trailer_entry(k, v)?;
         body.push_str(&k.to_ascii_lowercase());
         body.push(':');
         body.push(' ');
@@ -386,6 +498,12 @@ pub fn encode_grpc_web_trailers_frame(trailers: &[(String, String)]) -> Result<V
 }
 
 /// Decodes a gRPC-Web (binary or base64 text) body into `(data_frames, trailers)`.
+///
+/// Enforces `PROTOCOL-WEB.md`:
+/// - Data frame flags must be `0x00` or `0x01`.
+/// - Trailer frame flag must be exact `0x80`.
+/// - At most one trailer frame is allowed and it must be the final frame.
+/// - Total frame count (data + trailer) is bounded by `MAX_GRPC_FRAMES_PER_MESSAGE`.
 pub fn decode_grpc_web_body(
     bytes: &[u8],
     is_text: bool,
@@ -404,10 +522,15 @@ pub fn decode_grpc_web_body(
 
     let mut frames = Vec::new();
     let mut trailers = Vec::new();
+    let mut total_frames = 0usize;
+    let mut seen_trailers = false;
     let mut offset = 0usize;
 
     while offset < raw.len() {
-        if frames.len() >= MAX_GRPC_FRAMES_PER_MESSAGE {
+        if seen_trailers {
+            return Err(GrpcError::InvalidFrameOrder);
+        }
+        if total_frames >= MAX_GRPC_FRAMES_PER_MESSAGE {
             return Err(GrpcError::TooManyFrames(MAX_GRPC_FRAMES_PER_MESSAGE));
         }
         let rem = raw.len() - offset;
@@ -415,13 +538,21 @@ pub fn decode_grpc_web_body(
             return Err(GrpcError::TruncatedHeader(rem));
         }
         let flag = raw[offset];
+        let is_trailer = if flag == GRPC_WEB_TRAILER_FLAG {
+            true
+        } else if flag == 0x00 || flag == 0x01 {
+            false
+        } else {
+            return Err(GrpcError::InvalidFlags(flag));
+        };
+
         let len = u32::from_be_bytes([
             raw[offset + 1],
             raw[offset + 2],
             raw[offset + 3],
             raw[offset + 4],
         ]) as usize;
-        let max_allowed = if (flag & GRPC_WEB_TRAILER_FLAG) != 0 {
+        let max_allowed = if is_trailer {
             MAX_GRPC_TRAILER_BYTES
         } else {
             MAX_GRPC_FRAME_BYTES
@@ -446,20 +577,29 @@ pub fn decode_grpc_web_body(
             });
         }
         let slice = &raw[payload_start..payload_end];
-        if (flag & GRPC_WEB_TRAILER_FLAG) != 0 {
+        total_frames += 1;
+
+        if is_trailer {
+            seen_trailers = true;
             let text = std::str::from_utf8(slice).map_err(|_| GrpcError::InvalidUtf8)?;
             for line in text.split('\n') {
                 let trimmed = line.trim_end_matches('\r').trim();
                 if trimmed.is_empty() {
                     continue;
                 }
-                if let Some((k, v)) = trimmed.split_once(':') {
-                    trailers.push((k.trim().to_ascii_lowercase(), v.trim().to_owned()));
-                }
+                let Some((k, v)) = trimmed.split_once(':') else {
+                    return Err(GrpcError::InvalidTrailer(format!(
+                        "missing ':' in trailer line: {trimmed:?}"
+                    )));
+                };
+                let key = k.trim().to_ascii_lowercase();
+                let val = v.trim();
+                validate_trailer_entry(&key, val)?;
+                trailers.push((key, val.to_owned()));
             }
         } else {
             frames.push(GrpcFrame {
-                compressed: (flag & 0x01) != 0,
+                compressed: flag == 0x01,
                 payload: slice.to_vec(),
             });
         }
@@ -490,7 +630,7 @@ pub fn encode_grpc_web_response(
 /// Best-effort bounded protobuf wire-format scanner that extracts top-level UTF-8
 /// length-delimited (wire type 2) fields keyed by field number.
 ///
-/// Enables declarative matching on protobuf messages without requiring `.proto` compilation.
+/// Rejects overlong varints and field numbers outside `1..=536_870_911`.
 pub fn peek_proto_string_fields(bytes: &[u8]) -> HashMap<u32, Vec<String>> {
     let mut out: HashMap<u32, Vec<String>> = HashMap::new();
     let mut pos = 0usize;
@@ -501,11 +641,13 @@ pub fn peek_proto_string_fields(bytes: &[u8]) -> HashMap<u32, Vec<String>> {
             break;
         };
         pos = next;
-        let field_number = (tag >> 3) as u32;
-        let wire_type = (tag & 0x07) as u8;
-        if field_number == 0 {
+        let Ok(field_number) = u32::try_from(tag >> 3) else {
+            break;
+        };
+        if field_number == 0 || field_number > MAX_PROTO_FIELD_NUMBER {
             break;
         }
+        let wire_type = (tag & 0x07) as u8;
         scanned += 1;
 
         match wire_type {
@@ -570,6 +712,10 @@ fn read_varint(bytes: &[u8], start: usize) -> Option<(u64, usize)> {
     while pos < bytes.len() && shift < 64 {
         let b = bytes[pos];
         pos += 1;
+        // 10th byte of a uint64 varint can only carry bit 0 (0x00 or 0x01).
+        if shift == 63 && b > 0x01 {
+            return None;
+        }
         result |= u64::from(b & 0x7F) << shift;
         if (b & 0x80) == 0 {
             return Some((result, pos));
@@ -593,6 +739,7 @@ pub struct GrpcMatcher {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub full_method: Option<String>,
     /// gRPC metadata (HTTP/2 request header) matchers, case-insensitive keys.
+    /// When evaluated via `matches_header_pairs`, matches if ANY repeated value for the key matches.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub metadata: HashMap<String, ValueMatcher>,
     /// Exact lowercase/uppercase hex match against the first decoded request message payload.
@@ -613,14 +760,33 @@ pub struct GrpcMatcher {
 }
 
 impl GrpcMatcher {
-    /// Evaluates whether this matcher matches an incoming HTTP/gRPC request.
+    /// Evaluates whether this matcher matches an incoming HTTP/gRPC request with a `HashMap` of headers.
     pub fn matches_http_request(
         &self,
         path_and_query: &str,
         headers: &HashMap<String, String>,
         body: &[u8],
     ) -> bool {
-        let Some(proto) = detect_grpc_protocol(headers) else {
+        let pairs: Vec<(String, String)> = headers
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.matches_header_pairs(path_and_query, &pairs, body)
+    }
+
+    /// Evaluates whether this matcher matches an incoming HTTP/gRPC request preserving duplicate
+    /// metadata keys (`Vec<(name, value)>` / `HeaderMap`).
+    pub fn matches_header_pairs(
+        &self,
+        path_and_query: &str,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> bool {
+        let Some(proto) = headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+            .and_then(|(_, v)| detect_grpc_content_type(v))
+        else {
             return false;
         };
         if let Some(expect_web) = self.grpc_web
@@ -649,14 +815,11 @@ impl GrpcMatcher {
         }
         for (hk, matcher) in &self.metadata {
             let lower = hk.to_ascii_lowercase();
-            let found = headers
+            let any_match = headers
                 .iter()
-                .find(|(k, _)| k.to_ascii_lowercase() == lower)
-                .map(|(_, v)| v.as_str());
-            let Some(val) = found else {
-                return false;
-            };
-            if !matcher.matches_str(val) {
+                .filter(|(k, _)| k.eq_ignore_ascii_case(&lower))
+                .any(|(_, v)| matcher.matches_str(v));
+            if !any_match {
                 return false;
             }
         }
@@ -734,7 +897,7 @@ fn nibble_to_lower_hex(n: u8) -> char {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GrpcResponseDef {
-    /// Numeric gRPC status code (`0` = OK, `14` = UNAVAILABLE, etc.).
+    /// Numeric gRPC status code (`0` = OK, `14` = UNAVAILABLE, etc.). Must be `0..=16`.
     #[serde(default)]
     pub status: u8,
     /// Optional `grpc-message` trailer (percent-encoded automatically on the wire).
@@ -749,7 +912,7 @@ pub struct GrpcResponseDef {
     /// Sets the compression flag byte on the framed gRPC response.
     #[serde(default)]
     pub compressed: bool,
-    /// If `true`, send the response body as-is without adding a 5-byte gRPC frame header.
+    /// If `true`, send the response body as-is (native gRPC) or decode/re-frame with trailers (gRPC-Web).
     #[serde(default)]
     pub already_framed: bool,
     /// Additional trailing metadata headers sent with the gRPC status.
@@ -758,12 +921,32 @@ pub struct GrpcResponseDef {
 }
 
 impl GrpcResponseDef {
+    /// Validates `status` (`0..=16`), base64 fields, and custom trailer keys/values eagerly
+    /// at stub registration time.
+    pub fn validate(&self) -> Result<(), GrpcError> {
+        GrpcStatus::from_u8(self.status)?;
+        if let Some(b64) = &self.message_base64 {
+            BASE64
+                .decode(b64)
+                .map_err(|e| GrpcError::InvalidBase64(e.to_string()))?;
+        }
+        if let Some(details) = &self.status_details_base64 {
+            decode_bin_metadata(details)?;
+        }
+        for (k, v) in &self.trailers {
+            validate_trailer_entry(k, v)?;
+        }
+        Ok(())
+    }
+
     /// Builds the ordered list of trailing headers (`grpc-status`, `grpc-message`, custom trailers).
     pub fn build_trailers(&self) -> Vec<(String, String)> {
         let mut out = Vec::with_capacity(self.trailers.len() + 3);
-        let status_str = GrpcStatus::from_u8(self.status)
-            .map_or_else(|_| self.status.to_string(), |s| s.as_header_value().to_owned());
-        out.push(("grpc-status".to_owned(), status_str));
+        let status_val = GrpcStatus::from_u8(self.status)
+            .unwrap_or(GrpcStatus::Unknown)
+            .as_header_value()
+            .to_owned();
+        out.push(("grpc-status".to_owned(), status_val));
         if let Some(msg) = &self.message {
             out.push(("grpc-message".to_owned(), percent_encode_grpc_message(msg)));
         }
@@ -772,10 +955,7 @@ impl GrpcResponseDef {
         }
         for (k, v) in &self.trailers {
             let lower = k.to_ascii_lowercase();
-            if matches!(
-                lower.as_str(),
-                "grpc-status" | "grpc-message" | "grpc-status-details-bin"
-            ) {
+            if is_grpc_reserved_trailer(&lower) {
                 continue;
             }
             out.push((lower, v.clone()));
@@ -828,9 +1008,9 @@ pub struct GrpcMockChannel {
     total_conns: AtomicUsize,
     closed_conns: AtomicUsize,
     pending_outbound: Mutex<VecDeque<GrpcServerCommand>>,
-    live_senders: Mutex<Vec<mpsc::UnboundedSender<GrpcServerCommand>>>,
+    live_senders: Mutex<Vec<mpsc::Sender<GrpcServerCommand>>>,
     auto_replies: RwLock<Vec<(Vec<u8>, Vec<u8>)>>,
-    received_messages: RwLock<Vec<Vec<u8>>>,
+    received_messages: RwLock<VecDeque<Vec<u8>>>,
 }
 
 impl GrpcMockChannel {
@@ -853,7 +1033,7 @@ impl GrpcMockChannel {
             pending_outbound: Mutex::new(VecDeque::new()),
             live_senders: Mutex::new(Vec::new()),
             auto_replies: RwLock::new(Vec::new()),
-            received_messages: RwLock::new(Vec::new()),
+            received_messages: RwLock::new(VecDeque::new()),
         })
     }
 
@@ -873,15 +1053,19 @@ impl GrpcMockChannel {
     }
 
     /// Pushes a server-to-client gRPC message or close command to live streams, or buffers it
-    /// until the client connects.
+    /// until the client connects (bounded to `MAX_GRPC_PENDING_COMMANDS`).
     pub fn push_command(&self, cmd: GrpcServerCommand) {
         let mut senders = self.live_senders.lock();
         senders.retain(|tx| !tx.is_closed());
         if senders.is_empty() {
-            self.pending_outbound.lock().push_back(cmd);
+            let mut pending = self.pending_outbound.lock();
+            if pending.len() >= MAX_GRPC_PENDING_COMMANDS {
+                pending.pop_front();
+            }
+            pending.push_back(cmd);
         } else {
             for tx in senders.iter() {
-                let _ = tx.send(cmd.clone());
+                let _ = tx.try_send(cmd.clone());
             }
         }
     }
@@ -907,11 +1091,15 @@ impl GrpcMockChannel {
     }
 
     pub fn record_received(&self, payload: Vec<u8>) {
-        self.received_messages.write().push(payload);
+        let mut guard = self.received_messages.write();
+        if guard.len() >= MAX_GRPC_RECEIVED_MESSAGES {
+            guard.pop_front();
+        }
+        guard.push_back(payload);
     }
 
     pub fn received_messages(&self) -> Vec<Vec<u8>> {
-        self.received_messages.read().clone()
+        self.received_messages.read().iter().cloned().collect()
     }
 
     pub fn active_connections(&self) -> usize {
@@ -926,17 +1114,17 @@ impl GrpcMockChannel {
         self.closed_conns.load(Ordering::Acquire)
     }
 
-    /// Atomically registers a live stream sender and drains any buffered pre-connect commands.
+    /// Atomically registers a bounded live stream sender and drains buffered pre-connect commands.
     pub(crate) fn attach_stream(
         self: &Arc<Self>,
     ) -> (
         GrpcActiveConnGuard,
-        mpsc::UnboundedReceiver<GrpcServerCommand>,
+        mpsc::Receiver<GrpcServerCommand>,
         Vec<GrpcServerCommand>,
     ) {
         self.total_conns.fetch_add(1, Ordering::AcqRel);
         self.active_conns.fetch_add(1, Ordering::AcqRel);
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(MAX_GRPC_CHANNEL_BUFFER);
         let queued = {
             let mut live = self.live_senders.lock();
             live.push(tx);
@@ -955,11 +1143,11 @@ impl Drop for GrpcActiveConnGuard {
     }
 }
 
-/// Thread-safe registry of streaming gRPC mock channels and captured gRPC message frames.
+/// Thread-safe registry of streaming gRPC mock channels and bounded captured gRPC message frames.
 #[derive(Clone, Default)]
 pub struct GrpcHub {
     channels: Arc<RwLock<Vec<Arc<GrpcMockChannel>>>>,
-    frames: Arc<RwLock<Vec<CapturedGrpcFrame>>>,
+    frames: Arc<RwLock<VecDeque<CapturedGrpcFrame>>>,
     next_id: Arc<AtomicU64>,
 }
 
@@ -968,6 +1156,7 @@ impl GrpcHub {
         Self::default()
     }
 
+    /// Registers a streaming gRPC channel (race-free under a single write lock).
     pub fn register_channel(
         &self,
         service: String,
@@ -975,19 +1164,17 @@ impl GrpcHub {
         host: Option<String>,
         dynamic: bool,
     ) -> Arc<GrpcMockChannel> {
+        let mut guard = self.channels.write();
+        if let Some(existing) = guard
+            .iter()
+            .find(|c| c.service == service && c.method == method && c.host == host)
         {
-            let guard = self.channels.read();
-            if let Some(existing) = guard
-                .iter()
-                .find(|c| c.service == service && c.method == method && c.host == host)
-            {
-                return Arc::clone(existing);
-            }
+            return Arc::clone(existing);
         }
         let n = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let id = format!("grpc-{n}");
         let ch = GrpcMockChannel::new(id, service, method, host, dynamic);
-        self.channels.write().push(Arc::clone(&ch));
+        guard.push(Arc::clone(&ch));
         ch
     }
 
@@ -1013,11 +1200,15 @@ impl GrpcHub {
     }
 
     pub fn record_frame(&self, frame: CapturedGrpcFrame) {
-        self.frames.write().push(frame);
+        let mut guard = self.frames.write();
+        if guard.len() >= MAX_GRPC_CAPTURED_FRAMES {
+            guard.pop_front();
+        }
+        guard.push_back(frame);
     }
 
     pub fn captured_frames(&self) -> Vec<CapturedGrpcFrame> {
-        self.frames.read().clone()
+        self.frames.read().iter().cloned().collect()
     }
 
     pub fn reset_test_scope(&self) {

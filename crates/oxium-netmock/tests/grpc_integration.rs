@@ -15,12 +15,15 @@ use hyper::body::{Body, Frame, Incoming};
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use oxium_netmock::{
-    GRPC_FRAME_HEADER_LEN, GrpcDirection, GrpcError, GrpcFrame, GrpcMatcher, GrpcProtocol,
-    GrpcResponseDef, GrpcServerCommand, GrpcStatus, MAX_GRPC_FRAME_BYTES, MitmCa, MitmProxyServer,
-    NetworkMode, ValueMatcher, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
-    WireMockStore, decode_grpc_frames, decode_grpc_web_body, detect_grpc_content_type,
-    encode_grpc_frame, encode_grpc_web_response, parse_grpc_path, peek_proto_string_fields,
-    percent_decode_grpc_message, percent_encode_grpc_message,
+    GRPC_FRAME_HEADER_LEN, GRPC_WEB_TRAILER_FLAG, GrpcDirection, GrpcError, GrpcFrame,
+    GrpcMatcher, GrpcProtocol, GrpcResponseDef, GrpcServerCommand, GrpcStatus,
+    MAX_GRPC_FRAME_BYTES, MAX_GRPC_FRAMES_PER_MESSAGE, MitmCa, MitmProxyServer,
+    NetworkConditions, NetworkMode, ValueMatcher, WireMockError, WireMockMapping,
+    WireMockRequestPattern, WireMockResponseDef, WireMockStore, decode_bin_metadata,
+    decode_grpc_frames, decode_grpc_web_body, detect_grpc_content_type, encode_bin_metadata,
+    encode_grpc_frame, encode_grpc_web_response, encode_grpc_web_trailers_frame, parse_grpc_path,
+    parse_grpc_timeout, peek_proto_string_fields, percent_decode_grpc_message,
+    percent_encode_grpc_message,
 };
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, RootCertStore};
@@ -753,6 +756,472 @@ async fn grpc_streaming_mock_channel_supports_pre_push_auto_reply_and_close() {
     store.reset_test_scope();
     assert!(store.grpc_hub().get_channel(&ch.id).is_none());
     assert!(store.grpc_hub().captured_frames().is_empty());
+
+    proxy.shutdown().await;
+}
+
+#[test]
+fn grpc_http_status_mapping_timeout_and_bin_metadata_spec_helpers() {
+    use std::time::Duration;
+
+    assert_eq!(GrpcStatus::from_http_status(200), GrpcStatus::Ok);
+    assert_eq!(GrpcStatus::from_http_status(400), GrpcStatus::InvalidArgument);
+    assert_eq!(GrpcStatus::from_http_status(401), GrpcStatus::Unauthenticated);
+    assert_eq!(GrpcStatus::from_http_status(403), GrpcStatus::PermissionDenied);
+    assert_eq!(GrpcStatus::from_http_status(404), GrpcStatus::Unimplemented);
+    assert_eq!(GrpcStatus::from_http_status(429), GrpcStatus::Unavailable);
+    assert_eq!(GrpcStatus::from_http_status(502), GrpcStatus::Unavailable);
+    assert_eq!(GrpcStatus::from_http_status(503), GrpcStatus::Unavailable);
+    assert_eq!(GrpcStatus::from_http_status(504), GrpcStatus::Unavailable);
+    assert_eq!(GrpcStatus::from_http_status(500), GrpcStatus::Unknown);
+
+    assert_eq!(parse_grpc_timeout("5S"), Some(Duration::from_secs(5)));
+    assert_eq!(parse_grpc_timeout("250m"), Some(Duration::from_millis(250)));
+    assert_eq!(parse_grpc_timeout("100u"), Some(Duration::from_micros(100)));
+    assert_eq!(parse_grpc_timeout("42n"), Some(Duration::from_nanos(42)));
+    assert_eq!(parse_grpc_timeout("2M"), Some(Duration::from_secs(120)));
+    assert_eq!(parse_grpc_timeout("1H"), Some(Duration::from_secs(3600)));
+    assert_eq!(parse_grpc_timeout("123456789S"), None); // > 8 digits
+    assert_eq!(parse_grpc_timeout("5X"), None); // invalid unit
+    assert_eq!(parse_grpc_timeout("S"), None);
+
+    // Binary metadata: emit unpadded, accept both unpadded and padded
+    let raw = b"\x01\x02\x03\xff\xfe";
+    let unpadded = encode_bin_metadata(raw);
+    assert!(!unpadded.contains('='));
+    assert_eq!(decode_bin_metadata(&unpadded).unwrap(), raw);
+    let padded = BASE64.encode(raw);
+    assert!(padded.contains('='));
+    assert_eq!(decode_bin_metadata(&padded).unwrap(), raw);
+}
+
+#[test]
+fn grpc_hardening_rejects_invalid_flags_crlf_trailers_and_bad_ordering() {
+    // Non-0/1 compressed flags must be rejected on native gRPC
+    assert!(matches!(
+        decode_grpc_frames(&[0x02, 0, 0, 0, 0]),
+        Err(GrpcError::InvalidFlags(0x02))
+    ));
+    assert!(matches!(
+        decode_grpc_frames(&[GRPC_WEB_TRAILER_FLAG, 0, 0, 0, 0]),
+        Err(GrpcError::InvalidFlags(0x80))
+    ));
+
+    // gRPC-Web rejects 0x81 (compressed trailer) and reserved bits
+    assert!(matches!(
+        decode_grpc_web_body(&[0x81, 0, 0, 0, 0], false),
+        Err(GrpcError::InvalidFlags(0x81))
+    ));
+
+    // CRLF injection and malformed keys rejected in trailer encoding
+    assert!(matches!(
+        encode_grpc_web_trailers_frame(&[("x-ok".into(), "1\r\ngrpc-status: 0".into())]),
+        Err(GrpcError::InvalidTrailer(_))
+    ));
+    assert!(matches!(
+        encode_grpc_web_trailers_frame(&[("bad:key".into(), "val".into())]),
+        Err(GrpcError::InvalidTrailer(_))
+    ));
+
+    // Data frame after trailer frame rejected
+    let mut after_trailer =
+        encode_grpc_web_trailers_frame(&[("grpc-status".into(), "0".into())]).unwrap();
+    after_trailer.extend_from_slice(&encode_grpc_frame(false, b"late").unwrap());
+    assert!(matches!(
+        decode_grpc_web_body(&after_trailer, false),
+        Err(GrpcError::InvalidFrameOrder)
+    ));
+
+    // Missing ':' in trailer line rejected
+    let bad_trailer = [
+        GRPC_WEB_TRAILER_FLAG,
+        0,
+        0,
+        0,
+        7,
+        b'n',
+        b'o',
+        b'c',
+        b'o',
+        b'l',
+        b'o',
+        b'n',
+    ];
+    assert!(matches!(
+        decode_grpc_web_body(&bad_trailer, false),
+        Err(GrpcError::InvalidTrailer(_))
+    ));
+
+    // Multiple trailer frames rejected by frame ordering check
+    let mut flood = Vec::with_capacity((MAX_GRPC_FRAMES_PER_MESSAGE + 1) * 5);
+    for _ in 0..2 {
+        flood.extend_from_slice(&[GRPC_WEB_TRAILER_FLAG, 0, 0, 0, 0]);
+    }
+    assert!(matches!(
+        decode_grpc_web_body(&flood, false),
+        Err(GrpcError::InvalidFrameOrder)
+    ));
+}
+
+#[test]
+fn grpc_proto_peeker_rejects_overlong_varint_and_truncated_field_numbers() {
+    // 10th byte with bit 1 set (0x02) overflows uint64 -> must abort cleanly
+    let mut overflow = vec![0x80; 9];
+    overflow.push(0x02);
+    assert!(peek_proto_string_fields(&overflow).is_empty());
+
+    // Field number (1 << 32) | 1 would have truncated to field 1 with `as u32`
+    let mut huge_field = Vec::new();
+    let tag = (((1u64 << 32) | 1) << 3) | 2;
+    write_varint(&mut huge_field, tag);
+    write_varint(&mut huge_field, 5);
+    huge_field.extend_from_slice(b"spoof");
+    assert!(peek_proto_string_fields(&huge_field).is_empty());
+}
+
+#[test]
+fn grpc_stub_registration_validates_status_base64_and_trailers() {
+    let store = WireMockStore::new(NetworkMode::Hermetic);
+
+    let bad_status = store.register_dynamic_stub(WireMockMapping {
+        id: None,
+        name: None,
+        priority: 1,
+        request: WireMockRequestPattern::default(),
+        response: WireMockResponseDef {
+            status: 200,
+            grpc: Some(GrpcResponseDef {
+                status: 99,
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        response_sequence: Vec::new(),
+    });
+    assert!(matches!(
+        bad_status,
+        Err(WireMockError::Grpc(GrpcError::InvalidStatusCode(99)))
+    ));
+
+    let bad_b64 = store.register_dynamic_stub(WireMockMapping {
+        id: None,
+        name: None,
+        priority: 1,
+        request: WireMockRequestPattern::default(),
+        response: WireMockResponseDef {
+            status: 200,
+            grpc: Some(GrpcResponseDef {
+                status: 0,
+                message_base64: Some("!!!not-base64!!!".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        response_sequence: Vec::new(),
+    });
+    assert!(matches!(
+        bad_b64,
+        Err(WireMockError::Grpc(GrpcError::InvalidBase64(_)))
+    ));
+
+    let bad_trailer = store.register_dynamic_stub(WireMockMapping {
+        id: None,
+        name: None,
+        priority: 1,
+        request: WireMockRequestPattern::default(),
+        response: WireMockResponseDef {
+            status: 200,
+            grpc: Some(GrpcResponseDef {
+                status: 0,
+                trailers: HashMap::from([("x-bad".into(), "a\r\nb".into())]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        response_sequence: Vec::new(),
+    });
+    assert!(matches!(
+        bad_trailer,
+        Err(WireMockError::Grpc(GrpcError::InvalidTrailer(_)))
+    ));
+}
+
+#[tokio::test]
+async fn grpc_web_already_framed_and_empty_ok_message_emit_frames() {
+    let ca = MitmCa::generate().unwrap();
+    let store = WireMockStore::new(NetworkMode::Hermetic);
+
+    // 1. already_framed: true on gRPC-Web must preserve the frame bytes, NOT drop them
+    let preframed = encode_grpc_frame(false, b"preframed-ok").unwrap();
+    store
+        .register_dynamic_stub(WireMockMapping {
+            id: Some("gw-preframed".into()),
+            name: None,
+            priority: 1,
+            request: WireMockRequestPattern {
+                grpc: Some(GrpcMatcher {
+                    full_method: Some("svc.Test/Preframed".into()),
+                    grpc_web: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            response: WireMockResponseDef {
+                status: 200,
+                grpc: Some(GrpcResponseDef {
+                    status: 0,
+                    message_base64: Some(BASE64.encode(&preframed)),
+                    already_framed: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            response_sequence: Vec::new(),
+        })
+        .unwrap();
+
+    // 2. Empty protobuf message (google.protobuf.Empty) with OK status must emit 5-byte empty frame
+    store
+        .register_dynamic_stub(WireMockMapping {
+            id: Some("gw-empty".into()),
+            name: None,
+            priority: 1,
+            request: WireMockRequestPattern {
+                grpc: Some(GrpcMatcher {
+                    full_method: Some("svc.Test/Empty".into()),
+                    grpc_web: Some(true),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            response: WireMockResponseDef {
+                status: 200,
+                grpc: Some(GrpcResponseDef {
+                    status: 0,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            response_sequence: Vec::new(),
+        })
+        .unwrap();
+
+    let proxy = MitmProxyServer::start(
+        "127.0.0.1:0".parse().unwrap(),
+        ca,
+        store,
+        Instant::now(),
+    )
+    .await
+    .unwrap();
+
+    for (path, expected_payload) in [
+        ("/svc.Test/Preframed", &b"preframed-ok"[..]),
+        ("/svc.Test/Empty", &b""[..]),
+    ] {
+        let tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+            .await
+            .unwrap();
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+        let resp = sender
+            .send_request(
+                Request::builder()
+                    .method("POST")
+                    .uri(format!("http://api.local{path}"))
+                    .header("host", "api.local")
+                    .header("content-type", "application/grpc-web+proto")
+                    .body(Full::new(Bytes::from(encode_grpc_frame(false, b"").unwrap())))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let raw = resp.into_body().collect().await.unwrap().to_bytes();
+        let (frames, trailers) = decode_grpc_web_body(&raw, false).unwrap();
+        assert_eq!(frames.len(), 1, "expected 1 data frame for {path}");
+        assert_eq!(frames[0].payload, expected_payload);
+        assert!(trailers.iter().any(|(k, v)| k == "grpc-status" && v == "0"));
+    }
+
+    proxy.shutdown().await;
+}
+
+#[tokio::test]
+async fn grpc_duplicate_metadata_keys_preserved_on_matcher_and_h2c_relay() {
+    // 1. Matcher sees ALL repeated metadata values
+    let pairs = vec![
+        ("content-type".to_owned(), "application/grpc".to_owned()),
+        ("x-tag".to_owned(), "alpha".to_owned()),
+        ("x-tag".to_owned(), "beta".to_owned()),
+    ];
+    let matcher = GrpcMatcher {
+        full_method: Some("meta.Svc/Check".into()),
+        metadata: HashMap::from([(
+            "x-tag".into(),
+            ValueMatcher {
+                equal_to: Some("alpha".into()),
+                ..Default::default()
+            },
+        )]),
+        ..Default::default()
+    };
+    assert!(matcher.matches_header_pairs("/meta.Svc/Check", &pairs, &[]));
+
+    // 2. h2c upstream relay preserves duplicate request & response headers and valid `te: trailers`
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let up_addr = listener.local_addr().unwrap();
+    let up_task = tokio::spawn(async move {
+        let (sock, _) = listener.accept().await.unwrap();
+        let svc = service_fn(|req: Request<Incoming>| async move {
+            let tags: Vec<String> = req
+                .headers()
+                .get_all("x-tag")
+                .iter()
+                .map(|v| v.to_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(tags, vec!["alpha", "beta"]);
+            let te_vals: Vec<String> = req
+                .headers()
+                .get_all("te")
+                .iter()
+                .map(|v| v.to_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(te_vals, vec!["trailers"]);
+            let mut resp = Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "application/grpc");
+            if let Some(h) = resp.headers_mut() {
+                h.append("x-echo", HeaderValue::from_static("one"));
+                h.append("x-echo", HeaderValue::from_static("two"));
+            }
+            let mut trailers = HeaderMap::new();
+            trailers.insert("grpc-status", HeaderValue::from_static("0"));
+            Ok::<_, Infallible>(
+                resp.body(TrailerBody {
+                    data: Some(Bytes::from(encode_grpc_frame(false, b"ok").unwrap())),
+                    trailers: Some(trailers),
+                })
+                .unwrap(),
+            )
+        });
+        let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+            .serve_connection(TokioIo::new(sock), svc)
+            .await;
+    });
+
+    let ca = MitmCa::generate().unwrap();
+    let store = WireMockStore::new(NetworkMode::Hybrid);
+    let proxy = MitmProxyServer::start(
+        "127.0.0.1:0".parse().unwrap(),
+        ca,
+        store,
+        Instant::now(),
+    )
+    .await
+    .unwrap();
+
+    let tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+    let (mut sender, conn) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tcp))
+            .await
+            .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+
+    let mut req = Request::builder()
+        .method("POST")
+        .uri(format!("http://{up_addr}/meta.Svc/Check"))
+        .header("content-type", "application/grpc");
+    if let Some(h) = req.headers_mut() {
+        h.append("x-tag", HeaderValue::from_static("alpha"));
+        h.append("x-tag", HeaderValue::from_static("beta"));
+        h.append("te", HeaderValue::from_static("trailers"));
+    }
+    let resp = sender
+        .send_request(
+            req.body(Full::new(Bytes::from(encode_grpc_frame(false, b"").unwrap())))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let echoes: Vec<&str> = resp
+        .headers()
+        .get_all("x-echo")
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert_eq!(echoes, vec!["one", "two"]);
+    let col = resp.into_body().collect().await.unwrap();
+    assert_eq!(col.trailers().unwrap().get("grpc-status").unwrap(), "0");
+
+    proxy.shutdown().await;
+    up_task.abort();
+}
+
+#[tokio::test]
+async fn grpc_stream_applies_offline_condition_and_rejects_bad_flags() {
+    let ca = MitmCa::generate().unwrap();
+    let store = WireMockStore::new(NetworkMode::Hermetic);
+    let _ch = store
+        .grpc_hub()
+        .register_channel("ops.Feed".into(), "Watch".into(), None, true);
+
+    let proxy = MitmProxyServer::start(
+        "127.0.0.1:0".parse().unwrap(),
+        ca,
+        store.clone(),
+        Instant::now(),
+    )
+    .await
+    .unwrap();
+
+    // 1. Offline condition must fail streaming mock with UNAVAILABLE (14)
+    store.set_conditions(NetworkConditions {
+        offline: true,
+        ..Default::default()
+    });
+    let tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+    let (mut sender, conn) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tcp))
+            .await
+            .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let resp = sender
+        .send_request(
+            Request::builder()
+                .method("POST")
+                .uri("http://stream.local/ops.Feed/Watch")
+                .header("content-type", "application/grpc")
+                .body(Full::new(Bytes::new()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let c1 = resp.into_body().collect().await.unwrap();
+    assert_eq!(c1.trailers().unwrap().get("grpc-status").unwrap(), "14");
+
+    // 2. Clearing offline condition, sending invalid flag byte 0x02 returns INTERNAL (13)
+    store.clear_conditions();
+    let resp2 = sender
+        .send_request(
+            Request::builder()
+                .method("POST")
+                .uri("http://stream.local/ops.Feed/Watch")
+                .header("content-type", "application/grpc")
+                .body(Full::new(Bytes::from_static(&[0x02, 0, 0, 0, 0])))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let c2 = resp2.into_body().collect().await.unwrap();
+    assert_eq!(c2.trailers().unwrap().get("grpc-status").unwrap(), "13");
 
     proxy.shutdown().await;
 }
