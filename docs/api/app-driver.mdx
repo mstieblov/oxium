@@ -239,15 +239,16 @@ Installs an `.apk` (Android) or `.app` bundle (iOS Simulator) onto the active de
   </TabItem>
 </Tabs>
 
-### `launch(app_id=None)` / `launch(appId?)`
+### `launch(app_id=None, *, args=None)` / `launch(appId?)`
 
-Cold-launches or foregrounds the target app. Defaults to the `package` (Android) or `bundle_id` (iOS) configured in `oxium.toml`.
+Cold-launches or foregrounds the target app. Defaults to the `package` (Android) or `bundle_id` (iOS) configured in `oxium.toml`. On Android, optional `args` (or `[app.android].launch_args` in `oxium.toml`) are passed to `am start -S -W` so intent extras work without shelling out to `adb`.
 
 <Tabs syncKey="sdk">
   <TabItem label="Python">
     ```python
     app.launch()
     app.launch("com.example.shop")
+    app.launch(args=["--ez", "fake_ads", "true"])
     ```
   </TabItem>
   <TabItem label="TypeScript">

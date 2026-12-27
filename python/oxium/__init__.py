@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 from dataclasses import dataclass, field
 from typing import Any, overload
 
 from oxium._oxium import NativeSession
 
+try:
+    __version__: str = importlib.metadata.version("oxium")
+except importlib.metadata.PackageNotFoundError:
+    __version__ = "0.0.0"
+
 __all__ = [
+    "__version__",
     "AppDriver",
     "ElementLocator",
     "LocatorAssertions",
@@ -309,9 +316,9 @@ class AppDriver:
         """Installs an `.apk` (Android) or `.app` bundle (iOS Simulator) onto the active device."""
         self._session.install_app(app_path)
 
-    def launch(self, app_id: str | None = None) -> None:
+    def launch(self, app_id: str | None = None, *, args: list[str] | None = None) -> None:
         """Cold-launches or foregrounds the target app (`package` or `bundle_id`)."""
-        self._session.launch_app(app_id)
+        self._session.launch_app(app_id, args=args)
 
     def terminate(self, app_id: str | None = None) -> None:
         """Force-stops / terminates the target app."""

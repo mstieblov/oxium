@@ -46,6 +46,9 @@ impl OxiumConfig {
         let p = path.as_ref();
         let content =
             fs::read_to_string(p).map_err(|e| ConfigError::Io(p.display().to_string(), e))?;
+        for warning in find_unknown_keys(&content) {
+            eprintln!("oxium warning ({}): {warning}", p.display());
+        }
         let mut cfg: Self = toml::from_str(&content)?;
         if let Some(parent) = p.parent()
             && !parent.as_os_str().is_empty()
@@ -131,6 +134,35 @@ fn default_quiescence_frames() -> u8 {
     3
 }
 
+/// Returns human-readable warnings for unrecognized top-level or `[app]` keys in `oxium.toml`.
+pub fn find_unknown_keys(content: &str) -> Vec<String> {
+    let Ok(toml::Value::Table(root)) = toml::from_str::<toml::Value>(content) else {
+        return Vec::new();
+    };
+    const KNOWN_ROOT: &[&str] = &["project", "app", "network", "reporting", "ci"];
+    const KNOWN_APP: &[&str] = &["android", "ios"];
+
+    let mut warnings = Vec::new();
+    for key in root.keys() {
+        if !KNOWN_ROOT.contains(&key.as_str()) {
+            let hint = match key.as_str() {
+                "android" => " (did you mean [app.android]?)",
+                "ios" => " (did you mean [app.ios]?)",
+                _ => "",
+            };
+            warnings.push(format!("unknown top-level section/key '[{key}]'{hint} will be ignored"));
+        }
+    }
+    if let Some(toml::Value::Table(app)) = root.get("app") {
+        for key in app.keys() {
+            if !KNOWN_APP.contains(&key.as_str()) {
+                warnings.push(format!("unknown [app] key '{key}' will be ignored"));
+            }
+        }
+    }
+    warnings
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AppSection {
     #[serde(default)]
@@ -154,6 +186,9 @@ pub struct AndroidAppConfig {
     /// Runtime permissions automatically granted on session launch / after `clear_state`.
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// Optional `am start` intent extras / flags passed when launching the app (e.g. `["--ez", "fake_ads", "true"]`).
+    #[serde(default)]
+    pub launch_args: Vec<String>,
 }
 
 impl Default for AndroidAppConfig {
@@ -165,6 +200,7 @@ impl Default for AndroidAppConfig {
             clear_state_each_test: true,
             disable_animations: true,
             permissions: Vec::new(),
+            launch_args: Vec::new(),
         }
     }
 }
@@ -436,5 +472,42 @@ mod tests {
         assert_eq!(eff.download_kbps, Some(500)); // inherited from slow_3g
         assert_eq!(eff.upload_kbps, Some(250));
         assert_eq!(eff.packet_loss_percent, 100); // clamped to 100
+    }
+
+    #[test]
+    fn test_find_unknown_keys_warns_on_android_top_level_and_app_typos() {
+        let warnings = find_unknown_keys(
+            r#"
+[android]
+package = "com.example.app"
+
+[app]
+bogus = true
+
+[app.android]
+package = "com.example.app"
+launch_args = ["--ez", "fake_ads", "true"]
+"#,
+        );
+        assert!(
+            warnings.iter().any(|w| w.contains("[android]") && w.contains("[app.android]")),
+            "expected [android] hint, got: {warnings:?}"
+        );
+        assert!(
+            warnings.iter().any(|w| w.contains("bogus")),
+            "expected unknown [app] key warning, got: {warnings:?}"
+        );
+        let parsed: OxiumConfig = toml::from_str(
+            r#"
+[app.android]
+package = "com.example.app"
+launch_args = ["--ez", "fake_ads", "true"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.app.android.launch_args,
+            vec!["--ez", "fake_ads", "true"]
+        );
     }
 }

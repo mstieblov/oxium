@@ -104,8 +104,15 @@ You can run Oxium suites through the unified `oxium run` CLI (which auto-detects
 ## Runtime Targets
 
 - **`virtual`:** In-process `VirtualLoopback` mobile screen + real Rust NetMock proxy. Ideal for fast PR gates, SDK tests, and CI environments without Android/iOS runtimes.
-- **`android`:** Pure-Rust ADB transport communicating with Oxium's `app_process` (`UID 2000`) micro-daemon over a 16-byte binary wire protocol. Supports API 28+ emulators and physical USB devices. Each device uses an isolated abstract socket (`localabstract:oxium_agent_<sanitized_serial>`) for both auto-discovery and explicit `--oxium-device`, and routes MITM proxy traffic over `adb reverse` (so `adb forward --list` is expected to stay empty). Any stale `dev.oxium.agent.Main` holding Android's single-session `UiAutomation` lock is replaced automatically when starting a new session.
+- **`android`:** Pure-Rust ADB transport communicating with Oxium's `app_process` (`UID 2000`) micro-daemon over a 16-byte binary wire protocol. Supports API 28+ emulators and physical USB devices. Each device uses an isolated abstract socket (`localabstract:oxium_agent_<sanitized_serial>`) for both auto-discovery and explicit `--oxium-device`, and routes MITM proxy traffic over `adb reverse` (so `adb forward --list` is expected to stay empty). Any stale `dev.oxium.agent.Main` holding Android's single-session `UiAutomation` lock is replaced automatically when starting a new session; if bootstrap still fails, Oxium appends the socket name, last ADB error, and recent device `logcat` lines.
 - **`ios`:** XCTest micro-daemon over `xcrun simctl` (Simulators) or `xcrun devicectl` + `iproxy` (physical devices). Requires macOS and iOS 16+. Each leased simulator binds its own TCP port starting at `27951`.
+
+## Diagnostics & Troubleshooting
+
+- **Installed version (Python):** Check `python -c "import oxium; print(oxium.__version__)"`.
+- **Config validation:** Unknown top-level sections (e.g. `[android]` instead of `[app.android]`) or unknown keys under `[app]` print a warning on `stderr` at startup.
+- **Selector timeouts:** Failure messages distinguish `matched 0 nodes (not found)`, `matched 1 node, timed out waiting for quiescence/actionable state`, and `matched N nodes (ambiguous)`.
+- **Jetpack Compose dialogs/sheets:** If a `test_id` lookup times out with `0` matches while visible labels appear, Oxium appends a hint to add `semantics { testTagsAsResourceId = true }` on your `Dialog`/`ModalBottomSheet` content.
 
 ## Inspecting Reports
 

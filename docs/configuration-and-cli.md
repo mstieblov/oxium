@@ -7,7 +7,7 @@ description: Complete oxium.toml reference, oxium CLI commands, and instructions
 
 ## Complete `oxium.toml` Configuration Reference
 
-Place `oxium.toml` at the root of your repository:
+Place `oxium.toml` at the root of your repository. Unknown top-level sections (for example `[android]` instead of `[app.android]`) or unrecognized keys under `[app]` emit a startup warning on `stderr` rather than being silently ignored.
 
 ```toml
 [project]
@@ -27,6 +27,7 @@ permissions = [                # Auto-granted on launch and re-applied after cle
   "android.permission.CAMERA",
   "android.permission.POST_NOTIFICATIONS",
 ]
+launch_args = []               # Optional `am start -S -W` intent extras/flags (e.g. ["--ez", "fake_ads", "true"])
 
 [app.ios]
 bundle_id = "com.example.shop"
