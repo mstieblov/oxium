@@ -13,35 +13,31 @@ const latestTag = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
 
 const valuePillars = [
   {
-    key: 'perf',
-    badge: '2–8 ms',
-    title: 'Performance',
-    body: 'Powered by Rust + Tokio with zero-copy binary streams — the fastest mobile E2E runtime, without XML dumps or WebDriver lag.',
-    tags: ['Rust + Tokio', 'Fastest runtime', '107 ms warm start'],
+    num: '01',
+    label: 'Performance',
+    headline: 'Rust + Tokio',
+    meta: '2–8 ms binary snapshots',
     href: `${base}/benchmarks/`,
   },
   {
-    key: 'stab',
-    badge: 'Zero-flake',
-    title: 'Stability',
-    body: 'Atomic interactions wait for settled UI frames and idle network traffic automatically — replace brittle sleep() loops for good.',
-    tags: ['3× XXH3 idle', 'Atomic actions', 'Isolated workers'],
+    num: '02',
+    label: 'Stability',
+    headline: 'Zero-flake waits',
+    meta: 'Atomic 3× XXH3 idle',
     href: `${base}/guides/actions-and-quiescence/`,
   },
   {
-    key: 'debug',
-    badge: '0B pass I/O',
-    title: 'Debugging',
-    body: 'Native Rust flight recorder flushes traces only on failure, paired with built-in NetMock for HTTP, WebSocket, GraphQL, and gRPC.',
-    tags: ['HTTP', 'WS', 'GraphQL', 'gRPC', 'Perfetto'],
+    num: '03',
+    label: 'Debugging',
+    headline: 'Native + NetMock',
+    meta: 'HTTP · WS · GraphQL · gRPC',
     href: `${base}/guides/network-and-wiremock/`,
   },
   {
-    key: 'agent',
-    badge: 'MCP native',
-    title: 'Agentic',
-    body: 'Built-in MCP server with token-efficient snapshots lets AI agents inspect live screens, mock APIs, and write verified tests.',
-    tags: ['oxium mcp', 'Token-efficient', 'Self-healing'],
+    num: '04',
+    label: 'Agentic',
+    headline: 'MCP built in',
+    meta: 'Token-efficient snapshots',
     href: `${base}/agentic-mcp/`,
   },
 ];
@@ -328,47 +324,18 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
     </section>
 
     <!-- ===== VALUE PILLARS STRIP ===== -->
-    <section class="ox-telemetry ox-reveal" aria-label="Why teams choose oxium">
+    <section class="ox-telemetry ox-reveal" aria-label="Core capabilities">
       <div class="ox-wrap ox-telemetry-grid">
         {
           valuePillars.map((item) => (
-            <a class={`ox-val-card is-${item.key}`} href={item.href}>
-              <div class="ox-val-top">
-                <span class="ox-val-icon" aria-hidden="true">
-                  {item.key === 'perf' && (
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z" />
-                    </svg>
-                  )}
-                  {item.key === 'stab' && (
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-                      <path d="m9 12 2 2 4-4" />
-                    </svg>
-                  )}
-                  {item.key === 'debug' && (
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M8 2v4M16 2v4" />
-                      <rect x="6" y="7" width="12" height="13" rx="6" />
-                      <path d="M3 13h3M18 13h3M4.5 18.5 7 16.5M19.5 18.5 17 16.5M12 11v6" />
-                    </svg>
-                  )}
-                  {item.key === 'agent' && (
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M12 3l1.9 5.2L19 10l-5.1 1.8L12 17l-1.9-5.2L5 10l5.1-1.8L12 3Z" />
-                      <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" />
-                    </svg>
-                  )}
-                </span>
-                <span class="ox-val-badge">{item.badge}</span>
+            <a class="ox-pillar-cell" href={item.href}>
+              <div class="ox-pillar-eyebrow">
+                <span class="ox-pillar-num">{item.num}</span>
+                <span>{item.label}</span>
+                <span class="ox-pillar-arrow" aria-hidden="true">↗</span>
               </div>
-              <h3 class="ox-val-title">{item.title}</h3>
-              <p class="ox-val-body">{item.body}</p>
-              <div class="ox-val-tags">
-                {item.tags.map((tag) => (
-                  <span class="ox-val-tag">{tag}</span>
-                ))}
-              </div>
+              <div class="ox-pillar-headline">{item.headline}</div>
+              <div class="ox-pillar-meta">{item.meta}</div>
             </a>
           ))
         }
@@ -1631,153 +1598,97 @@ conditions_preset = "slow_3g"</code></pre>
   .ox-telemetry {
     border-top: 1px solid var(--ox-border);
     border-bottom: 1px solid var(--ox-border);
-    background:
-      radial-gradient(900px 240px at 50% 0%, rgba(201, 68, 32, 0.06), transparent 72%),
-      color-mix(in oklab, var(--ox-surface) 72%, var(--ox-bg));
-    padding-block: 1.75rem;
+    background: color-mix(in oklab, var(--ox-surface) 60%, var(--ox-bg));
   }
 
   .ox-telemetry-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.9rem;
   }
 
-  .ox-val-card {
-    --pillar-color: var(--ox-accent-bright);
-    --pillar-soft: var(--ox-accent-soft);
-    --pillar-line: var(--ox-accent-line);
+  .ox-pillar-cell {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 0.72rem;
-    padding: 1.25rem 1.2rem 1.15rem;
-    border-radius: 0.95rem;
-    border: 1px solid var(--ox-border);
-    background: color-mix(in oklab, var(--ox-surface) 92%, transparent);
+    gap: 0.45rem;
+    padding: 1.65rem 1.5rem 1.6rem;
     text-decoration: none;
     color: inherit;
-    position: relative;
-    overflow: hidden;
-    transition:
-      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 180ms ease,
-      background-color 180ms ease,
-      box-shadow 180ms ease;
+    border-inline-end: 1px solid var(--ox-border);
+    transition: background-color 180ms ease;
   }
 
-  .ox-val-card::before {
+  .ox-pillar-cell:first-child {
+    padding-inline-start: 0.25rem;
+  }
+
+  .ox-pillar-cell:last-child {
+    border-inline-end: none;
+  }
+
+  .ox-pillar-cell::after {
     content: '';
     position: absolute;
-    inset: 0 0 auto 0;
-    height: 2px;
-    background: linear-gradient(90deg, var(--pillar-color), transparent 85%);
-    opacity: 0.55;
-    transition: opacity 180ms ease;
+    inset: -1px 0 auto 0;
+    height: 1px;
+    background: var(--ox-accent-bright);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .ox-val-card.is-perf {
-    --pillar-color: var(--ox-accent-bright);
-    --pillar-soft: var(--ox-accent-soft);
-    --pillar-line: var(--ox-accent-line);
+  .ox-pillar-cell:hover {
+    background: color-mix(in oklab, var(--ox-surface-hover) 50%, transparent);
   }
 
-  .ox-val-card.is-stab {
-    --pillar-color: var(--ox-emerald);
-    --pillar-soft: var(--ox-emerald-soft);
-    --pillar-line: rgba(16, 185, 129, 0.34);
+  .ox-pillar-cell:hover::after {
+    transform: scaleX(1);
   }
 
-  .ox-val-card.is-debug {
-    --pillar-color: var(--ox-cyan);
-    --pillar-soft: var(--ox-cyan-soft);
-    --pillar-line: rgba(34, 211, 238, 0.34);
-  }
-
-  .ox-val-card.is-agent {
-    --pillar-color: var(--ox-amber);
-    --pillar-soft: rgba(245, 158, 11, 0.12);
-    --pillar-line: rgba(245, 158, 11, 0.34);
-  }
-
-  .ox-val-card:hover {
-    transform: translateY(-2px);
-    border-color: var(--pillar-line);
-    background: var(--ox-surface-hover);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
-  }
-
-  .ox-val-card:hover::before {
-    opacity: 1;
-  }
-
-  .ox-val-top {
+  .ox-pillar-eyebrow {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-  }
-
-  .ox-val-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border-radius: 0.6rem;
-    color: var(--pillar-color);
-    background: var(--pillar-soft);
-    border: 1px solid var(--pillar-line);
-    flex-shrink: 0;
-  }
-
-  .ox-val-badge {
+    gap: 0.45rem;
     font-family: var(--ox-font-mono);
-    font-size: 0.68rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    color: var(--pillar-color);
-    background: var(--pillar-soft);
-    border: 1px solid var(--pillar-line);
-    padding: 0.22rem 0.52rem;
-    border-radius: 999px;
-    white-space: nowrap;
+    font-size: 0.69rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ox-ink-dim);
   }
 
-  .ox-val-title {
-    margin: 0.1rem 0 0;
+  .ox-pillar-num {
+    color: var(--ox-accent-bright);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ox-pillar-arrow {
+    margin-inline-start: auto;
+    opacity: 0;
+    transform: translate(-3px, 3px);
+    color: var(--ox-accent-bright);
+    transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ox-pillar-cell:hover .ox-pillar-arrow {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+
+  .ox-pillar-headline {
     font-family: var(--ox-font-display);
-    font-size: 1.08rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.2;
+    font-size: clamp(1.18rem, 1.7vw, 1.4rem);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
     color: var(--ox-ink);
   }
 
-  .ox-val-body {
-    margin: 0;
-    font-size: 0.82rem;
-    line-height: 1.52;
-    color: var(--ox-ink-muted);
-    flex: 1 1 auto;
-  }
-
-  .ox-val-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.34rem;
-    margin-top: 0.25rem;
-  }
-
-  .ox-val-tag {
+  .ox-pillar-meta {
     font-family: var(--ox-font-mono);
-    font-size: 0.67rem;
-    font-weight: 500;
-    color: var(--ox-ink-dim);
-    background: color-mix(in oklab, var(--ox-bg) 70%, transparent);
-    border: 1px solid var(--ox-border);
-    padding: 0.18rem 0.45rem;
-    border-radius: 0.38rem;
-    white-space: nowrap;
+    font-size: 0.74rem;
+    color: var(--ox-ink-muted);
+    letter-spacing: -0.01em;
   }
 
   /* ===== Sections ===== */
@@ -3739,6 +3650,15 @@ conditions_preset = "slow_3g"</code></pre>
     .ox-telemetry-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+    .ox-pillar-cell:first-child {
+      padding-inline-start: 1.5rem;
+    }
+    .ox-pillar-cell:nth-child(2) {
+      border-inline-end: none;
+    }
+    .ox-pillar-cell:nth-child(-n+2) {
+      border-bottom: 1px solid var(--ox-border);
+    }
     .ox-pipeline,
     .ox-doc-grid {
       grid-template-columns: 1fr;
@@ -3792,8 +3712,14 @@ conditions_preset = "slow_3g"</code></pre>
     .ox-telemetry-grid {
       grid-template-columns: 1fr;
     }
-    .ox-val-card {
-      padding: 1.1rem 1rem;
+    .ox-pillar-cell,
+    .ox-pillar-cell:first-child {
+      padding: 1.15rem 0.25rem;
+      border-inline-end: none;
+      border-bottom: 1px solid var(--ox-border);
+    }
+    .ox-pillar-cell:last-child {
+      border-bottom: none;
     }
     .ox-cta-actions,
     .ox-cta-actions .ox-btn {
