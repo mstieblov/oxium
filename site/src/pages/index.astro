@@ -437,21 +437,22 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
                   <span class="ox-live-dot" aria-hidden="true"></span>
                   <span>Rust + Tokio</span>
                 </div>
-                <h3 class="ox-flow-core-title">oxium Core</h3>
+                <div class="ox-core-mech" aria-hidden="true">
+                  <svg viewBox="0 0 88 88" width="76" height="76" fill="none">
+                    <circle cx="44" cy="44" r="38" stroke="var(--ox-accent-line)" stroke-width="1" stroke-dasharray="3 5" class="ox-mech-outer" />
+                    <circle cx="44" cy="44" r="28" stroke="var(--ox-accent-bright)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="14 8 4 8" class="ox-mech-inner" />
+                    <circle cx="44" cy="44" r="19" fill="var(--ox-accent-soft)" stroke="var(--ox-accent-line)" stroke-width="1" />
+                    <circle cx="44" cy="44" r="8" fill="var(--ox-accent-bright)" class="ox-mech-heart" />
+                    <circle cx="44" cy="44" r="3.2" fill="#ffffff" opacity="0.9" />
+                  </svg>
+                </div>
+                <h3 class="ox-flow-core-title">oxium core</h3>
                 <p class="ox-flow-core-sub">Multiplexed async runtime shared across every SDK, device daemon, and MCP client.</p>
                 <div class="ox-flow-core-specs">
-                  <div class="ox-flow-spec">
-                    <span class="ox-flow-spec-k">Wire</span>
-                    <span class="ox-flow-spec-v">48B FlatUiNode</span>
-                  </div>
-                  <div class="ox-flow-spec">
-                    <span class="ox-flow-spec-k">Wait</span>
-                    <span class="ox-flow-spec-v">3× XXH3 Idle</span>
-                  </div>
-                  <div class="ox-flow-spec">
-                    <span class="ox-flow-spec-k">Exec</span>
-                    <span class="ox-flow-spec-v">Atomic Actions</span>
-                  </div>
+                  <span class="ox-flow-crate">oxium-core</span>
+                  <span class="ox-flow-crate">oxium-protocol</span>
+                  <span class="ox-flow-crate">oxium-netmock</span>
+                  <span class="ox-flow-crate">oxium-recorder</span>
                 </div>
               </div>
             </div>
@@ -1009,137 +1010,106 @@ conditions_preset = "slow_3g"</code></pre>
       </div>
     </section>
 
-    <!-- ===== ARCHITECTURE HERO DIAGRAM ===== -->
-    <section class="ox-section ox-reveal" aria-label="oxium system architecture diagram">
+    <!-- ===== REPORTING & FLIGHT RECORDER HERO ===== -->
+    <section class="ox-section ox-reveal" aria-label="Reporting and flight recorder">
       <div class="ox-wrap">
-        <div class="ox-arch-hero">
-          <div class="ox-arch-head">
-            <div>
-              <span class="ox-eyebrow">System Architecture</span>
-              <h2>One wire protocol, end to end.</h2>
-              <p class="ox-muted">
-                Zero business logic in language bindings. Every selector, retry loop, quiescence gate, and TLS stub runs inside compiled Rust crates on a shared Tokio runtime.
-              </p>
+        <div class="ox-plat-head">
+          <div>
+            <span class="ox-eyebrow">oxium-reporter · Flight Recorder</span>
+            <h2>Zero I/O on green runs. Everything on failure.</h2>
+            <p class="ox-muted">Passing tests stay in RAM. Failures flush a self-contained HTML scrubber, correlated network timeline, Perfetto trace, and redacted HAR 1.2.</p>
+          </div>
+          <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/reporting-and-traces/`}>Reporting Guide →</a>
+        </div>
+
+        <div class="ox-rv-shell">
+          <div class="ox-rv-topbar">
+            <div class="ox-rv-brand">
+              <div class="ox-term-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="ox-rv-name">Oxium Flight &amp; Trace Report</span>
             </div>
-            <a class="ox-btn ox-btn-ghost" href={`${base}/overview/`}>Read Architecture Docs →</a>
+            <div class="ox-rv-summary ox-mono">
+              <span class="ox-rv-stat is-pass">● 3 Passed</span>
+              <span class="ox-rv-stat is-fail">● 1 Failed</span>
+              <span class="ox-rv-stat is-dim">1.81s</span>
+            </div>
           </div>
 
-          <div class="ox-arch-canvas">
-            <svg class="ox-arch-svg" viewBox="0 0 1080 390" role="img" aria-label="oxium architecture diagram connecting Python, TypeScript, Java/Kotlin JVM, and MCP clients through the Rust Tokio core to Android, iOS, and Virtual device daemons">
-              <defs>
-                <linearGradient id="arch-bus-in" gradientUnits="userSpaceOnUse" x1="250" y1="0" x2="360" y2="0">
-                  <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.35" />
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.95" />
-                </linearGradient>
-                <linearGradient id="arch-bus-out" gradientUnits="userSpaceOnUse" x1="720" y1="0" x2="830" y2="0">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.95" />
-                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.85" />
-                </linearGradient>
-                <radialGradient id="arch-core-glow" cx="50%" cy="50%" r="55%">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.18" />
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0" />
-                </radialGradient>
-              </defs>
+          <div class="ox-rv-body">
+            <!-- Left: test/event timeline -->
+            <div class="ox-rv-main">
+              <div class="ox-rv-testhead ox-mono">
+                <span class="ox-rv-badge-fail">FAIL</span>
+                <span class="ox-rv-testname">test_checkout.py::test_payment_timeout</span>
+                <span class="ox-rv-device">iphone-16-pro-sim · 940ms</span>
+              </div>
 
-              <!-- Background glow under Rust Core -->
-              <rect x="330" y="20" width="420" height="350" rx="28" fill="url(#arch-core-glow)" />
+              <div class="ox-rv-error">
+                <div class="ox-rv-err-title ox-mono">AssertionError: expected id("payment_success_banner") to be visible</div>
+                <div class="ox-rv-err-sub ox-mono">correlated_error: <span>POST /v2/payments → 502 Bad Gateway</span> (t=310ms)</div>
+              </div>
 
-              <!-- Animated connection paths: Left -> Core -->
-              <path class="ox-arch-wire" d="M250 88 C305 88, 305 155, 360 155" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M250 195 L360 195" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M250 302 C305 302, 305 235, 360 235" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
+              <div class="ox-rv-timeline ox-mono">
+                <div class="ox-rv-row">
+                  <span class="ox-rv-tag is-ui">UI</span>
+                  <span class="ox-rv-ev">id("checkout_summary") · visible</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-ui" style="left:4%;width:10%"></span></div>
+                  <span class="ox-rv-ms">40ms</span>
+                </div>
+                <div class="ox-rv-row">
+                  <span class="ox-rv-tag is-ui">UI</span>
+                  <span class="ox-rv-ev">id("pay_now_btn") · tap()</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-ui" style="left:16%;width:14%"></span></div>
+                  <span class="ox-rv-ms">140ms</span>
+                </div>
+                <div class="ox-rv-row is-err-row">
+                  <span class="ox-rv-tag is-http">502</span>
+                  <span class="ox-rv-ev">POST /v2/payments</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-http" style="left:31%;width:18%"></span></div>
+                  <span class="ox-rv-ms">310ms</span>
+                </div>
+                <div class="ox-rv-row is-err-row">
+                  <span class="ox-rv-tag is-fail">FAIL</span>
+                  <span class="ox-rv-ev">expect("payment_success_banner")</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-fail" style="left:46%;width:48%"></span></div>
+                  <span class="ox-rv-ms">890ms</span>
+                </div>
+                <div class="ox-rv-row">
+                  <span class="ox-rv-tag is-ws">WS</span>
+                  <span class="ox-rv-ev">/v1/payments/events · FAILED</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-ws" style="left:50%;width:5%"></span></div>
+                  <span class="ox-rv-ms">420ms</span>
+                </div>
+              </div>
+            </div>
 
-              <!-- Animated connection paths: Core -> Right -->
-              <path class="ox-arch-wire" d="M720 155 C775 155, 775 88, 830 88" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M720 195 L830 195" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M720 235 C775 235, 775 302, 830 302" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
+            <!-- Right: miniature device snapshot -->
+            <div class="ox-rv-side">
+              <div class="ox-rv-phone">
+                <div class="ox-rv-phone-notch" aria-hidden="true"></div>
+                <div class="ox-rv-phone-top ox-mono"><span>9:41</span><span>5G</span></div>
+                <div class="ox-rv-phone-title">Checkout</div>
+                <div class="ox-rv-phone-card">
+                  <span>Order Total</span>
+                  <strong>$149.99</strong>
+                </div>
+                <div class="ox-rv-phone-alert ox-mono">502 Gateway Timeout</div>
+                <div class="ox-rv-phone-btn">Retry Payment</div>
+              </div>
+              <div class="ox-rv-scrubber ox-mono">
+                <span>Step 3 / 3</span>
+                <div class="ox-rv-scrub-track"><span></span></div>
+                <span>890ms</span>
+              </div>
+            </div>
+          </div>
 
-              <!-- Animated pulse packets -->
-              <path class="ox-arch-pulse" d="M250 88 C305 88, 305 155, 360 155" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-1" d="M250 195 L360 195" stroke="#f97316" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-2" d="M250 302 C305 302, 305 235, 360 235" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-
-              <path class="ox-arch-pulse ox-delay-1" d="M720 155 C775 155, 775 88, 830 88" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-2" d="M720 195 L830 195" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse" d="M720 235 C775 235, 775 302, 830 302" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-
-              <!-- Tier Labels -->
-              <text x="135" y="26" text-anchor="middle" class="ox-svg-tier">01 · BINDINGS &amp; AGENTS</text>
-              <text x="540" y="26" text-anchor="middle" class="ox-svg-tier is-rust">02 · RUST + TOKIO ENGINE</text>
-              <text x="945" y="26" text-anchor="middle" class="ox-svg-tier is-ok">03 · ON-DEVICE DAEMONS</text>
-
-              <!-- Left Nodes -->
-              <g class="ox-svg-node">
-                <rect x="20" y="50" width="230" height="76" rx="14" />
-                <text x="42" y="82" class="ox-svg-title">Python (pytest)</text>
-                <text x="42" y="104" class="ox-svg-sub">oxium-py · GIL released</text>
-                <circle cx="226" cy="70" r="4.5" fill="#22d3ee" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="20" y="157" width="230" height="76" rx="14" />
-                <text x="42" y="189" class="ox-svg-title">TS · Java · Kotlin</text>
-                <text x="42" y="211" class="ox-svg-sub">oxium-node · oxium-jvm</text>
-                <circle cx="226" cy="177" r="4.5" fill="#38bdf8" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="20" y="264" width="230" height="76" rx="14" />
-                <text x="42" y="296" class="ox-svg-title">AI Agents (MCP)</text>
-                <text x="42" y="318" class="ox-svg-sub">oxium mcp · 17 stdio tools</text>
-                <circle cx="226" cy="284" r="4.5" fill="#fb923c" />
-              </g>
-
-              <!-- Center Rust Core Hub -->
-              <g class="ox-svg-core">
-                <rect x="360" y="48" width="360" height="294" rx="20" class="ox-svg-core-frame" />
-                <text x="390" y="84" class="ox-svg-core-head">oxium Rust Core</text>
-                <text x="690" y="84" text-anchor="end" class="ox-svg-badge">TOKIO</text>
-
-                <!-- Inner crate modules -->
-                <rect x="386" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="400" y="132" class="ox-svg-mod-t">oxium-core</text>
-                <text x="400" y="152" class="ox-svg-mod-s">Selectors &amp; XXH3</text>
-                <text x="400" y="168" class="ox-svg-mod-s">quiescence loop</text>
-
-                <rect x="546" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="560" y="132" class="ox-svg-mod-t">oxium-protocol</text>
-                <text x="560" y="152" class="ox-svg-mod-s">48B FlatUiNode</text>
-                <text x="560" y="168" class="ox-svg-mod-s">binary wire framing</text>
-
-                <rect x="386" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="400" y="226" class="ox-svg-mod-t">oxium-netmock</text>
-                <text x="400" y="246" class="ox-svg-mod-s">Per-worker HTTPS</text>
-                <text x="400" y="262" class="ox-svg-mod-s">&amp; WebSocket proxy</text>
-
-                <rect x="546" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="560" y="226" class="ox-svg-mod-t">oxium-recorder</text>
-                <text x="560" y="246" class="ox-svg-mod-s">0 B pass disk I/O</text>
-                <text x="560" y="262" class="ox-svg-mod-s">fail-only HAR/trace</text>
-
-                <!-- Bottom Bus Strip -->
-                <rect x="386" y="292" width="308" height="32" rx="8" class="ox-svg-bus" />
-                <text x="540" y="312" text-anchor="middle" class="ox-svg-bus-t">Multiplexed Binary Socket Stream · 2–8 ms</text>
-              </g>
-
-              <!-- Right Nodes -->
-              <g class="ox-svg-node">
-                <rect x="830" y="50" width="230" height="76" rx="14" />
-                <text x="852" y="82" class="ox-svg-title">Android · Wear · TV</text>
-                <text x="852" y="104" class="ox-svg-sub">app_process · UID 2000</text>
-                <circle cx="1036" cy="70" r="4.5" fill="#10b981" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="830" y="157" width="230" height="76" rx="14" />
-                <text x="852" y="189" class="ox-svg-title">iOS Sim &amp; USB</text>
-                <text x="852" y="211" class="ox-svg-sub">Swift 6 OxiumIOSDaemon</text>
-                <circle cx="1036" cy="177" r="4.5" fill="#10b981" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="830" y="264" width="230" height="76" rx="14" />
-                <text x="852" y="296" class="ox-svg-title">Virtual Loopback</text>
-                <text x="852" y="318" class="ox-svg-sub">In-process · 0.4 ms CI</text>
-                <circle cx="1036" cy="284" r="4.5" fill="#10b981" />
-              </g>
-            </svg>
+          <div class="ox-rep-artifacts ox-mono">
+            <span><i class="ox-rep-dot is-ok"></i>index.html</span>
+            <span><i class="ox-rep-dot is-cyan"></i>trace.perfetto</span>
+            <span><i class="ox-rep-dot is-amber"></i>network.har</span>
+            <span><i class="ox-rep-dot is-err"></i>failure.png</span>
+            <span class="ox-rv-io-note">0 B written on passing tests</span>
           </div>
         </div>
       </div>
@@ -1857,6 +1827,357 @@ conditions_preset = "slow_3g"</code></pre>
     line-height: 1.55;
     color: var(--ox-ink-muted);
     max-width: 42ch;
+  }
+
+  /* ===== Reporting & Flight Recorder Showcase ===== */
+  .ox-rv-shell {
+    border-radius: 1.2rem;
+    border: 1px solid var(--ox-border-strong);
+    background: color-mix(in oklab, var(--ox-surface) 94%, #000000 6%);
+    box-shadow:
+      0 26px 68px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+  }
+
+  .ox-rv-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem 1.1rem;
+    border-bottom: 1px solid var(--ox-border);
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .ox-rv-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .ox-rv-name {
+    font-family: var(--ox-font-display);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    font-size: 0.72rem;
+  }
+
+  .ox-rv-stat.is-pass { color: var(--ox-emerald); }
+  .ox-rv-stat.is-fail { color: var(--ox-accent-bright); }
+  .ox-rv-stat.is-dim { color: var(--ox-ink-dim); }
+
+  .ox-rv-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+
+  .ox-rv-main {
+    padding: 1.25rem;
+    border-inline-end: 1px solid var(--ox-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+    min-width: 0;
+  }
+
+  .ox-rv-testhead {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    font-size: 0.78rem;
+  }
+
+  .ox-rv-badge-fail {
+    padding: 0.16rem 0.48rem;
+    border-radius: 0.35rem;
+    background: var(--ox-accent-soft);
+    border: 1px solid var(--ox-accent-line);
+    color: var(--ox-accent-bright);
+    font-size: 0.66rem;
+    font-weight: 700;
+  }
+
+  .ox-rv-testname {
+    color: var(--ox-ink);
+    font-weight: 600;
+  }
+
+  .ox-rv-device {
+    margin-inline-start: auto;
+    color: var(--ox-ink-dim);
+    font-size: 0.72rem;
+  }
+
+  .ox-rv-error {
+    padding: 0.85rem 1rem;
+    border-radius: 0.65rem;
+    border: 1px solid rgba(201, 68, 32, 0.36);
+    background: rgba(201, 68, 32, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .ox-rv-err-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-rv-err-sub {
+    font-size: 0.72rem;
+    color: var(--ox-ink-muted);
+  }
+
+  .ox-rv-err-sub span {
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-timeline {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--ox-border);
+    border-radius: 0.65rem;
+    overflow: hidden;
+  }
+
+  .ox-rv-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1.3fr) minmax(0, 1fr) 48px;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.62rem 0.85rem;
+    border-bottom: 1px solid var(--ox-border);
+    font-size: 0.74rem;
+    background: transparent;
+  }
+
+  .ox-rv-row:last-child {
+    border-bottom: none;
+  }
+
+  .ox-rv-row.is-err-row {
+    background: rgba(201, 68, 32, 0.06);
+  }
+
+  .ox-rv-tag {
+    text-align: center;
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 0.14rem 0.3rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--ox-border);
+  }
+
+  .ox-rv-tag.is-ui { color: #60a5fa; background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.3); }
+  .ox-rv-tag.is-http, .ox-rv-tag.is-fail { color: var(--ox-accent-bright); background: var(--ox-accent-soft); border-color: var(--ox-accent-line); }
+  .ox-rv-tag.is-ws { color: var(--ox-cyan); background: var(--ox-cyan-soft); border-color: rgba(34, 211, 238, 0.3); }
+
+  .ox-rv-ev {
+    color: var(--ox-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ox-rv-bar-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .ox-rv-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+  }
+
+  .ox-rv-bar.is-ui { background: #3b82f6; }
+  .ox-rv-bar.is-http, .ox-rv-bar.is-fail { background: var(--ox-accent-bright); }
+  .ox-rv-bar.is-ws { background: var(--ox-cyan); }
+
+  .ox-rv-ms {
+    text-align: right;
+    color: var(--ox-ink-dim);
+    font-size: 0.69rem;
+  }
+
+  .ox-rv-side {
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    background: color-mix(in oklab, var(--ox-bg) 72%, var(--ox-surface));
+  }
+
+  .ox-rv-phone {
+    width: 100%;
+    max-width: 196px;
+    padding: 0.7rem 0.85rem 0.9rem;
+    border-radius: 1.35rem;
+    border: 1.5px solid var(--ox-border-strong);
+    background: #0c0c0f;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .ox-rv-phone-notch {
+    width: 52px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    margin: 0 auto 0.1rem;
+  }
+
+  .ox-rv-phone-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.6rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-rv-phone-title {
+    font-family: var(--ox-font-display);
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-phone-card {
+    padding: 0.55rem 0.65rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--ox-border);
+    background: rgba(255, 255, 255, 0.03);
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .ox-rv-phone-card span {
+    font-size: 0.62rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-rv-phone-card strong {
+    font-family: var(--ox-font-display);
+    font-size: 1.05rem;
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-phone-alert {
+    padding: 0.4rem 0.55rem;
+    border-radius: 0.45rem;
+    border: 1px solid rgba(201, 68, 32, 0.45);
+    background: rgba(201, 68, 32, 0.12);
+    color: var(--ox-accent-bright);
+    font-size: 0.62rem;
+    text-align: center;
+  }
+
+  .ox-rv-phone-btn {
+    padding: 0.48rem;
+    border-radius: 0.5rem;
+    background: var(--ox-accent);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 0 0 2px rgba(234, 117, 82, 0.35);
+  }
+
+  .ox-rv-scrubber {
+    width: 100%;
+    max-width: 196px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.64rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-rv-scrub-track {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+
+  .ox-rv-scrub-track span {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--ox-accent-bright);
+  }
+
+  .ox-rep-artifacts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.95rem;
+    padding: 0.7rem 1.1rem;
+    font-size: 0.71rem;
+    color: var(--ox-ink-muted);
+    border-top: 1px solid var(--ox-border);
+    background: rgba(255, 255, 255, 0.015);
+  }
+
+  .ox-rep-artifacts span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+  }
+
+  .ox-rv-io-note {
+    margin-inline-start: auto;
+    color: var(--ox-emerald);
+  }
+
+  .ox-rep-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .ox-rep-dot.is-ok { background: var(--ox-emerald); }
+  .ox-rep-dot.is-cyan { background: var(--ox-cyan); }
+  .ox-rep-dot.is-amber { background: var(--ox-amber); }
+  .ox-rep-dot.is-err { background: var(--ox-accent-bright); }
+
+  @media (max-width: 960px) {
+    .ox-rv-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ox-rv-main {
+      border-inline-end: none;
+      border-bottom: 1px solid var(--ox-border);
+    }
+    .ox-rv-row {
+      grid-template-columns: 44px minmax(0, 1fr) 48px;
+    }
+    .ox-rv-bar-track {
+      display: none;
+    }
+    .ox-rv-io-note {
+      margin-inline-start: 0;
+    }
   }
 
   /* ===== Sections ===== */
@@ -3937,11 +4258,72 @@ conditions_preset = "slow_3g"</code></pre>
       0 18px 46px rgba(201, 68, 32, 0.18),
       inset 0 1px 0 rgba(255, 255, 255, 0.1);
     overflow: hidden;
+    animation: ox-core-glow 2.2s ease-in-out infinite;
+  }
+
+  .ox-core-mech {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-block: 0.25rem 0.1rem;
+  }
+
+  .ox-mech-outer {
+    transform-origin: 44px 44px;
+    animation: ox-mech-spin 36s linear infinite;
+  }
+
+  .ox-mech-inner {
+    transform-origin: 44px 44px;
+    animation: ox-mech-spin 20s linear infinite reverse;
+  }
+
+  .ox-mech-heart {
+    transform-origin: 44px 44px;
+    filter: drop-shadow(0 0 10px rgba(234, 117, 82, 0.8));
+    animation: ox-heartbeat 2.2s ease-in-out infinite;
+  }
+
+  @keyframes ox-mech-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes ox-heartbeat {
+    0%, 100% { transform: scale(1); }
+    12% { transform: scale(1.18); }
+    24% { transform: scale(1); }
+    36% { transform: scale(1.12); }
+    54% { transform: scale(1); }
+  }
+
+  @keyframes ox-core-glow {
+    0%, 100% {
+      box-shadow:
+        0 0 0 1px rgba(201, 68, 32, 0.14),
+        0 18px 46px rgba(201, 68, 32, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+    14%, 36% {
+      box-shadow:
+        0 0 0 1px rgba(234, 117, 82, 0.32),
+        0 20px 58px rgba(201, 68, 32, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ox-flow-core,
+    .ox-mech-outer,
+    .ox-mech-inner,
+    .ox-mech-heart {
+      animation: none;
+    }
   }
 
   .ox-flow-core-badge {
     display: inline-flex;
-    align-self: flex-start;
+    align-self: center;
     align-items: center;
     gap: 0.45rem;
     font-family: var(--ox-font-mono);
@@ -3958,6 +4340,7 @@ conditions_preset = "slow_3g"</code></pre>
 
   .ox-flow-core-title {
     margin: 0.1rem 0 0;
+    text-align: center;
     font-family: var(--ox-font-display);
     font-size: 1.55rem;
     font-weight: 700;
@@ -3968,36 +4351,34 @@ conditions_preset = "slow_3g"</code></pre>
 
   .ox-flow-core-sub {
     margin: 0;
+    text-align: center;
     font-size: 0.82rem;
     line-height: 1.5;
     color: var(--ox-ink-muted);
   }
 
   .ox-flow-core-specs {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.42rem;
     margin-top: 0.4rem;
     padding-top: 0.85rem;
     border-top: 1px solid var(--ox-border);
   }
 
-  .ox-flow-spec {
-    display: flex;
+  .ox-flow-crate {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
+    justify-content: center;
+    padding: 0.34rem 0.45rem;
+    border-radius: 0.48rem;
+    border: 1px solid var(--ox-border);
+    background: color-mix(in oklab, var(--ox-bg) 85%, #000000 15%);
     font-family: var(--ox-font-mono);
-    font-size: 0.72rem;
-  }
-
-  .ox-flow-spec-k {
-    color: var(--ox-ink-dim);
-  }
-
-  .ox-flow-spec-v {
+    font-size: 0.69rem;
+    font-weight: 500;
     color: var(--ox-ink);
-    font-weight: 600;
+    white-space: nowrap;
   }
 
   @media (max-width: 1024px) {
