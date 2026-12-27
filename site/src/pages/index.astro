@@ -321,40 +321,53 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
 
     <!-- ===== VALUE PILLARS STRIP ===== -->
     <section class="ox-telemetry ox-reveal" aria-label="Core capabilities">
-      <div class="ox-wrap ox-telemetry-grid">
-        {
-          valuePillars.map((item) => (
-            <a class="ox-pillar-cell" href={item.href}>
-              <span class="ox-pillar-icon" aria-hidden="true">
-                {item.key === 'perf' && (
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z" />
-                  </svg>
-                )}
-                {item.key === 'stab' && (
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
-                )}
-                {item.key === 'debug' && (
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M8 12h2l1.5-3 2 6 1.5-3H16" />
-                  </svg>
-                )}
-                {item.key === 'agent' && (
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="4" y="4" width="16" height="16" rx="4" />
-                    <path d="M9 12h6M12 9v6" />
-                  </svg>
-                )}
-              </span>
-              <h3 class="ox-pillar-title">{item.title}</h3>
-              <p class="ox-pillar-body">{item.body}</p>
-            </a>
-          ))
-        }
+      <div class="ox-wrap">
+        <div class="ox-pillar-frame">
+          <div class="ox-telemetry-grid">
+            {
+              valuePillars.map((item) => (
+                <a class="ox-pillar-cell ox-spotlight" href={item.href}>
+                  <div class="ox-pillar-head">
+                    <span class="ox-pillar-icon" aria-hidden="true">
+                      {item.key === 'perf' && (
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z" />
+                        </svg>
+                      )}
+                      {item.key === 'stab' && (
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+                          <path d="m9 12 2 2 4-4" />
+                        </svg>
+                      )}
+                      {item.key === 'debug' && (
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M8 12h2l1.5-3 2 6 1.5-3H16" />
+                        </svg>
+                      )}
+                      {item.key === 'agent' && (
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="4" width="16" height="16" rx="4" />
+                          <path d="M9 12h6M12 9v6" />
+                        </svg>
+                      )}
+                    </span>
+                    <span class="ox-pillar-arrow" aria-hidden="true">
+                      <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="ox-pillar-copy">
+                    <h3 class="ox-pillar-title">{item.title}</h3>
+                    <p class="ox-pillar-body">{item.body}</p>
+                  </div>
+                </a>
+              ))
+            }
+          </div>
+        </div>
       </div>
     </section>
 
@@ -1612,56 +1625,168 @@ conditions_preset = "slow_3g"</code></pre>
 
   /* ===== Value Pillars Strip ===== */
   .ox-telemetry {
-    border-top: 1px solid var(--ox-border);
-    border-bottom: 1px solid var(--ox-border);
-    padding-block: clamp(2.6rem, 4.5vw, 3.8rem);
+    position: relative;
+    padding-block: clamp(2.2rem, 4vw, 3.2rem);
+    background:
+      radial-gradient(720px 260px at 50% 0%, rgba(201, 68, 32, 0.08), transparent 72%);
+  }
+
+  .ox-pillar-frame {
+    border-radius: 1.25rem;
+    border: 1px solid var(--ox-border-strong);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--ox-surface) 95%, #ffffff 3%),
+        color-mix(in oklab, var(--ox-surface) 88%, #000000 12%)
+      );
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    overflow: hidden;
   }
 
   .ox-telemetry-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 2.25rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ox-pillar-cell {
+    position: relative;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 0.55rem;
+    gap: 1.35rem;
+    padding: 1.95rem 2.1rem;
     text-decoration: none;
     color: inherit;
-    transition: opacity 160ms ease;
+    border-inline-end: 1px solid var(--ox-border);
+    border-bottom: 1px solid var(--ox-border);
+    background: transparent;
+    transition: background-color 220ms ease;
+    overflow: hidden;
+  }
+
+  .ox-pillar-cell:nth-child(2n) {
+    border-inline-end: none;
+  }
+
+  .ox-pillar-cell:nth-child(n + 3) {
+    border-bottom: none;
+  }
+
+  .ox-pillar-cell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      340px 180px at 0% 0%,
+      rgba(201, 68, 32, 0.14),
+      transparent 70%
+    );
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .ox-pillar-cell:hover {
+    background: color-mix(in oklab, var(--ox-surface-hover) 58%, transparent);
+  }
+
+  .ox-pillar-cell:hover::after {
+    opacity: 1;
+  }
+
+  .ox-pillar-head {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
   }
 
   .ox-pillar-icon {
-    color: var(--ox-ink);
-    margin-bottom: 0.35rem;
     display: inline-flex;
-    transition: color 180ms ease;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 0.85rem;
+    color: var(--ox-ink);
+    border: 1px solid var(--ox-border-strong);
+    background:
+      linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.08),
+        rgba(255, 255, 255, 0.02)
+      );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 8px 20px rgba(0, 0, 0, 0.25);
+    transition:
+      color 200ms ease,
+      border-color 200ms ease,
+      background-color 200ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms ease;
+  }
+
+  .ox-pillar-cell:hover .ox-pillar-icon {
+    color: var(--ox-accent-bright);
+    border-color: var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(234, 117, 82, 0.32),
+      0 10px 24px rgba(201, 68, 32, 0.22);
+  }
+
+  .ox-pillar-arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    color: var(--ox-ink-dim);
+    transition:
+      color 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ox-pillar-cell:hover .ox-pillar-arrow {
+    color: var(--ox-accent-bright);
+    border-color: var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+    transform: translate(2px, -2px);
+  }
+
+  .ox-pillar-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
   }
 
   .ox-pillar-title {
     margin: 0;
     font-family: var(--ox-font-display);
-    font-size: 1.2rem;
+    font-size: 1.28rem;
     font-weight: 600;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
     line-height: 1.2;
     color: var(--ox-ink);
-    transition: color 180ms ease;
   }
 
   .ox-pillar-body {
     margin: 0;
-    font-size: 0.92rem;
+    font-size: 0.94rem;
     line-height: 1.55;
     color: var(--ox-ink-muted);
-    max-width: 26ch;
-  }
-
-  .ox-pillar-cell:hover .ox-pillar-icon,
-  .ox-pillar-cell:hover .ox-pillar-title {
-    color: var(--ox-accent-bright);
+    max-width: 42ch;
   }
 
   /* ===== Sections ===== */
@@ -3622,7 +3747,6 @@ conditions_preset = "slow_3g"</code></pre>
     }
     .ox-telemetry-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 2rem;
     }
     .ox-pipeline,
     .ox-doc-grid {
@@ -3676,7 +3800,14 @@ conditions_preset = "slow_3g"</code></pre>
     }
     .ox-telemetry-grid {
       grid-template-columns: 1fr;
-      gap: 1.75rem;
+    }
+    .ox-pillar-cell {
+      padding: 1.45rem 1.35rem;
+      border-inline-end: none;
+      border-bottom: 1px solid var(--ox-border);
+    }
+    .ox-pillar-cell:last-child {
+      border-bottom: none;
     }
     .ox-cta-actions,
     .ox-cta-actions .ox-btn {
