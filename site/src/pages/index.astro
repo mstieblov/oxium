@@ -1002,7 +1002,7 @@ conditions_preset = "slow_3g"</code></pre>
 
           <div class="ox-exec-foot">
             <span class="ox-muted" id="ox-exec-note">
-              <strong>Total wall-clock per run</strong> — oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
+              <strong>Total wall-clock per run</strong> — oxium v1.1.0 release build (6.26 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).
             </span>
             <a class="ox-inline-link" href={`${base}/benchmarks/`}>Full benchmark dashboard →</a>
           </div>
@@ -4813,9 +4813,9 @@ conditions_preset = "slow_3g"</code></pre>
       {
         name: 'oxium',
         sub: 'Black-box · Binary stream',
-        totalMs: 7217.4,
-        flowMs: 6684.1,
-        startupMs: 107.2,
+        totalMs: 6256.1,
+        flowMs: 5903.4,
+        startupMs: 76.0,
         bg: 'linear-gradient(90deg, #c94420, #10b981)',
       },
       {
@@ -4845,9 +4845,9 @@ conditions_preset = "slow_3g"</code></pre>
     ];
 
     const notes = {
-      totalMs: '<strong>Total wall-clock per run</strong> — oxium debug build (7.22 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).',
-      flowMs: '<strong>In-session flow only</strong> — oxium beats gray-box in-process Detox (6.68 s vs 7.09 s) without any Gradle or app changes.',
-      startupMs: '<strong>Warm session startup</strong> — oxium attaches in 107 ms (28× faster than Appium, 37× faster than Detox instrumentation launch).',
+      totalMs: '<strong>Total wall-clock per run</strong> — oxium v1.1.0 release build (6.26 s) vs Detox (11.22 s), Appium (14.23 s), and Maestro (47.08 s).',
+      flowMs: '<strong>In-session flow only</strong> — oxium beats gray-box in-process Detox (5.90 s vs 7.09 s) without any Gradle or app changes.',
+      startupMs: '<strong>Warm session startup</strong> — oxium attaches in 76.0 ms (40× faster than Appium, 53× faster than Detox instrumentation launch).',
     };
 
     let activeMetric = 'totalMs';
