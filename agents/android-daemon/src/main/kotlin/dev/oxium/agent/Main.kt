@@ -70,6 +70,8 @@ object Main {
     private const val OP_FRAME_STATS: Short = 0x0027
     private const val OP_EXECUTE_AND_WAIT_EVENT: Short = 0x0028
     private const val OP_LIST_DISPLAYS: Short = 0x0029
+    private const val OP_SET_CLIPBOARD: Short = 0x002E
+    private const val OP_GET_CLIPBOARD: Short = 0x002F
     private const val OP_SET_RECORD_MODE: Short = 0x0030
     private const val OP_EVENT_TOUCH_CAPTURED: Short = 0x0100
     private const val OP_EVENT_ACCESSIBILITY: Short = 0x0103
@@ -742,6 +744,8 @@ object Main {
                             OP_FRAME_STATS -> executeFrameStatsRpc(uiAuto, payload)
                             OP_EXECUTE_AND_WAIT_EVENT -> executeAndWaitEventRpc(uiAuto, payload)
                             OP_LIST_DISPLAYS -> executeListDisplaysRpc(uiAuto)
+                            OP_SET_CLIPBOARD -> executeSetClipboardRpc(payload)
+                            OP_GET_CLIPBOARD -> executeGetClipboardRpc()
                             OP_SET_RECORD_MODE -> {
                                 val enabled = payload.isNotEmpty() && payload[0].toInt() != 0
                                 setRecordMode(uiAuto, enabled)
@@ -2476,6 +2480,97 @@ object Main {
         AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> "accessibility_overlay"
         AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> "split_screen_divider"
         else -> "unknown_$t"
+    }
+
+    private fun getClipboardBinder(): Any {
+        val serviceManager = Class.forName("android.os.ServiceManager")
+        val getService = serviceManager.getMethod("getService", String::class.java)
+        val binder = getService.invoke(null, "clipboard") as? android.os.IBinder
+            ?: throw IllegalStateException("Android clipboard binder service unavailable")
+        val stub = Class.forName("android.content.IClipboard\$Stub")
+        val asInterface = stub.getMethod("asInterface", android.os.IBinder::class.java)
+        return asInterface.invoke(null, binder)
+            ?: throw IllegalStateException("IClipboard.Stub.asInterface returned null")
+    }
+
+    private fun isSupportedClipboardParam(t: Class<*>): Boolean {
+        return t == android.content.ClipData::class.java ||
+            t == String::class.java ||
+            t == Int::class.javaPrimitiveType ||
+            t == Int::class.javaObjectType
+    }
+
+    private fun invokeClipboardArgs(paramTypes: Array<Class<*>>, clip: android.content.ClipData?): Array<Any?> {
+        val args = arrayOfNulls<Any?>(paramTypes.size)
+        var strIdx = 0
+        for (i in paramTypes.indices) {
+            val t = paramTypes[i]
+            args[i] = when {
+                t == android.content.ClipData::class.java -> clip
+                t == String::class.java -> {
+                    val v = if (strIdx == 0) "com.android.shell" else null
+                    strIdx++
+                    v
+                }
+                t == Int::class.javaPrimitiveType || t == Int::class.javaObjectType -> 0 // userId = 0, deviceId = 0
+                else -> throw IllegalStateException("Unsupported IClipboard parameter type: ${t.name}")
+            }
+        }
+        return args
+    }
+
+    private fun invokeClipboardMethod(
+        svc: Any,
+        method: java.lang.reflect.Method,
+        clip: android.content.ClipData?
+    ): Any? {
+        return try {
+            method.invoke(svc, *invokeClipboardArgs(method.parameterTypes, clip))
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            throw e.targetException ?: e
+        }
+    }
+
+    private fun executeSetClipboardRpc(payload: ByteArray): ByteArray {
+        val text = if (payload.isNotEmpty()) {
+            JSONObject(String(payload, StandardCharsets.UTF_8)).optString("text", "")
+        } else {
+            ""
+        }
+        val clip = android.content.ClipData.newPlainText("oxium", text)
+        val svc = getClipboardBinder()
+        val method = svc.javaClass.methods
+            .filter {
+                it.name == "setPrimaryClip" &&
+                    it.parameterTypes.isNotEmpty() &&
+                    it.parameterTypes[0] == android.content.ClipData::class.java &&
+                    it.parameterTypes.all { p -> isSupportedClipboardParam(p) }
+            }
+            .maxByOrNull { it.parameterTypes.size }
+            ?: throw IllegalStateException("Compatible IClipboard.setPrimaryClip method not found")
+        invokeClipboardMethod(svc, method, clip)
+        return JSONObject().put("ok", true).toString().toByteArray(StandardCharsets.UTF_8)
+    }
+
+    private fun executeGetClipboardRpc(): ByteArray {
+        val svc = getClipboardBinder()
+        val method = svc.javaClass.methods
+            .filter {
+                it.name == "getPrimaryClip" &&
+                    it.parameterTypes.isNotEmpty() &&
+                    it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes.all { p -> isSupportedClipboardParam(p) }
+            }
+            .maxByOrNull { it.parameterTypes.size }
+            ?: throw IllegalStateException("Compatible IClipboard.getPrimaryClip method not found")
+        val clip = invokeClipboardMethod(svc, method, null) as? android.content.ClipData
+        val text = if (clip != null && clip.itemCount > 0) {
+            val item = clip.getItemAt(0)
+            item?.text?.toString() ?: item?.htmlText ?: item?.uri?.toString() ?: ""
+        } else {
+            ""
+        }
+        return JSONObject().put("text", text).toString().toByteArray(StandardCharsets.UTF_8)
     }
 
     private fun executeListDisplaysRpc(uiAuto: UiAutomation): ByteArray {

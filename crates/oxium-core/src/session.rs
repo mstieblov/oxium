@@ -1221,9 +1221,10 @@ impl OxiumSession {
                 ios.set_clipboard(u, text).await?;
                 Ok(())
             }
-            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
-                "set_clipboard on Android requires daemon ClipboardManager handler".to_owned(),
-            )),
+            RuntimeBackend::Android { .. } => {
+                self.agent.set_clipboard(text).await?;
+                Ok(())
+            }
         }
     }
 
@@ -1239,9 +1240,7 @@ impl OxiumSession {
                 })?;
                 Ok(ios.get_clipboard(u).await?)
             }
-            RuntimeBackend::Android { .. } => Err(OxiumError::Unsupported(
-                "get_clipboard on Android requires daemon ClipboardManager handler".to_owned(),
-            )),
+            RuntimeBackend::Android { .. } => Ok(self.agent.get_clipboard().await?),
         }
     }
 
