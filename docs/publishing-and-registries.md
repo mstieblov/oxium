@@ -42,7 +42,7 @@ Oxium is structured for automated, zero-secret **GitHub Actions OIDC Trusted Pub
    - Publishes a minimal multi-arch Alpine image (`linux/amd64`, `linux/arm64`) tagged with `<version>`, `<major>.<minor>`, and `latest` (non-prerelease tags only) using `GITHUB_TOKEN` (`packages: write`) with BuildKit OCI provenance and SBOM attestations enabled.
    - **One-time setup after the first push:** GitHub creates new GHCR packages as **private** by default even for public repos. Open **Package settings → Change visibility → Public** so unauthenticated `docker pull` works. *(Automated GHCR publishing starts with the first release tag pushed after `v0.11.0`.)*
 5. **Trigger Publish:**
-   - **crates.io, npm & PyPI:** Go to **GitHub Actions → Publish Registries (crates.io, npm, PyPI) → Run workflow** (or push a version tag `git tag v1.0.0 && git push origin v1.0.0`).
+   - **crates.io, npm & PyPI:** Go to **GitHub Actions → Publish Registries (crates.io, npm, PyPI) → Run workflow** (or push a version tag `git tag v1.1.0 && git push origin v1.1.0`).
    - **GHCR Docker image:** Triggered only by pushing a version tag (`v*.*.*`) via [`.github/workflows/release.yml`](../.github/workflows/release.yml).
    - Prebuilt targets cover **Linux `x86_64`/`arm64` (`gnu` + `musl`)**, **macOS `arm64`/`x86_64`**, and **Windows `x86_64`/`arm64`** across CLI releases, PyPI wheels (`manylinux`, `musllinux`, macOS, Windows), and npm `.node` addons.
 

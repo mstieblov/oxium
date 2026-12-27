@@ -5,6 +5,22 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- **Android launch extras (`oxium-adb`, `oxium-core`, `oxium-py`):** Added `[app.android].launch_args` and optional `args=` parameter on `app.launch(app_id=None, *, args=None)` / `NativeSession.launch_app(...)` (dispatches via `am start -S -W` when args are supplied, keeping `monkey` when empty).
+- **Python `oxium.__version__`:** Exposed `__version__` via `importlib.metadata.version("oxium")` (with `"0.0.0"` fallback) and added it to `__all__`.
+- **`oxium.toml` unknown-key warnings:** Startup warnings on `stderr` for unrecognized top-level or `[app]` keys, with hints such as `[android]` → `[app.android]` and `[ios]` → `[app.ios]`.
+- **Jetpack Compose `Dialog`/`ModalBottomSheet` hint:** When a `TestId` selector times out with `0` matches while visible app labels/IDs are present, appends a hint suggesting `semantics { testTagsAsResourceId = true }`.
+
+### Fixed
+- **Android explicit serial socket isolation (`oxium-core`):** Passing `--oxium-device` / `serial_or_addr` now resolves `"oxium_agent"` to `oxium_agent_<sanitized_serial>` (matching auto-discovery) instead of literal `localabstract:oxium_agent`.
+- **Android stale daemon replacement:** Always replaces any stale or differently-named `dev.oxium.agent.Main` holding `UiAutomation` when the warm socket probe fails.
+- **Connect & timeout diagnostics:** Appends bounded `logcat` lines (`oxium|UiAutomation|AndroidRuntime|adbd`) on bootstrap `closed` timeouts (falling back to `AgentBootstrapTimeout`), and distinguishes `matched 0 nodes (not found)`, `matched 1 node, timed out waiting for quiescence/actionable state`, and `matched N nodes (ambiguous)` across Rust, Android, and iOS.
+
+### Changed
+- **Docs & site:** Documented Android per-device socket naming, automatic stale-daemon replacement, expected empty `adb forward --list`, and iOS per-simulator TCP port isolation.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added
