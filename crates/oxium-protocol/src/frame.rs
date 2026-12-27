@@ -34,6 +34,8 @@ pub enum Opcode {
     GetAppState = 0x002B,
     SetAppearance = 0x002C,
     ResetPermission = 0x002D,
+    SetClipboard = 0x002E,
+    GetClipboard = 0x002F,
     SetRecordMode = 0x0030,
     // Unsolicited telemetry / recording events (request_id == 0, STREAM_EVENT flag set)
     EventTouchCaptured = 0x0100,
@@ -63,6 +65,8 @@ impl Opcode {
             0x002B => Ok(Self::GetAppState),
             0x002C => Ok(Self::SetAppearance),
             0x002D => Ok(Self::ResetPermission),
+            0x002E => Ok(Self::SetClipboard),
+            0x002F => Ok(Self::GetClipboard),
             0x0030 => Ok(Self::SetRecordMode),
             0x0100 => Ok(Self::EventTouchCaptured),
             0x0101 => Ok(Self::EventViewSettled),

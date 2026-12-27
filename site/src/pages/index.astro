@@ -11,13 +11,6 @@ const latestMatch = changelogRaw.match(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}
 const rawVersion = latestMatch ? latestMatch[1].trim() : '0.10.1';
 const latestTag = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
 
-const telemetry = [
-  { value: '2–8', unit: 'ms', label: 'FlatUiNode snapshot', sub: 'Zero-copy binary stream' },
-  { value: '48', unit: 'B', label: 'Fixed wire node', sub: 'Zero heap churn on hot path' },
-  { value: '107', unit: 'ms', label: 'Warm session start', sub: 'Multiplexed Tokio runtime' },
-  { value: '0', unit: 'B', label: 'Passing test disk I/O', sub: 'Traces flush only on failure' },
-];
-
 const pipelineStages = [
   {
     step: '01',
@@ -137,8 +130,7 @@ const docCards = [
           </h1>
 
           <p class="ox-lead">
-            Test Android, iOS, and React Native apps without slow XML dumps or flaky sleeps.
-            Binary UI streams, atomic quiescence, and isolated per-worker HTTPS mocking.
+            The fastest mobile UI automation for Android, iOS, and React Native — with token-efficient AI agent workflows, richer failure reporting, and built-in HTTP, WebSocket, GraphQL, and gRPC mocking and debugging.
           </p>
 
           <div class="ox-hero-actions">
@@ -161,7 +153,7 @@ const docCards = [
                 TypeScript
               </button>
               <button type="button" class="ox-install-tab" data-install-sdk="java" role="tab" aria-selected="false">
-                <svg class="ox-lang-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#F89820" d="M9.4 16.5s-.8.5.6.6c1.7.2 2.6.2 4.5-.2 0 0 .5.3 1.2.6-4.2 1.8-9.5-.1-6.3-1zm-.5-2.4s-.9.7.5.8c1.9.2 3.3.2 5.9-.3 0 0 .4.4.9.5-5.1 1.5-10.8.1-7.3-1zm3.7-4.5c1 1.1-.3 2.2-.3 2.2s2.6-1.3 1.4-3c-1.1-1.6-2-2.4 2.7-5.1 0 0-7.4 1.9-3.8 5.9zm6.1 8.8s.7.5-.7.9c-2.6.8-10.7 1-13 0-.8-.3.7-.8 1.2-.9.5-.1.8-.1.8-.1-.9-.6-5.8 1.2-2.5 1.8 9 1.5 16.4-.7 14.2-1.7z"/><path fill="#5382A1" d="M13.2 8.2c.6-2.4-2.1-3.9-2.1-3.9 1.3 2.1-.6 3.7-1.6 4.7-.9.9-1.9 2.1-.9 3.5.7.9 1.7 1.3 1.7 1.3-1.4-1.6.1-2.7 1.1-3.6 1-.9 1.6-1.4 1.8-2z"/></svg>
+                <svg class="ox-lang-icon" viewBox="0 0 128 128" aria-hidden="true"><path fill="#0074BD" d="M47.617 98.12s-4.767 2.774 3.397 3.71c9.892 1.13 14.947.968 25.845-1.092 0 0 2.871 1.795 6.873 3.351-24.439 10.47-55.308-.607-36.115-5.969zm-2.988-13.665s-5.348 3.959 2.823 4.805c10.567 1.091 18.91 1.18 33.354-1.6 0 0 1.993 2.025 5.132 3.131-29.542 8.64-62.446.68-41.309-6.336z"/><path fill="#EA2D2E" d="M69.802 61.271c6.025 6.935-1.58 13.17-1.58 13.17s15.289-7.891 8.269-17.777c-6.559-9.215-11.587-13.792 15.635-29.58 0 .001-42.731 10.67-22.324 34.187z"/><path fill="#0074BD" d="M102.123 108.229s3.529 2.91-3.888 5.159c-14.102 4.272-58.706 5.56-71.094.171-4.451-1.938 3.899-4.625 6.526-5.192 2.739-.593 4.303-.485 4.303-.485-4.953-3.487-32.013 6.85-13.743 9.815 49.821 8.076 90.817-3.637 77.896-9.468zM49.912 70.294s-22.686 5.389-8.033 7.348c6.188.828 18.518.638 30.011-.326 9.39-.789 18.813-2.474 18.813-2.474s-3.308 1.419-5.704 3.053c-23.042 6.061-67.544 3.238-54.731-2.958 10.832-5.239 19.644-4.643 19.644-4.643zm40.697 22.747c23.421-12.167 12.591-23.86 5.032-22.285-1.848.385-2.677.72-2.677.72s.688-1.079 2-1.543c14.953-5.255 26.451 15.503-4.823 23.725 0-.002.359-.327.468-.617z"/><path fill="#EA2D2E" d="M76.491 1.587S89.459 14.563 64.188 34.51c-20.266 16.006-4.621 25.13-.007 35.559-11.831-10.673-20.509-20.07-14.688-28.815C58.041 28.42 81.722 22.195 76.491 1.587z"/><path fill="#0074BD" d="M52.214 126.021c22.476 1.437 57-.8 57.817-11.436 0 0-1.571 4.032-18.577 7.231-19.186 3.612-42.854 3.191-56.887.874 0 .001 2.875 2.381 17.647 3.331z"/></svg>
                 Java
               </button>
               <button type="button" class="ox-install-tab" data-install-sdk="kotlin" role="tab" aria-selected="false">
@@ -214,10 +206,10 @@ const docCards = [
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="node" role="tab" aria-selected="false" title="TypeScript (Vitest)">
                   <svg class="ox-lang-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="3" fill="#3178C6"/><path fill="#fff" d="M11.6 11.4H9.4V18H7.8v-6.6H5.6V10h6v1.4zm6.4 4.1c0 1.7-1.1 2.7-3 2.7-1 0-1.9-.3-2.5-.7v-1.6c.7.5 1.5.9 2.3.9.9 0 1.5-.4 1.5-1 0-.6-.4-.9-1.4-1.3-1.5-.6-2.4-1.3-2.4-2.6 0-1.5 1.2-2.5 2.9-2.5.9 0 1.6.2 2.2.5v1.5c-.6-.4-1.3-.6-2-.6-.8 0-1.3.4-1.3.9 0 .5.4.8 1.5 1.3 1.4.6 2.2 1.2 2.2 2.5z"/></svg>
-                  TS
+                  TypeScript
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="java" role="tab" aria-selected="false" title="Java (JUnit 5)">
-                  <svg class="ox-lang-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#F89820" d="M9.4 16.5s-.8.5.6.6c1.7.2 2.6.2 4.5-.2 0 0 .5.3 1.2.6-4.2 1.8-9.5-.1-6.3-1zm-.5-2.4s-.9.7.5.8c1.9.2 3.3.2 5.9-.3 0 0 .4.4.9.5-5.1 1.5-10.8.1-7.3-1zm3.7-4.5c1 1.1-.3 2.2-.3 2.2s2.6-1.3 1.4-3c-1.1-1.6-2-2.4 2.7-5.1 0 0-7.4 1.9-3.8 5.9zm6.1 8.8s.7.5-.7.9c-2.6.8-10.7 1-13 0-.8-.3.7-.8 1.2-.9.5-.1.8-.1.8-.1-.9-.6-5.8 1.2-2.5 1.8 9 1.5 16.4-.7 14.2-1.7z"/><path fill="#5382A1" d="M13.2 8.2c.6-2.4-2.1-3.9-2.1-3.9 1.3 2.1-.6 3.7-1.6 4.7-.9.9-1.9 2.1-.9 3.5.7.9 1.7 1.3 1.7 1.3-1.4-1.6.1-2.7 1.1-3.6 1-.9 1.6-1.4 1.8-2z"/></svg>
+                  <svg class="ox-lang-icon" viewBox="0 0 128 128" aria-hidden="true"><path fill="#0074BD" d="M47.617 98.12s-4.767 2.774 3.397 3.71c9.892 1.13 14.947.968 25.845-1.092 0 0 2.871 1.795 6.873 3.351-24.439 10.47-55.308-.607-36.115-5.969zm-2.988-13.665s-5.348 3.959 2.823 4.805c10.567 1.091 18.91 1.18 33.354-1.6 0 0 1.993 2.025 5.132 3.131-29.542 8.64-62.446.68-41.309-6.336z"/><path fill="#EA2D2E" d="M69.802 61.271c6.025 6.935-1.58 13.17-1.58 13.17s15.289-7.891 8.269-17.777c-6.559-9.215-11.587-13.792 15.635-29.58 0 .001-42.731 10.67-22.324 34.187z"/><path fill="#0074BD" d="M102.123 108.229s3.529 2.91-3.888 5.159c-14.102 4.272-58.706 5.56-71.094.171-4.451-1.938 3.899-4.625 6.526-5.192 2.739-.593 4.303-.485 4.303-.485-4.953-3.487-32.013 6.85-13.743 9.815 49.821 8.076 90.817-3.637 77.896-9.468zM49.912 70.294s-22.686 5.389-8.033 7.348c6.188.828 18.518.638 30.011-.326 9.39-.789 18.813-2.474 18.813-2.474s-3.308 1.419-5.704 3.053c-23.042 6.061-67.544 3.238-54.731-2.958 10.832-5.239 19.644-4.643 19.644-4.643zm40.697 22.747c23.421-12.167 12.591-23.86 5.032-22.285-1.848.385-2.677.72-2.677.72s.688-1.079 2-1.543c14.953-5.255 26.451 15.503-4.823 23.725 0-.002.359-.327.468-.617z"/><path fill="#EA2D2E" d="M76.491 1.587S89.459 14.563 64.188 34.51c-20.266 16.006-4.621 25.13-.007 35.559-11.831-10.673-20.509-20.07-14.688-28.815C58.041 28.42 81.722 22.195 76.491 1.587z"/><path fill="#0074BD" d="M52.214 126.021c22.476 1.437 57-.8 57.817-11.436 0 0-1.571 4.032-18.577 7.231-19.186 3.612-42.854 3.191-56.887.874 0 .001 2.875 2.381 17.647 3.331z"/></svg>
                   Java
                 </button>
                 <button type="button" class="ox-term-tab" data-code-sdk="kotlin" role="tab" aria-selected="false" title="Kotlin DSL">
@@ -299,122 +291,228 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
       </div>
     </section>
 
-    <!-- ===== TELEMETRY STRIP ===== -->
-    <section class="ox-telemetry ox-reveal" aria-label="Core performance metrics">
-      <div class="ox-wrap ox-telemetry-grid">
-        {
-          telemetry.map((item) => (
-            <div class="ox-tel-item">
-              <div class="ox-tel-val">
-                {item.value}<span class="ox-tel-unit">{item.unit}</span>
-              </div>
-              <div class="ox-tel-label">{item.label}</div>
-              <div class="ox-tel-sub">{item.sub}</div>
-            </div>
-          ))
-        }
-      </div>
-    </section>
-
-    <!-- ===== SUPPORTED PLATFORMS CAROUSEL ===== -->
-    <section class="ox-section ox-reveal" aria-label="Supported platforms carousel">
+    <!-- ===== ARCHITECTURE & PLATFORM FLOW ===== -->
+    <section class="ox-section ox-reveal" aria-label="Platforms and architecture flow">
       <div class="ox-wrap">
         <div class="ox-plat-head">
           <div>
-            <span class="ox-eyebrow">Coverage</span>
-            <h2>Supported Platforms</h2>
-            <p class="ox-muted">One test suite and 48-byte binary protocol across phones, watches, TVs, and CI loopbacks.</p>
+            <span class="ox-eyebrow">Architecture</span>
+            <h2>One engine from device to AI agent</h2>
+            <p class="ox-muted">Every platform and protocol funnels through the same Rust + Tokio core into zero-flake reports and MCP tools.</p>
           </div>
-          <div class="ox-car-controls">
-            <button type="button" class="ox-car-btn" data-car-prev aria-label="Previous platform">←</button>
-            <button type="button" class="ox-car-btn" data-car-next aria-label="Next platform">→</button>
-            <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
-          </div>
+          <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
         </div>
 
-        <div class="ox-car-track" data-car-track role="region" aria-label="Platform cards carousel" tabindex="0">
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-                  <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
-                </svg>
+        <div class="ox-flow-canvas">
+          <!-- Top Tier: Languages & Tooling -->
+          <div class="ox-flow-sdks" aria-label="Supported languages and test runners">
+            <a class="ox-flow-sdk" href={`${base}/python/getting-started/`}>
+              <svg class="ox-flow-sdk-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#3776AB" d="M12 2c-3.3 0-3 1.4-3 1.4V6h6v1H6.5S4 6.7 4 10.5 6.2 14 6.2 14H8v-2.2s-.1-2.3 2.3-2.3h4s2.2 0 2.2-2.1V3.8S16.8 2 12 2zm-2 1.2a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6z"/><path fill="#FFD43B" d="M12 22c3.3 0 3-1.4 3-1.4V18H9v-1h8.5s2.5.3 2.5-3.5S17.8 10 17.8 10H16v2.2s.1 2.3-2.3 2.3h-4s-2.2 0-2.2 2.1v3.6S7.2 22 12 22zm2-1.2a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6z"/></svg>
+              <span class="ox-flow-sdk-text">
+                <strong>Python</strong>
+                <span>pytest</span>
               </span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Android</h3>
-            <code class="ox-pc-floor">API 28+ → 18 Beta 2</code>
-            <p>Emulators &amp; physical USB/wireless devices via <code>app_process</code> (UID 2000) and Conscrypt APEX CA overlay.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
+            </a>
+            <a class="ox-flow-sdk" href={`${base}/node/getting-started/`}>
+              <svg class="ox-flow-sdk-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="3" fill="#3178C6"/><path fill="#fff" d="M11.6 11.4H9.4V18H7.8v-6.6H5.6V10h6v1.4zm6.4 4.1c0 1.7-1.1 2.7-3 2.7-1 0-1.9-.3-2.5-.7v-1.6c.7.5 1.5.9 2.3.9.9 0 1.5-.4 1.5-1 0-.6-.4-.9-1.4-1.3-1.5-.6-2.4-1.3-2.4-2.6 0-1.5 1.2-2.5 2.9-2.5.9 0 1.6.2 2.2.5v1.5c-.6-.4-1.3-.6-2-.6-.8 0-1.3.4-1.3.9 0 .5.4.8 1.5 1.3 1.4.6 2.2 1.2 2.2 2.5z"/></svg>
+              <span class="ox-flow-sdk-text">
+                <strong>TypeScript</strong>
+                <span>Vitest</span>
+              </span>
+            </a>
+            <a class="ox-flow-sdk" href={`${base}/jvm/getting-started/`}>
+              <svg class="ox-flow-sdk-icon" viewBox="0 0 128 128" aria-hidden="true"><path fill="#0074BD" d="M47.617 98.12s-4.767 2.774 3.397 3.71c9.892 1.13 14.947.968 25.845-1.092 0 0 2.871 1.795 6.873 3.351-24.439 10.47-55.308-.607-36.115-5.969zm-2.988-13.665s-5.348 3.959 2.823 4.805c10.567 1.091 18.91 1.18 33.354-1.6 0 0 1.993 2.025 5.132 3.131-29.542 8.64-62.446.68-41.309-6.336z"/><path fill="#EA2D2E" d="M69.802 61.271c6.025 6.935-1.58 13.17-1.58 13.17s15.289-7.891 8.269-17.777c-6.559-9.215-11.587-13.792 15.635-29.58 0 .001-42.731 10.67-22.324 34.187z"/><path fill="#0074BD" d="M102.123 108.229s3.529 2.91-3.888 5.159c-14.102 4.272-58.706 5.56-71.094.171-4.451-1.938 3.899-4.625 6.526-5.192 2.739-.593 4.303-.485 4.303-.485-4.953-3.487-32.013 6.85-13.743 9.815 49.821 8.076 90.817-3.637 77.896-9.468zM49.912 70.294s-22.686 5.389-8.033 7.348c6.188.828 18.518.638 30.011-.326 9.39-.789 18.813-2.474 18.813-2.474s-3.308 1.419-5.704 3.053c-23.042 6.061-67.544 3.238-54.731-2.958 10.832-5.239 19.644-4.643 19.644-4.643zm40.697 22.747c23.421-12.167 12.591-23.86 5.032-22.285-1.848.385-2.677.72-2.677.72s.688-1.079 2-1.543c14.953-5.255 26.451 15.503-4.823 23.725 0-.002.359-.327.468-.617z"/><path fill="#EA2D2E" d="M76.491 1.587S89.459 14.563 64.188 34.51c-20.266 16.006-4.621 25.13-.007 35.559-11.831-10.673-20.509-20.07-14.688-28.815C58.041 28.42 81.722 22.195 76.491 1.587z"/><path fill="#0074BD" d="M52.214 126.021c22.476 1.437 57-.8 57.817-11.436 0 0-1.571 4.032-18.577 7.231-19.186 3.612-42.854 3.191-56.887.874 0 .001 2.875 2.381 17.647 3.331z"/></svg>
+              <span class="ox-flow-sdk-text">
+                <strong>Java</strong>
+                <span>JUnit 5</span>
+              </span>
+            </a>
+            <a class="ox-flow-sdk" href={`${base}/jvm/getting-started/`}>
+              <svg class="ox-flow-sdk-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="#7F52FF" d="M2 2h20L12 12l10 10H2z"/></svg>
+              <span class="ox-flow-sdk-text">
+                <strong>Kotlin</strong>
+                <span>DSL</span>
+              </span>
+            </a>
+          </div>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
-                  <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Simulator verified</span>
-            </div>
-            <h3>iOS</h3>
-            <code class="ox-pc-floor">iOS 16+ · Swift 6</code>
-            <p>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>) with zero-prompt root cert trust.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
+          <div class="ox-flow-sdk-bus" aria-hidden="true">
+            <span class="ox-flow-bus-rail"></span>
+            <span class="ox-flow-bus-drop"></span>
+          </div>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="6" />
-                  <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9" />
-                  <path d="M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
-                  <path d="M12 9.5V12l1.8 1.2" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Wear OS</h3>
-            <code class="ox-pc-floor">API 28+ · 466×466</code>
-            <p>Verified on OnePlus Watch over ADB with <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, and swipe clamping.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
+          <div class="ox-flow-grid">
+            <!-- Stage 1: Devices & NetMock -->
+            <div class="ox-flow-col">
+              <div class="ox-flow-card is-plat">
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-head-left">
+                    <span class="ox-flow-badge-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="6" y="2" width="12" height="20" rx="2.5" />
+                        <line x1="12" y1="18" x2="12.01" y2="18" />
+                      </svg>
+                    </span>
+                    <span class="ox-flow-card-title">Platforms</span>
+                  </span>
+                  <span class="ox-flow-card-meta">5 targets</span>
+                </div>
+                <div class="ox-flow-chips">
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                      <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
+                    </svg>
+                    Android
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+                    </svg>
+                    iOS
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(60 12 12)" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(120 12 12)" />
+                    </svg>
+                    React Native
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="6" />
+                      <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
+                    </svg>
+                    Wear OS
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="2" y="4" width="20" height="13" rx="2.5" />
+                      <path d="M8 20h8" />
+                    </svg>
+                    Android TV
+                  </a>
+                </div>
+              </div>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="4" width="20" height="13" rx="2.5" />
-                  <path d="M8 20h8" />
-                  <path d="m10 10.5 5 0" stroke-width="0" />
-                  <path d="m9.5 9.2-.9-1.4M14.5 9.2l.9-1.4M8.5 13h7a3.5 3.5 0 0 0-7 0Z" fill="currentColor" stroke="currentColor" stroke-width="0.6" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-info">Supported</span>
+              <a class="ox-flow-card ox-flow-link is-net" href={`${base}/guides/network-and-wiremock/`}>
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-head-left">
+                    <span class="ox-flow-badge-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                      </svg>
+                    </span>
+                    <span class="ox-flow-card-title">NetMock Proxy</span>
+                  </span>
+                  <span class="ox-flow-card-meta">Mock &amp; debug</span>
+                </div>
+                <div class="ox-flow-mini-grid">
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-cyan"></span>HTTP</span>
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-emerald"></span>WebSocket</span>
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-amber"></span>GraphQL</span>
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-accent"></span>gRPC</span>
+                </div>
+                <p class="ox-flow-desc">Isolated per-worker TLS proxy for stubs, sequences, throttling, and live capture.</p>
+              </a>
             </div>
-            <h3>Android TV</h3>
-            <code class="ox-pc-floor">API 28+ · D-Pad</code>
-            <p>Emulators &amp; Google TV over ADB with remote/media keys, long-press, and <code>focus_with_dpad</code> helpers.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 7l5 5-5 5" />
-                  <path d="M12 17h8" />
-                  <path d="M16 5l4 4-4 4" opacity="0.55" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Always ready</span>
+            <!-- Connector 1 -->
+            <div class="ox-flow-wire" aria-hidden="true">
+              <svg viewBox="0 0 64 260" preserveAspectRatio="none" fill="none">
+                <path d="M0 68 C32 68 32 130 64 130" class="ox-wire-base" />
+                <path d="M0 68 C32 68 32 130 64 130" class="ox-wire-pulse" />
+                <path d="M0 198 C32 198 32 130 64 130" class="ox-wire-base" />
+                <path d="M0 198 C32 198 32 130 64 130" class="ox-wire-pulse is-delay" />
+              </svg>
+              <span class="ox-flow-wire-arrow">↓</span>
             </div>
-            <h3>Virtual Loopback</h3>
-            <code class="ox-pc-floor">Any host · 0.4 ms</code>
-            <p>In-process Rust engine with full NetMock proxy parity — run CI smoke tests and MCP demos with zero emulators.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
+
+            <!-- Stage 2: oxium Tokio Core -->
+            <div class="ox-flow-core-wrap">
+              <div class="ox-flow-core">
+                <div class="ox-flow-core-badge">
+                  <span class="ox-live-dot" aria-hidden="true"></span>
+                  <span>Rust + Tokio</span>
+                </div>
+                <div class="ox-core-mech" aria-hidden="true">
+                  <svg viewBox="0 0 88 88" width="76" height="76" fill="none">
+                    <circle cx="44" cy="44" r="38" stroke="var(--ox-accent-line)" stroke-width="1" stroke-dasharray="3 5" class="ox-mech-outer" />
+                    <circle cx="44" cy="44" r="28" stroke="var(--ox-accent-bright)" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="14 8 4 8" class="ox-mech-inner" />
+                    <circle cx="44" cy="44" r="19" fill="var(--ox-accent-soft)" stroke="var(--ox-accent-line)" stroke-width="1" />
+                    <circle cx="44" cy="44" r="8" fill="var(--ox-accent-bright)" class="ox-mech-heart" />
+                    <circle cx="44" cy="44" r="3.2" fill="#ffffff" opacity="0.9" />
+                  </svg>
+                </div>
+                <h3 class="ox-flow-core-title">oxium core</h3>
+                <p class="ox-flow-core-sub">Multiplexed async runtime shared across every SDK, device daemon, and MCP client.</p>
+                <div class="ox-flow-core-specs">
+                  <span class="ox-flow-crate">oxium-core</span>
+                  <span class="ox-flow-crate">oxium-protocol</span>
+                  <span class="ox-flow-crate">oxium-netmock</span>
+                  <span class="ox-flow-crate">oxium-recorder</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Connector 2 -->
+            <div class="ox-flow-wire" aria-hidden="true">
+              <svg viewBox="0 0 64 260" preserveAspectRatio="none" fill="none">
+                <path d="M0 130 C32 130 32 68 64 68" class="ox-wire-base" />
+                <path d="M0 130 C32 130 32 68 64 68" class="ox-wire-pulse is-emerald" />
+                <path d="M0 130 C32 130 32 198 64 198" class="ox-wire-base" />
+                <path d="M0 130 C32 130 32 198 64 198" class="ox-wire-pulse is-amber" />
+              </svg>
+              <span class="ox-flow-wire-arrow">↓</span>
+            </div>
+
+            <!-- Stage 3: Reporting & Agentic MCP -->
+            <div class="ox-flow-col">
+              <a class="ox-flow-card ox-flow-link is-rep" href={`${base}/reporting-and-traces/`}>
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-head-left">
+                    <span class="ox-flow-badge-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 12h4l3-7 4 14 3-7h4" />
+                      </svg>
+                    </span>
+                    <span class="ox-flow-card-title">Reporting</span>
+                  </span>
+                  <span class="ox-flow-card-meta">0B pass I/O</span>
+                </div>
+                <div class="ox-flow-mini-grid">
+                  <span class="ox-flow-proto">Perfetto</span>
+                  <span class="ox-flow-proto">HAR 1.2</span>
+                  <span class="ox-flow-proto">Screenshots</span>
+                  <span class="ox-flow-proto">Timeline</span>
+                </div>
+                <p class="ox-flow-desc">Zero disk overhead on green runs. Full flight recorder flushes on failure.</p>
+              </a>
+
+              <a class="ox-flow-card ox-flow-link is-mcp" href={`${base}/agentic-mcp/`}>
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-head-left">
+                    <span class="ox-flow-badge-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="4" y="4" width="16" height="16" rx="4" />
+                        <path d="M9 12h6M12 9v6" />
+                      </svg>
+                    </span>
+                    <span class="ox-flow-card-title">Agentic MCP</span>
+                  </span>
+                  <span class="ox-flow-card-meta">17 tools</span>
+                </div>
+                <div class="ox-flow-chips">
+                  <span class="ox-flow-proto">oxium mcp</span>
+                  <span class="ox-flow-proto">Token-efficient</span>
+                  <span class="ox-flow-proto">Self-healing</span>
+                </div>
+                <p class="ox-flow-desc">Connect Claude Code, Cursor, or Antigravity to inspect live UI and author tests.</p>
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -601,13 +699,13 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
             <h2>Control every byte between app and backend.</h2>
             <p class="ox-muted ox-nm-lead">
               Each parallel worker binds an isolated Rust TLS proxy — stub <strong>HTTP</strong> retries, match{' '}
-              <strong>GraphQL</strong> operations, script <strong>WebSocket</strong> frames, and simulate{' '}
+              <strong>GraphQL</strong> operations, script <strong>WebSocket</strong> and <strong>gRPC</strong> streams, and simulate{' '}
               <strong>slow 3G, packet loss, or offline</strong> right from <code>oxium.toml</code>.
             </p>
 
             <div class="ox-nm-metrics">
               <div class="ox-nm-metric">
-                <strong>HTTP · WS · GQL</strong>
+                <strong>HTTP · WS · GQL · gRPC</strong>
                 <span>one isolated listener</span>
               </div>
               <div class="ox-nm-metric">
@@ -632,6 +730,7 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
                 <button type="button" class="ox-nm-tab is-active" data-nm-tab="https" role="tab" aria-selected="true">HTTP</button>
                 <button type="button" class="ox-nm-tab" data-nm-tab="graphql" role="tab" aria-selected="false">GraphQL</button>
                 <button type="button" class="ox-nm-tab" data-nm-tab="ws" role="tab" aria-selected="false">WebSocket</button>
+                <button type="button" class="ox-nm-tab" data-nm-tab="grpc" role="tab" aria-selected="false">gRPC</button>
                 <button type="button" class="ox-nm-tab" data-nm-tab="conditions" role="tab" aria-selected="false">Conditions</button>
               </div>
               <span class="ox-mono ox-nm-mode" data-nm-mode-badge>HERMETIC</span>
@@ -727,6 +826,33 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
                 <div class="ox-nm-frame is-in"><span>←</span><code>&#123;"price":104.5&#125;</code><span>live push</span></div>
               </div>
               <p class="ox-nm-foot ox-mono">Upgraded sockets bypass HTTP in_flight quiescence so streams never stall UI taps.</p>
+            </div>
+
+            <!-- Panel: gRPC -->
+            <div class="ox-nm-panel" data-nm-panel="grpc" hidden>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-grpc">gRPC</span>
+                <span class="ox-nm-path ox-mono">/payments.v1.Charge/Create</span>
+                <span class="ox-nm-pill is-ok ox-mono">OK · H2</span>
+                <span class="ox-nm-meta ox-mono">unary</span>
+              </div>
+              <div class="ox-nm-row">
+                <span class="ox-nm-method is-grpc">gRPC</span>
+                <span class="ox-nm-path ox-mono">/orders.v1.Feed/Watch</span>
+                <span class="ox-nm-pill is-cyan ox-mono">STREAM</span>
+                <span class="ox-nm-meta ox-mono">gRPC-Web</span>
+              </div>
+              <pre class="ox-nm-code"><code>&#123;
+  "request": &#123;
+    "method": "POST",
+    "grpc": &#123; "service": "payments.v1.Charge", "method": "Create" &#125;
+  &#125;,
+  "response": &#123;
+    "status": 200,
+    "grpc": &#123; "status": 0, "trailers": &#123; "x-trace": "ox-1" &#125; &#125;
+  &#125;
+&#125;</code></pre>
+              <p class="ox-nm-foot ox-mono">Supports HTTP/2 (h2 &amp; h2c), gRPC-Web &amp; gRPC-Web-Text · unary and server/bidi streaming</p>
             </div>
 
             <!-- Panel: Conditions -->
@@ -884,137 +1010,106 @@ conditions_preset = "slow_3g"</code></pre>
       </div>
     </section>
 
-    <!-- ===== ARCHITECTURE HERO DIAGRAM ===== -->
-    <section class="ox-section ox-reveal" aria-label="oxium system architecture diagram">
+    <!-- ===== REPORTING & FLIGHT RECORDER HERO ===== -->
+    <section class="ox-section ox-reveal" aria-label="Reporting and flight recorder">
       <div class="ox-wrap">
-        <div class="ox-arch-hero">
-          <div class="ox-arch-head">
-            <div>
-              <span class="ox-eyebrow">System Architecture</span>
-              <h2>One wire protocol, end to end.</h2>
-              <p class="ox-muted">
-                Zero business logic in language bindings. Every selector, retry loop, quiescence gate, and TLS stub runs inside compiled Rust crates on a shared Tokio runtime.
-              </p>
+        <div class="ox-plat-head">
+          <div>
+            <span class="ox-eyebrow">oxium-reporter · Flight Recorder</span>
+            <h2>Zero I/O on green runs. Everything on failure.</h2>
+            <p class="ox-muted">Passing tests stay in RAM. Failures flush a self-contained HTML scrubber, correlated network timeline, Perfetto trace, and redacted HAR 1.2.</p>
+          </div>
+          <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/reporting-and-traces/`}>Reporting Guide →</a>
+        </div>
+
+        <div class="ox-rv-shell">
+          <div class="ox-rv-topbar">
+            <div class="ox-rv-brand">
+              <div class="ox-term-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="ox-rv-name">Oxium Flight &amp; Trace Report</span>
             </div>
-            <a class="ox-btn ox-btn-ghost" href={`${base}/overview/`}>Read Architecture Docs →</a>
+            <div class="ox-rv-summary ox-mono">
+              <span class="ox-rv-stat is-pass">● 3 Passed</span>
+              <span class="ox-rv-stat is-fail">● 1 Failed</span>
+              <span class="ox-rv-stat is-dim">1.81s</span>
+            </div>
           </div>
 
-          <div class="ox-arch-canvas">
-            <svg class="ox-arch-svg" viewBox="0 0 1080 390" role="img" aria-label="oxium architecture diagram connecting Python, TypeScript, Java/Kotlin JVM, and MCP clients through the Rust Tokio core to Android, iOS, and Virtual device daemons">
-              <defs>
-                <linearGradient id="arch-bus-in" gradientUnits="userSpaceOnUse" x1="250" y1="0" x2="360" y2="0">
-                  <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.35" />
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.95" />
-                </linearGradient>
-                <linearGradient id="arch-bus-out" gradientUnits="userSpaceOnUse" x1="720" y1="0" x2="830" y2="0">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.95" />
-                  <stop offset="100%" stop-color="#10b981" stop-opacity="0.85" />
-                </linearGradient>
-                <radialGradient id="arch-core-glow" cx="50%" cy="50%" r="55%">
-                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.18" />
-                  <stop offset="100%" stop-color="#f97316" stop-opacity="0" />
-                </radialGradient>
-              </defs>
+          <div class="ox-rv-body">
+            <!-- Left: test/event timeline -->
+            <div class="ox-rv-main">
+              <div class="ox-rv-testhead ox-mono">
+                <span class="ox-rv-badge-fail">FAIL</span>
+                <span class="ox-rv-testname">test_checkout.py::test_payment_timeout</span>
+                <span class="ox-rv-device">iphone-16-pro-sim · 940ms</span>
+              </div>
 
-              <!-- Background glow under Rust Core -->
-              <rect x="330" y="20" width="420" height="350" rx="28" fill="url(#arch-core-glow)" />
+              <div class="ox-rv-error">
+                <div class="ox-rv-err-title ox-mono">AssertionError: expected id("payment_success_banner") to be visible</div>
+                <div class="ox-rv-err-sub ox-mono">correlated_error: <span>POST /v2/payments → 502 Bad Gateway</span> (t=310ms)</div>
+              </div>
 
-              <!-- Animated connection paths: Left -> Core -->
-              <path class="ox-arch-wire" d="M250 88 C305 88, 305 155, 360 155" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M250 195 L360 195" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M250 302 C305 302, 305 235, 360 235" stroke="url(#arch-bus-in)" stroke-width="2.2" fill="none" />
+              <div class="ox-rv-timeline ox-mono">
+                <div class="ox-rv-row">
+                  <span class="ox-rv-tag is-ui">UI</span>
+                  <span class="ox-rv-ev">id("checkout_summary") · visible</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-ui" style="left:4%;width:10%"></span></div>
+                  <span class="ox-rv-ms">40ms</span>
+                </div>
+                <div class="ox-rv-row">
+                  <span class="ox-rv-tag is-ui">UI</span>
+                  <span class="ox-rv-ev">id("pay_now_btn") · tap()</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-ui" style="left:16%;width:14%"></span></div>
+                  <span class="ox-rv-ms">140ms</span>
+                </div>
+                <div class="ox-rv-row is-err-row">
+                  <span class="ox-rv-tag is-http">502</span>
+                  <span class="ox-rv-ev">POST /v2/payments</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-http" style="left:31%;width:18%"></span></div>
+                  <span class="ox-rv-ms">310ms</span>
+                </div>
+                <div class="ox-rv-row is-err-row">
+                  <span class="ox-rv-tag is-fail">FAIL</span>
+                  <span class="ox-rv-ev">expect("payment_success_banner")</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-fail" style="left:46%;width:48%"></span></div>
+                  <span class="ox-rv-ms">890ms</span>
+                </div>
+                <div class="ox-rv-row">
+                  <span class="ox-rv-tag is-ws">WS</span>
+                  <span class="ox-rv-ev">/v1/payments/events · FAILED</span>
+                  <div class="ox-rv-bar-track"><span class="ox-rv-bar is-ws" style="left:50%;width:5%"></span></div>
+                  <span class="ox-rv-ms">420ms</span>
+                </div>
+              </div>
+            </div>
 
-              <!-- Animated connection paths: Core -> Right -->
-              <path class="ox-arch-wire" d="M720 155 C775 155, 775 88, 830 88" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M720 195 L830 195" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
-              <path class="ox-arch-wire" d="M720 235 C775 235, 775 302, 830 302" stroke="url(#arch-bus-out)" stroke-width="2.2" fill="none" />
+            <!-- Right: miniature device snapshot -->
+            <div class="ox-rv-side">
+              <div class="ox-rv-phone">
+                <div class="ox-rv-phone-notch" aria-hidden="true"></div>
+                <div class="ox-rv-phone-top ox-mono"><span>9:41</span><span>5G</span></div>
+                <div class="ox-rv-phone-title">Checkout</div>
+                <div class="ox-rv-phone-card">
+                  <span>Order Total</span>
+                  <strong>$149.99</strong>
+                </div>
+                <div class="ox-rv-phone-alert ox-mono">502 Gateway Timeout</div>
+                <div class="ox-rv-phone-btn">Retry Payment</div>
+              </div>
+              <div class="ox-rv-scrubber ox-mono">
+                <span>Step 3 / 3</span>
+                <div class="ox-rv-scrub-track"><span></span></div>
+                <span>890ms</span>
+              </div>
+            </div>
+          </div>
 
-              <!-- Animated pulse packets -->
-              <path class="ox-arch-pulse" d="M250 88 C305 88, 305 155, 360 155" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-1" d="M250 195 L360 195" stroke="#f97316" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-2" d="M250 302 C305 302, 305 235, 360 235" stroke="#22d3ee" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-
-              <path class="ox-arch-pulse ox-delay-1" d="M720 155 C775 155, 775 88, 830 88" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse ox-delay-2" d="M720 195 L830 195" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-              <path class="ox-arch-pulse" d="M720 235 C775 235, 775 302, 830 302" stroke="#10b981" stroke-width="3" fill="none" stroke-dasharray="14 220" />
-
-              <!-- Tier Labels -->
-              <text x="135" y="26" text-anchor="middle" class="ox-svg-tier">01 · BINDINGS &amp; AGENTS</text>
-              <text x="540" y="26" text-anchor="middle" class="ox-svg-tier is-rust">02 · RUST + TOKIO ENGINE</text>
-              <text x="945" y="26" text-anchor="middle" class="ox-svg-tier is-ok">03 · ON-DEVICE DAEMONS</text>
-
-              <!-- Left Nodes -->
-              <g class="ox-svg-node">
-                <rect x="20" y="50" width="230" height="76" rx="14" />
-                <text x="42" y="82" class="ox-svg-title">Python (pytest)</text>
-                <text x="42" y="104" class="ox-svg-sub">oxium-py · GIL released</text>
-                <circle cx="226" cy="70" r="4.5" fill="#22d3ee" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="20" y="157" width="230" height="76" rx="14" />
-                <text x="42" y="189" class="ox-svg-title">TS · Java · Kotlin</text>
-                <text x="42" y="211" class="ox-svg-sub">oxium-node · oxium-jvm</text>
-                <circle cx="226" cy="177" r="4.5" fill="#38bdf8" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="20" y="264" width="230" height="76" rx="14" />
-                <text x="42" y="296" class="ox-svg-title">AI Agents (MCP)</text>
-                <text x="42" y="318" class="ox-svg-sub">oxium mcp · 17 stdio tools</text>
-                <circle cx="226" cy="284" r="4.5" fill="#fb923c" />
-              </g>
-
-              <!-- Center Rust Core Hub -->
-              <g class="ox-svg-core">
-                <rect x="360" y="48" width="360" height="294" rx="20" class="ox-svg-core-frame" />
-                <text x="390" y="84" class="ox-svg-core-head">oxium Rust Core</text>
-                <text x="690" y="84" text-anchor="end" class="ox-svg-badge">TOKIO</text>
-
-                <!-- Inner crate modules -->
-                <rect x="386" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="400" y="132" class="ox-svg-mod-t">oxium-core</text>
-                <text x="400" y="152" class="ox-svg-mod-s">Selectors &amp; XXH3</text>
-                <text x="400" y="168" class="ox-svg-mod-s">quiescence loop</text>
-
-                <rect x="546" y="104" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="560" y="132" class="ox-svg-mod-t">oxium-protocol</text>
-                <text x="560" y="152" class="ox-svg-mod-s">48B FlatUiNode</text>
-                <text x="560" y="168" class="ox-svg-mod-s">binary wire framing</text>
-
-                <rect x="386" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="400" y="226" class="ox-svg-mod-t">oxium-netmock</text>
-                <text x="400" y="246" class="ox-svg-mod-s">Per-worker HTTPS</text>
-                <text x="400" y="262" class="ox-svg-mod-s">&amp; WebSocket proxy</text>
-
-                <rect x="546" y="198" width="148" height="78" rx="10" class="ox-svg-mod" />
-                <text x="560" y="226" class="ox-svg-mod-t">oxium-recorder</text>
-                <text x="560" y="246" class="ox-svg-mod-s">0 B pass disk I/O</text>
-                <text x="560" y="262" class="ox-svg-mod-s">fail-only HAR/trace</text>
-
-                <!-- Bottom Bus Strip -->
-                <rect x="386" y="292" width="308" height="32" rx="8" class="ox-svg-bus" />
-                <text x="540" y="312" text-anchor="middle" class="ox-svg-bus-t">Multiplexed Binary Socket Stream · 2–8 ms</text>
-              </g>
-
-              <!-- Right Nodes -->
-              <g class="ox-svg-node">
-                <rect x="830" y="50" width="230" height="76" rx="14" />
-                <text x="852" y="82" class="ox-svg-title">Android · Wear · TV</text>
-                <text x="852" y="104" class="ox-svg-sub">app_process · UID 2000</text>
-                <circle cx="1036" cy="70" r="4.5" fill="#10b981" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="830" y="157" width="230" height="76" rx="14" />
-                <text x="852" y="189" class="ox-svg-title">iOS Sim &amp; USB</text>
-                <text x="852" y="211" class="ox-svg-sub">Swift 6 OxiumIOSDaemon</text>
-                <circle cx="1036" cy="177" r="4.5" fill="#10b981" />
-              </g>
-              <g class="ox-svg-node">
-                <rect x="830" y="264" width="230" height="76" rx="14" />
-                <text x="852" y="296" class="ox-svg-title">Virtual Loopback</text>
-                <text x="852" y="318" class="ox-svg-sub">In-process · 0.4 ms CI</text>
-                <circle cx="1036" cy="284" r="4.5" fill="#10b981" />
-              </g>
-            </svg>
+          <div class="ox-rep-artifacts ox-mono">
+            <span><i class="ox-rep-dot is-ok"></i>index.html</span>
+            <span><i class="ox-rep-dot is-cyan"></i>trace.perfetto</span>
+            <span><i class="ox-rep-dot is-amber"></i>network.har</span>
+            <span><i class="ox-rep-dot is-err"></i>failure.png</span>
+            <span class="ox-rv-io-note">0 B written on passing tests</span>
           </div>
         </div>
       </div>
@@ -1303,8 +1398,8 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   .ox-lang-icon {
-    width: 13px;
-    height: 13px;
+    width: 18px;
+    height: 18px;
     flex-shrink: 0;
     display: block;
   }
@@ -1312,7 +1407,7 @@ conditions_preset = "slow_3g"</code></pre>
   .ox-install-tab {
     display: inline-flex;
     align-items: center;
-    gap: 0.34rem;
+    gap: 0.4rem;
     appearance: none;
     border: none;
     background: transparent;
@@ -1343,7 +1438,6 @@ conditions_preset = "slow_3g"</code></pre>
     flex: 1 1 auto;
     overflow-x: auto;
     white-space: nowrap;
-  }
   }
 
   .ox-prompt {
@@ -1457,19 +1551,24 @@ conditions_preset = "slow_3g"</code></pre>
   .ox-term-tab {
     display: inline-flex;
     align-items: center;
-    gap: 0.34rem;
+    gap: 0.42rem;
     appearance: none;
     border: 1px solid transparent;
     background: transparent;
     color: var(--ox-ink-dim);
     font-family: var(--ox-font-mono);
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     font-weight: 500;
-    padding: 0.26rem 0.55rem;
+    padding: 0.28rem 0.56rem;
     border-radius: 0.42rem;
     cursor: pointer;
     white-space: nowrap;
     flex-shrink: 0;
+  }
+
+  .ox-term-tab .ox-lang-icon {
+    width: 20px;
+    height: 20px;
   }
 
   .ox-term-tab.is-active {
@@ -1564,55 +1663,521 @@ conditions_preset = "slow_3g"</code></pre>
     background: linear-gradient(90deg var(--in-oklch), var(--ox-accent), var(--ox-emerald));
   }
 
-  /* ===== Telemetry Strip ===== */
+  /* ===== Value Pillars Strip ===== */
   .ox-telemetry {
-    border-bottom: 1px solid var(--ox-border);
-    background: var(--ox-surface);
+    position: relative;
+    padding-block: clamp(2.2rem, 4vw, 3.2rem);
+    background:
+      radial-gradient(720px 260px at 50% 0%, rgba(201, 68, 32, 0.08), transparent 72%);
+  }
+
+  .ox-pillar-frame {
+    border-radius: 1.25rem;
+    border: 1px solid var(--ox-border-strong);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--ox-surface) 95%, #ffffff 3%),
+        color-mix(in oklab, var(--ox-surface) 88%, #000000 12%)
+      );
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.32),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    overflow: hidden;
   }
 
   .ox-telemetry-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .ox-tel-item {
-    padding: 1.6rem 1.4rem;
+  .ox-pillar-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1.35rem;
+    padding: 1.95rem 2.1rem;
+    text-decoration: none;
+    color: inherit;
     border-inline-end: 1px solid var(--ox-border);
+    border-bottom: 1px solid var(--ox-border);
+    background: transparent;
+    transition: background-color 220ms ease;
+    overflow: hidden;
   }
 
-  .ox-tel-item:last-child {
+  .ox-pillar-cell:nth-child(2n) {
     border-inline-end: none;
   }
 
-  .ox-tel-val {
-    font-family: var(--ox-font-display);
-    font-size: clamp(1.7rem, 2.8vw, 2.3rem);
-    font-weight: 700;
-    line-height: 1.05;
-    letter-spacing: -0.03em;
-    color: var(--ox-ink);
-    font-variant-numeric: tabular-nums;
+  .ox-pillar-cell:nth-child(n + 3) {
+    border-bottom: none;
   }
 
-  .ox-tel-unit {
-    font-family: var(--ox-font-mono);
-    font-size: 0.95rem;
+  .ox-pillar-cell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      340px 180px at 0% 0%,
+      rgba(201, 68, 32, 0.14),
+      transparent 70%
+    );
+    opacity: 0;
+    transition: opacity 260ms ease;
+  }
+
+  .ox-pillar-cell:hover {
+    background: color-mix(in oklab, var(--ox-surface-hover) 58%, transparent);
+  }
+
+  .ox-pillar-cell:hover::after {
+    opacity: 1;
+  }
+
+  .ox-pillar-head {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .ox-pillar-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 0.85rem;
+    color: var(--ox-ink);
+    border: 1px solid var(--ox-border-strong);
+    background:
+      linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.08),
+        rgba(255, 255, 255, 0.02)
+      );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 8px 20px rgba(0, 0, 0, 0.25);
+    transition:
+      color 200ms ease,
+      border-color 200ms ease,
+      background-color 200ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms ease;
+  }
+
+  .ox-pillar-cell:hover .ox-pillar-icon {
     color: var(--ox-accent-bright);
-    margin-left: 0.16rem;
-    font-weight: 600;
+    border-color: var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+    transform: translateY(-1px);
+    box-shadow:
+      inset 0 1px 0 rgba(234, 117, 82, 0.32),
+      0 10px 24px rgba(201, 68, 32, 0.22);
   }
 
-  .ox-tel-label {
-    margin-top: 0.42rem;
-    font-size: 0.88rem;
+  .ox-pillar-arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    color: var(--ox-ink-dim);
+    transition:
+      color 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ox-pillar-cell:hover .ox-pillar-arrow {
+    color: var(--ox-accent-bright);
+    border-color: var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+    transform: translate(2px, -2px);
+  }
+
+  .ox-pillar-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .ox-pillar-title {
+    margin: 0;
+    font-family: var(--ox-font-display);
+    font-size: 1.28rem;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    color: var(--ox-ink);
+  }
+
+  .ox-pillar-body {
+    margin: 0;
+    font-size: 0.94rem;
+    line-height: 1.55;
+    color: var(--ox-ink-muted);
+    max-width: 42ch;
+  }
+
+  /* ===== Reporting & Flight Recorder Showcase ===== */
+  .ox-rv-shell {
+    border-radius: 1.2rem;
+    border: 1px solid var(--ox-border-strong);
+    background: color-mix(in oklab, var(--ox-surface) 94%, #000000 6%);
+    box-shadow:
+      0 26px 68px rgba(0, 0, 0, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    overflow: hidden;
+  }
+
+  .ox-rv-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem 1.1rem;
+    border-bottom: 1px solid var(--ox-border);
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .ox-rv-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .ox-rv-name {
+    font-family: var(--ox-font-display);
+    font-size: 0.9rem;
     font-weight: 600;
     color: var(--ox-ink);
   }
 
-  .ox-tel-sub {
-    margin-top: 0.16rem;
+  .ox-rv-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    font-size: 0.72rem;
+  }
+
+  .ox-rv-stat.is-pass { color: var(--ox-emerald); }
+  .ox-rv-stat.is-fail { color: var(--ox-accent-bright); }
+  .ox-rv-stat.is-dim { color: var(--ox-ink-dim); }
+
+  .ox-rv-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+  }
+
+  .ox-rv-main {
+    padding: 1.25rem;
+    border-inline-end: 1px solid var(--ox-border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+    min-width: 0;
+  }
+
+  .ox-rv-testhead {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
     font-size: 0.78rem;
+  }
+
+  .ox-rv-badge-fail {
+    padding: 0.16rem 0.48rem;
+    border-radius: 0.35rem;
+    background: var(--ox-accent-soft);
+    border: 1px solid var(--ox-accent-line);
+    color: var(--ox-accent-bright);
+    font-size: 0.66rem;
+    font-weight: 700;
+  }
+
+  .ox-rv-testname {
+    color: var(--ox-ink);
+    font-weight: 600;
+  }
+
+  .ox-rv-device {
+    margin-inline-start: auto;
     color: var(--ox-ink-dim);
+    font-size: 0.72rem;
+  }
+
+  .ox-rv-error {
+    padding: 0.85rem 1rem;
+    border-radius: 0.65rem;
+    border: 1px solid rgba(201, 68, 32, 0.36);
+    background: rgba(201, 68, 32, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .ox-rv-err-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-rv-err-sub {
+    font-size: 0.72rem;
+    color: var(--ox-ink-muted);
+  }
+
+  .ox-rv-err-sub span {
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-timeline {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--ox-border);
+    border-radius: 0.65rem;
+    overflow: hidden;
+  }
+
+  .ox-rv-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1.3fr) minmax(0, 1fr) 48px;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.62rem 0.85rem;
+    border-bottom: 1px solid var(--ox-border);
+    font-size: 0.74rem;
+    background: transparent;
+  }
+
+  .ox-rv-row:last-child {
+    border-bottom: none;
+  }
+
+  .ox-rv-row.is-err-row {
+    background: rgba(201, 68, 32, 0.06);
+  }
+
+  .ox-rv-tag {
+    text-align: center;
+    font-size: 0.64rem;
+    font-weight: 700;
+    padding: 0.14rem 0.3rem;
+    border-radius: 0.3rem;
+    border: 1px solid var(--ox-border);
+  }
+
+  .ox-rv-tag.is-ui { color: #60a5fa; background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.3); }
+  .ox-rv-tag.is-http, .ox-rv-tag.is-fail { color: var(--ox-accent-bright); background: var(--ox-accent-soft); border-color: var(--ox-accent-line); }
+  .ox-rv-tag.is-ws { color: var(--ox-cyan); background: var(--ox-cyan-soft); border-color: rgba(34, 211, 238, 0.3); }
+
+  .ox-rv-ev {
+    color: var(--ox-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ox-rv-bar-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .ox-rv-bar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+  }
+
+  .ox-rv-bar.is-ui { background: #3b82f6; }
+  .ox-rv-bar.is-http, .ox-rv-bar.is-fail { background: var(--ox-accent-bright); }
+  .ox-rv-bar.is-ws { background: var(--ox-cyan); }
+
+  .ox-rv-ms {
+    text-align: right;
+    color: var(--ox-ink-dim);
+    font-size: 0.69rem;
+  }
+
+  .ox-rv-side {
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    background: color-mix(in oklab, var(--ox-bg) 72%, var(--ox-surface));
+  }
+
+  .ox-rv-phone {
+    width: 100%;
+    max-width: 196px;
+    padding: 0.7rem 0.85rem 0.9rem;
+    border-radius: 1.35rem;
+    border: 1.5px solid var(--ox-border-strong);
+    background: #0c0c0f;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .ox-rv-phone-notch {
+    width: 52px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    margin: 0 auto 0.1rem;
+  }
+
+  .ox-rv-phone-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.6rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-rv-phone-title {
+    font-family: var(--ox-font-display);
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-phone-card {
+    padding: 0.55rem 0.65rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--ox-border);
+    background: rgba(255, 255, 255, 0.03);
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .ox-rv-phone-card span {
+    font-size: 0.62rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-rv-phone-card strong {
+    font-family: var(--ox-font-display);
+    font-size: 1.05rem;
+    color: var(--ox-ink);
+  }
+
+  .ox-rv-phone-alert {
+    padding: 0.4rem 0.55rem;
+    border-radius: 0.45rem;
+    border: 1px solid rgba(201, 68, 32, 0.45);
+    background: rgba(201, 68, 32, 0.12);
+    color: var(--ox-accent-bright);
+    font-size: 0.62rem;
+    text-align: center;
+  }
+
+  .ox-rv-phone-btn {
+    padding: 0.48rem;
+    border-radius: 0.5rem;
+    background: var(--ox-accent);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-align: center;
+    box-shadow: 0 0 0 2px rgba(234, 117, 82, 0.35);
+  }
+
+  .ox-rv-scrubber {
+    width: 100%;
+    max-width: 196px;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.64rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-rv-scrub-track {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+
+  .ox-rv-scrub-track span {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--ox-accent-bright);
+  }
+
+  .ox-rep-artifacts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.95rem;
+    padding: 0.7rem 1.1rem;
+    font-size: 0.71rem;
+    color: var(--ox-ink-muted);
+    border-top: 1px solid var(--ox-border);
+    background: rgba(255, 255, 255, 0.015);
+  }
+
+  .ox-rep-artifacts span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+  }
+
+  .ox-rv-io-note {
+    margin-inline-start: auto;
+    color: var(--ox-emerald);
+  }
+
+  .ox-rep-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .ox-rep-dot.is-ok { background: var(--ox-emerald); }
+  .ox-rep-dot.is-cyan { background: var(--ox-cyan); }
+  .ox-rep-dot.is-amber { background: var(--ox-amber); }
+  .ox-rep-dot.is-err { background: var(--ox-accent-bright); }
+
+  @media (max-width: 960px) {
+    .ox-rv-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ox-rv-main {
+      border-inline-end: none;
+      border-bottom: 1px solid var(--ox-border);
+    }
+    .ox-rv-row {
+      grid-template-columns: 44px minmax(0, 1fr) 48px;
+    }
+    .ox-rv-bar-track {
+      display: none;
+    }
+    .ox-rv-io-note {
+      margin-inline-start: 0;
+    }
   }
 
   /* ===== Sections ===== */
@@ -2816,6 +3381,7 @@ conditions_preset = "slow_3g"</code></pre>
   .ox-nm-method.is-post { color: var(--ox-accent-bright); }
   .ox-nm-method.is-gql { color: #f472b6; }
   .ox-nm-method.is-ws { color: var(--ox-emerald); }
+  .ox-nm-method.is-grpc { color: #a78bfa; }
 
   .ox-nm-path {
     color: var(--ox-ink);
@@ -3318,6 +3884,525 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   /* ===== Supported Platforms Carousel ===== */
+  /* ===== Architecture & Platform Flow ===== */
+  .ox-flow-canvas {
+    border-radius: 1.25rem;
+    border: 1px solid var(--ox-border-strong);
+    padding: clamp(1.25rem, 2.5vw, 2rem);
+    background:
+      radial-gradient(640px 260px at 50% 60%, rgba(201, 68, 32, 0.1), transparent 72%),
+      radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+      color-mix(in oklab, var(--ox-surface) 92%, #000000 8%);
+    background-size: 100% 100%, 20px 20px, 100% 100%;
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+  }
+
+  .ox-flow-sdks {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    max-width: 720px;
+    margin-inline: auto;
+  }
+
+  .ox-flow-sdk {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.68rem 0.85rem;
+    border-radius: 0.8rem;
+    border: 1px solid var(--ox-border-strong);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--ox-surface) 94%, #ffffff 4%),
+        color-mix(in oklab, var(--ox-bg) 92%, #000000 8%)
+      );
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 180ms ease, transform 180ms ease, background-color 180ms ease;
+  }
+
+  .ox-flow-sdk::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    width: 1.5px;
+    height: 18px;
+    transform: translateX(-50%);
+    background: var(--ox-border-strong);
+    pointer-events: none;
+  }
+
+  .ox-flow-sdk:hover {
+    border-color: var(--ox-accent-line);
+    transform: translateY(-2px);
+    background: var(--ox-surface-hover);
+  }
+
+  .ox-flow-sdk-icon {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  .ox-flow-sdk-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+    min-width: 0;
+  }
+
+  .ox-flow-sdk-text strong {
+    font-family: var(--ox-font-display);
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--ox-ink);
+  }
+
+  .ox-flow-sdk-text span {
+    font-family: var(--ox-font-mono);
+    font-size: 0.67rem;
+    color: var(--ox-ink-dim);
+    margin-top: 0.14rem;
+  }
+
+  .ox-flow-sdk-bus {
+    position: relative;
+    max-width: 720px;
+    margin-inline: auto;
+    height: 36px;
+    pointer-events: none;
+  }
+
+  .ox-flow-bus-rail {
+    position: absolute;
+    top: 18px;
+    left: calc((100% - 2.25rem) / 8);
+    right: calc((100% - 2.25rem) / 8);
+    height: 1.5px;
+    background: var(--ox-border-strong);
+  }
+
+  .ox-flow-bus-drop {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    width: 1.5px;
+    height: calc(100% + 48px);
+    transform: translateX(-50%);
+    background: linear-gradient(
+      180deg,
+      var(--ox-border-strong) 0%,
+      var(--ox-accent-bright) 55%,
+      var(--ox-accent-line) 100%
+    );
+  }
+
+  .ox-flow-bus-drop::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent, var(--ox-accent-bright), transparent);
+    background-size: 100% 34px;
+    background-repeat: no-repeat;
+    animation: ox-drop-travel 1.8s linear infinite;
+  }
+
+  @keyframes ox-drop-travel {
+    from { background-position: 0 -34px; }
+    to { background-position: 0 100%; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ox-flow-bus-drop::after { animation: none; opacity: 0; }
+  }
+
+  .ox-flow-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) 64px minmax(0, 0.96fr) 64px minmax(0, 1.02fr);
+    align-items: stretch;
+  }
+
+  .ox-flow-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .ox-flow-card {
+    --node-accent: var(--ox-ink);
+    --node-soft: rgba(255, 255, 255, 0.06);
+    --node-line: var(--ox-border-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 1.15rem 1.2rem;
+    border-radius: 0.98rem;
+    border: 1px solid var(--ox-border-strong);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--ox-surface) 92%, #ffffff 3%),
+        color-mix(in oklab, var(--ox-bg) 90%, #000000 10%)
+      );
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    text-decoration: none;
+    color: inherit;
+    min-width: 0;
+    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+  }
+
+  .ox-flow-card.is-net {
+    --node-accent: var(--ox-cyan);
+    --node-soft: var(--ox-cyan-soft);
+    --node-line: rgba(34, 211, 238, 0.35);
+  }
+
+  .ox-flow-card.is-rep {
+    --node-accent: var(--ox-emerald);
+    --node-soft: var(--ox-emerald-soft);
+    --node-line: rgba(16, 185, 129, 0.35);
+  }
+
+  .ox-flow-card.is-mcp {
+    --node-accent: var(--ox-amber);
+    --node-soft: rgba(245, 158, 11, 0.12);
+    --node-line: rgba(245, 158, 11, 0.35);
+  }
+
+  .ox-flow-link:hover {
+    border-color: var(--node-line);
+    transform: translateY(-2px);
+    box-shadow:
+      0 14px 32px rgba(0, 0, 0, 0.3),
+      inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  }
+
+  .ox-flow-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .ox-flow-head-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  .ox-flow-badge-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 0.55rem;
+    color: var(--node-accent);
+    background: var(--node-soft);
+    border: 1px solid var(--node-line);
+    flex-shrink: 0;
+  }
+
+  .ox-flow-card-title {
+    font-family: var(--ox-font-display);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ox-ink);
+  }
+
+  .ox-flow-card-meta {
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    color: var(--ox-ink-dim);
+    white-space: nowrap;
+  }
+
+  .ox-flow-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+  }
+
+  .ox-flow-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.42rem;
+  }
+
+  .ox-flow-chip,
+  .ox-flow-proto {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.36rem 0.62rem;
+    border-radius: 0.52rem;
+    border: 1px solid var(--ox-border);
+    background: color-mix(in oklab, var(--ox-surface) 88%, #000000 12%);
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--ox-ink);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+  }
+
+  .ox-flow-chip:hover {
+    border-color: var(--ox-accent-line);
+    color: var(--ox-accent-bright);
+    background: var(--ox-accent-soft);
+  }
+
+  .ox-flow-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .ox-flow-dot.is-cyan { background: var(--ox-cyan); box-shadow: 0 0 8px rgba(34, 211, 238, 0.7); }
+  .ox-flow-dot.is-emerald { background: var(--ox-emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.7); }
+  .ox-flow-dot.is-amber { background: var(--ox-amber); box-shadow: 0 0 8px rgba(245, 158, 11, 0.7); }
+  .ox-flow-dot.is-accent { background: var(--ox-accent-bright); box-shadow: 0 0 8px rgba(234, 117, 82, 0.75); }
+
+  .ox-flow-desc {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.48;
+    color: var(--ox-ink-muted);
+  }
+
+  .ox-flow-wire {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ox-flow-wire svg {
+    width: 100%;
+    height: 100%;
+    min-height: 220px;
+  }
+
+  .ox-flow-wire-arrow {
+    display: none;
+    font-family: var(--ox-font-mono);
+    font-size: 1rem;
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-wire-base {
+    stroke: var(--ox-border-strong);
+    stroke-width: 1.3;
+  }
+
+  .ox-wire-pulse {
+    stroke: var(--ox-accent-bright);
+    stroke-width: 1.8;
+    stroke-dasharray: 10 90;
+    stroke-linecap: round;
+    animation: ox-wire-travel 2.6s linear infinite;
+  }
+
+  .ox-wire-pulse.is-delay { animation-delay: -1.3s; }
+  .ox-wire-pulse.is-emerald { stroke: var(--ox-emerald); animation-delay: -0.6s; }
+  .ox-wire-pulse.is-amber { stroke: var(--ox-amber); animation-delay: -1.9s; }
+
+  @keyframes ox-wire-travel {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ox-wire-pulse { animation: none; opacity: 0.45; stroke-dasharray: none; }
+  }
+
+  .ox-flow-core-wrap {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .ox-flow-core {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 1.5rem 1.35rem;
+    border-radius: 1.1rem;
+    border: 1px solid var(--ox-accent-line);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--ox-surface) 92%, var(--ox-accent) 8%),
+        color-mix(in oklab, var(--ox-bg) 92%, var(--ox-accent) 4%)
+      );
+    box-shadow:
+      0 0 0 1px rgba(201, 68, 32, 0.14),
+      0 18px 46px rgba(201, 68, 32, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+    animation: ox-core-glow 2.2s ease-in-out infinite;
+  }
+
+  .ox-core-mech {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-block: 0.25rem 0.1rem;
+  }
+
+  .ox-mech-outer {
+    transform-origin: 44px 44px;
+    animation: ox-mech-spin 36s linear infinite;
+  }
+
+  .ox-mech-inner {
+    transform-origin: 44px 44px;
+    animation: ox-mech-spin 20s linear infinite reverse;
+  }
+
+  .ox-mech-heart {
+    transform-origin: 44px 44px;
+    filter: drop-shadow(0 0 10px rgba(234, 117, 82, 0.8));
+    animation: ox-heartbeat 2.2s ease-in-out infinite;
+  }
+
+  @keyframes ox-mech-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes ox-heartbeat {
+    0%, 100% { transform: scale(1); }
+    12% { transform: scale(1.18); }
+    24% { transform: scale(1); }
+    36% { transform: scale(1.12); }
+    54% { transform: scale(1); }
+  }
+
+  @keyframes ox-core-glow {
+    0%, 100% {
+      box-shadow:
+        0 0 0 1px rgba(201, 68, 32, 0.14),
+        0 18px 46px rgba(201, 68, 32, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+    14%, 36% {
+      box-shadow:
+        0 0 0 1px rgba(234, 117, 82, 0.32),
+        0 20px 58px rgba(201, 68, 32, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ox-flow-core,
+    .ox-mech-outer,
+    .ox-mech-inner,
+    .ox-mech-heart {
+      animation: none;
+    }
+  }
+
+  .ox-flow-core-badge {
+    display: inline-flex;
+    align-self: center;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ox-accent-bright);
+    padding: 0.24rem 0.58rem;
+    border-radius: 999px;
+    border: 1px solid var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+  }
+
+  .ox-flow-core-title {
+    margin: 0.1rem 0 0;
+    text-align: center;
+    font-family: var(--ox-font-display);
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--ox-ink);
+  }
+
+  .ox-flow-core-sub {
+    margin: 0;
+    text-align: center;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--ox-ink-muted);
+  }
+
+  .ox-flow-core-specs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.42rem;
+    margin-top: 0.4rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--ox-border);
+  }
+
+  .ox-flow-crate {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.34rem 0.45rem;
+    border-radius: 0.48rem;
+    border: 1px solid var(--ox-border);
+    background: color-mix(in oklab, var(--ox-bg) 85%, #000000 15%);
+    font-family: var(--ox-font-mono);
+    font-size: 0.69rem;
+    font-weight: 500;
+    color: var(--ox-ink);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 1024px) {
+    .ox-flow-sdks {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin-bottom: 0.65rem;
+    }
+    .ox-flow-sdk::after,
+    .ox-flow-sdk-bus {
+      display: none;
+    }
+    .ox-flow-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.65rem;
+    }
+    .ox-flow-wire svg {
+      display: none;
+    }
+    .ox-flow-wire-arrow {
+      display: block;
+      padding-block: 0.1rem;
+    }
+  }
+
   .ox-plat-head {
     display: flex;
     flex-wrap: wrap;
@@ -3574,12 +4659,6 @@ conditions_preset = "slow_3g"</code></pre>
     .ox-telemetry-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .ox-tel-item:nth-child(2) {
-      border-inline-end: none;
-    }
-    .ox-tel-item:nth-child(-n+2) {
-      border-bottom: 1px solid var(--ox-border);
-    }
     .ox-pipeline,
     .ox-doc-grid {
       grid-template-columns: 1fr;
@@ -3631,10 +4710,15 @@ conditions_preset = "slow_3g"</code></pre>
       grid-template-columns: 1fr;
     }
     .ox-telemetry-grid {
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1fr;
     }
-    .ox-tel-item {
-      padding: 1.15rem 0.9rem;
+    .ox-pillar-cell {
+      padding: 1.45rem 1.35rem;
+      border-inline-end: none;
+      border-bottom: 1px solid var(--ox-border);
+    }
+    .ox-pillar-cell:last-child {
+      border-bottom: none;
     }
     .ox-cta-actions,
     .ox-cta-actions .ox-btn {
@@ -4051,6 +5135,7 @@ conditions_preset = "slow_3g"</code></pre>
         https: { badge: 'HERMETIC', route: 'WireMockStore', dest: 'Stub / 599' },
         graphql: { badge: 'GQL AST', route: 'GraphQlMatcher', dest: 'Stub / JSON' },
         ws: { badge: 'WSS RELAY', route: 'WsMockChannel', dest: 'Live Stream' },
+        grpc: { badge: 'H2 / gRPC', route: 'GrpcMockChannel', dest: 'Proto / Stream' },
         conditions: { badge: 'THROTTLED', route: 'NetworkConditions', dest: 'Paced / 503' },
       };
 

@@ -241,75 +241,13 @@ Inspect every HTTP/HTTPS request and response captured during the current test s
   </TabItem>
 </Tabs>
 
-## Interactive WebSocket Mocking (`ws://` / `wss://`)
+## Protocol-Specific Mocking Guides
 
-Mock real-time streams, push server frames on demand, register substring auto-replies, and inspect all captured frames:
+Dedicated guides cover non-REST protocols supported on the same per-worker `oxium-netmock` listener:
 
-<Tabs syncKey="sdk">
-  <TabItem label="Python (pytest)">
-    ```python
-    ws = net.ws("/v1/orders/stream")
-    ws.auto_reply("PING", {"type": "PONG"})
-
-    app.id("track_live_order_btn").tap()
-    expect(ws).to_be_connected()
-
-    ws.push_json({"order_id": "ORD-42", "status": "DRIVER_ARRIVED"})
-    expect(app.id("live_order_banner")).to_have_text("Order ORD-42: DRIVER_ARRIVED")
-    expect(ws).to_have_received_json({"type": "ACK", "order_id": "ORD-42"})
-
-    ws.close()
-    expect(ws).to_be_closed()
-    assert len(net.ws_frames()) >= 2
-    ```
-  </TabItem>
-  <TabItem label="TypeScript (Vitest)">
-    ```ts
-    const ws = net.ws("/v1/orders/stream");
-    ws.autoReply("PING", { type: "PONG" });
-
-    await app.id("track_live_order_btn").tap();
-    await expect(ws).toBeConnected();
-
-    ws.pushJson({ order_id: "ORD-77", status: "OUT_FOR_DELIVERY" });
-    await expect(app.id("live_order_banner")).toHaveText("Order ORD-77: OUT_FOR_DELIVERY");
-    await expect(ws).toHaveReceivedJson({ type: "ACK", order_id: "ORD-77" });
-
-    ws.close();
-    await expect(ws).toBeClosed();
-    vitestExpect(net.wsFrames().length).toBeGreaterThanOrEqual(2);
-    ```
-  </TabItem>
-  <TabItem label="Java (JUnit 5)">
-    ```java
-    var ws = net.ws("/v1/orders/stream");
-    ws.addAutoReply("PING", "{\"type\":\"PONG\"}");
-
-    app.id("track_live_order_btn").tap();
-    ws.pushText("{\"order_id\":\"ORD-42\",\"status\":\"DRIVER_ARRIVED\"}");
-
-    expect(app.id("live_order_banner")).toHaveText("Order ORD-42: DRIVER_ARRIVED");
-    assertTrue(net.capturedWsFramesJson().contains("ORD-42"));
-
-    ws.close();
-    ```
-  </TabItem>
-  <TabItem label="Kotlin DSL">
-    ```kotlin
-    val ws = net.wsChannel("/v1/orders/stream") {
-        addAutoReply("PING", """{"type":"PONG"}""")
-    }
-
-    app.id("track_live_order_btn").tap()
-    ws.pushText("""{"order_id":"ORD-77","status":"OUT_FOR_DELIVERY"}""")
-
-    expect(app.id("live_order_banner")).toHaveText("Order ORD-77: OUT_FOR_DELIVERY")
-    check(net.capturedWsFramesJson().contains("ORD-77"))
-
-    ws.close()
-    ```
-  </TabItem>
-</Tabs>
+- **[WebSocket Mocking](/guides/network-websockets/)** — interactive `ws://` / `wss://` channels, `push_json`, auto-replies, frame inspection, and idle-safe upgrades.
+- **[gRPC & gRPC-Web Mocking](/guides/network-grpc/)** — HTTP/2 (`h2` & `h2c`), gRPC-Web, gRPC-Web-Text, `request.grpc` / `response.grpc`, trailers, status codes, and bounded safety limits.
+- **[GraphQL Mocking](/guides/network-graphql/)** — spec-aware `request.graphql` matching, aliases, batching, `GET`/`POST`, and `matchesJsonPath`.
 
 ## Network Quiescence & Long-Lived Connections
 

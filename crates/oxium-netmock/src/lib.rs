@@ -1,5 +1,6 @@
 pub mod ca;
 pub mod graphql;
+pub mod grpc;
 pub mod proxy;
 pub mod websocket;
 pub mod wiremock;
@@ -10,6 +11,18 @@ pub use graphql::{
     ParsedGraphQlOperation, build_graphql_ws_complete, build_graphql_ws_error,
     build_graphql_ws_next, extract_graphql_operations, matches_json_path, parse_graphql_document,
     parse_graphql_ws_message,
+};
+pub use grpc::{
+    CapturedGrpcFrame, GRPC_FRAME_HEADER_LEN, GRPC_WEB_TRAILER_FLAG, GrpcDirection, GrpcError,
+    GrpcFrame, GrpcHub, GrpcMatcher, GrpcMockChannel, GrpcProtocol, GrpcResponseDef,
+    GrpcServerCommand, GrpcStatus, MAX_GRPC_CAPTURED_FRAMES, MAX_GRPC_CHANNEL_BUFFER,
+    MAX_GRPC_FRAME_BYTES, MAX_GRPC_FRAMES_PER_MESSAGE, MAX_GRPC_PENDING_COMMANDS,
+    MAX_GRPC_RECEIVED_MESSAGES, MAX_GRPC_TRAILER_BYTES, MAX_PROTO_FIELD_NUMBER,
+    decode_bin_metadata, decode_grpc_frames, decode_grpc_web_body, detect_grpc_content_type,
+    detect_grpc_protocol, detect_grpc_protocol_headers, encode_bin_metadata, encode_grpc_frame,
+    encode_grpc_web_response, encode_grpc_web_trailers_frame, is_grpc_reserved_trailer,
+    parse_grpc_path, parse_grpc_timeout, peek_proto_string_fields, percent_decode_grpc_message,
+    percent_encode_grpc_message,
 };
 pub use proxy::MitmProxyServer;
 pub use websocket::{

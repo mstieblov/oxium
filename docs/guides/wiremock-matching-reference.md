@@ -109,6 +109,56 @@ For REST or GraphQL payloads where you only need a single field check, use `matc
 ### `priority`
 Lower numeric values take precedence (`priority: 1` overrides `priority: 5`). Dynamic stubs registered via `net.stub(...)` and `net.sequence(...)` default to `priority: 1`, allowing per-test overrides of baseline `mappings/*.json` files.
 
+## gRPC & gRPC-Web Matching (`request.grpc`)
+
+Attach a `grpc` object inside `request` to match native gRPC over HTTP/2 (`application/grpc`, `application/grpc+proto`), binary gRPC-Web (`application/grpc-web`), or base64 gRPC-Web-Text (`application/grpc-web-text`):
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `service` | `string` | Protobuf service name (e.g. `"payments.PaymentService"`). |
+| `method` | `string` | RPC method name (e.g. `"CreatePayment"`). |
+| `fullMethod` | `string` | Full path (`"payments.PaymentService/CreatePayment"` or with leading `/`). |
+| `metadata` | `Record<string, ValueMatcher>` | Case-insensitive HTTP/2 metadata header matchers; matches if any repeated value satisfies the matcher. |
+| `messageHex` | `string` | Exact hex match against the first decoded request message payload (case-insensitive). |
+| `messageBase64` | `string` | Exact base64 match against the first decoded request message payload. |
+| `messageContains` | `string` | Substring match against the lossy UTF-8 view of the first decoded request payload. |
+| `grpcWeb` | `boolean` | Restrict match to gRPC-Web (`true`) or native HTTP/2 gRPC (`false`). |
+| `protoStringFields` | `Record<number, ValueMatcher>` | Matches top-level protobuf length-delimited UTF-8 string fields by field number (up to 256 scanned fields). |
+
+### gRPC Response Definition (`response.grpc`)
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `status` | `number` | Canonical gRPC status code (`0` = `OK` .. `16` = `UNAUTHENTICATED`). Validated eagerly at stub registration time. |
+| `message` | `string` | Optional `grpc-message` trailer (percent-encoded automatically on the wire). |
+| `statusDetailsBase64` | `string` | Optional base64-encoded `grpc-status-details-bin` trailer. |
+| `messageBase64` | `string` | Optional base64-encoded raw protobuf payload wrapped in a 5-byte gRPC frame (`[compressed][len BE]`). |
+| `compressed` | `boolean` | Sets the compression flag byte on the framed response. |
+| `alreadyFramed` | `boolean` | When `true`, sends the body as-is (native gRPC) or decodes/re-frames with trailers (gRPC-Web). |
+| `trailers` | `Record<string, string>` | Additional trailing metadata headers sent alongside `grpc-status` (validated against RFC 9110). |
+
+```json
+{
+  "request": {
+    "method": "POST",
+    "grpc": {
+      "service": "payments.PaymentService",
+      "method": "CreatePayment",
+      "protoStringFields": { "1": { "equalTo": "order_123" } }
+    }
+  },
+  "response": {
+    "status": 200,
+    "grpc": {
+      "status": 0,
+      "message": "OK",
+      "messageBase64": "CgZvcmRfMQ==",
+      "trailers": { "x-trace-id": "ox-1" }
+    }
+  }
+}
+```
+
 ## Preflight Validation
 
 Run `oxium mock-verify --dir tests/mocks` locally and in CI to validate JSON syntax and regexes before booting devices.

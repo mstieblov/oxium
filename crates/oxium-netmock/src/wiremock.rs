@@ -27,6 +27,8 @@ pub enum WireMockError {
         pattern: String,
         source: regex::Error,
     },
+    #[error("invalid gRPC stub definition: {0}")]
+    Grpc(#[from] crate::grpc::GrpcError),
 }
 
 /// WireMock-compatible value matcher (`equalTo`, `contains`, `matches`, `equalToJson`, `matchesJsonPath`).
@@ -108,6 +110,8 @@ pub struct WireMockRequestPattern {
     pub body_patterns: Vec<ValueMatcher>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graphql: Option<crate::graphql::GraphQlMatcher>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<crate::grpc::GrpcMatcher>,
 }
 
 /// Standard WireMock `response` JSON block.
@@ -125,6 +129,8 @@ pub struct WireMockResponseDef {
     pub body_file_name: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fixed_delay_milliseconds: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<crate::grpc::GrpcResponseDef>,
 }
 
 fn is_zero(v: &u64) -> bool {
@@ -140,6 +146,7 @@ impl Default for WireMockResponseDef {
             json_body: None,
             body_file_name: None,
             fixed_delay_milliseconds: 0,
+            grpc: None,
         }
     }
 }
@@ -186,6 +193,7 @@ pub struct ResolvedMockResponse {
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
     pub delay_ms: u64,
+    pub grpc: Option<crate::grpc::GrpcResponseDef>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -248,6 +256,7 @@ impl CapturedExchange {
                 json_body,
                 body_file_name: None,
                 fixed_delay_milliseconds: 0,
+                grpc: None,
             },
             response_sequence: Vec::new(),
         }
@@ -264,6 +273,14 @@ struct CompiledStub {
 
 impl CompiledStub {
     fn matches(&self, req: &IncomingRequestView<'_>) -> bool {
+        self.matches_with_pairs(req, None)
+    }
+
+    fn matches_with_pairs(
+        &self,
+        req: &IncomingRequestView<'_>,
+        header_pairs: Option<&[(String, String)]>,
+    ) -> bool {
         let pat = &self.mapping.request;
 
         if let Some(m) = &pat.method
@@ -356,6 +373,17 @@ impl CompiledStub {
             return false;
         }
 
+        if let Some(grpc) = &pat.grpc {
+            let matched = if let Some(pairs) = header_pairs {
+                grpc.matches_header_pairs(req.path_and_query, pairs, req.body)
+            } else {
+                grpc.matches_http_request(req.path_and_query, req.headers, req.body)
+            };
+            if !matched {
+                return false;
+            }
+        }
+
         true
     }
 
@@ -395,6 +423,7 @@ impl CompiledStub {
             headers,
             body,
             delay_ms: def.fixed_delay_milliseconds,
+            grpc: def.grpc.clone(),
         }
     }
 }
@@ -445,6 +474,7 @@ pub struct NetworkConditions {
     pub packet_loss_percent: u8,
 }
 
+use crate::grpc::GrpcHub;
 use crate::websocket::WsHub;
 
 /// Metadata for a currently active (in-flight) HTTP/HTTPS request tracked by the quiescence gate.
@@ -471,6 +501,7 @@ pub struct WireMockStore {
     idle_ignore_urls_dynamic: Arc<RwLock<Vec<String>>>,
     upstream_roots_der: Arc<RwLock<Vec<Vec<u8>>>>,
     ws_hub: WsHub,
+    grpc_hub: GrpcHub,
     next_id: Arc<AtomicU64>,
     next_flight_id: Arc<AtomicU64>,
     in_flight: Arc<AtomicU64>,
@@ -497,6 +528,7 @@ impl WireMockStore {
             idle_ignore_urls_dynamic: Arc::new(RwLock::new(Vec::new())),
             upstream_roots_der: Arc::new(RwLock::new(Vec::new())),
             ws_hub: WsHub::new(),
+            grpc_hub: GrpcHub::new(),
             next_id: Arc::new(AtomicU64::new(1)),
             next_flight_id: Arc::new(AtomicU64::new(1)),
             in_flight: Arc::new(AtomicU64::new(0)),
@@ -595,6 +627,10 @@ impl WireMockStore {
 
     pub fn ws_hub(&self) -> &WsHub {
         &self.ws_hub
+    }
+
+    pub fn grpc_hub(&self) -> &GrpcHub {
+        &self.grpc_hub
     }
 
     pub fn mode(&self) -> NetworkMode {
@@ -813,6 +849,16 @@ impl WireMockStore {
             })?;
         }
 
+        // Validate gRPC response definitions eagerly at registration time
+        if let Some(grpc) = &mapping.response.grpc {
+            grpc.validate()?;
+        }
+        for seq_def in &mapping.response_sequence {
+            if let Some(grpc) = &seq_def.grpc {
+                grpc.validate()?;
+            }
+        }
+
         let id = mapping.id.clone().unwrap_or_else(|| {
             let n = self.next_id.fetch_add(1, Ordering::Relaxed);
             format!("stub-{n}")
@@ -848,6 +894,22 @@ impl WireMockStore {
         None
     }
 
+    /// Matches a request using full duplicate-preserving header pairs (for repeated HTTP/2 / gRPC metadata keys).
+    pub fn match_request_with_header_pairs(
+        &self,
+        req: &IncomingRequestView<'_>,
+        header_pairs: &[(String, String)],
+    ) -> Option<ResolvedMockResponse> {
+        let guard = self.stubs.read();
+        for stub in guard.iter() {
+            if stub.matches_with_pairs(req, Some(header_pairs)) {
+                let call_idx = stub.calls.fetch_add(1, Ordering::AcqRel);
+                return Some(stub.materialize_response(call_idx));
+            }
+        }
+        None
+    }
+
     pub fn stub_call_count(&self, stub_id: &str) -> u64 {
         let guard = self.stubs.read();
         guard
@@ -868,6 +930,7 @@ impl WireMockStore {
         self.exchanges.write().clear();
         self.idle_ignore_urls_dynamic.write().clear();
         self.ws_hub.reset_test_scope();
+        self.grpc_hub.reset_test_scope();
     }
 
     pub fn record_exchange(&self, exchange: CapturedExchange) {
