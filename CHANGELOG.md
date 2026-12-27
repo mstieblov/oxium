@@ -5,6 +5,15 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-27
+
+### Fixed
+- **Android explicit serial socket isolation (`oxium-core`):** Passing `--oxium-device` / `serial_or_addr` now resolves `"oxium_agent"` to `oxium_agent_<sanitized_serial>` (matching auto-discovery), instead of attempting literal `localabstract:oxium_agent`.
+- **Android stale daemon replacement & bootstrap error reporting:** Always replaces any stale or differently-named `dev.oxium.agent.Main` holding `UiAutomation` when the warm socket probe fails, and maps repeated `adbd` `closed` rejections to `AdbError::AgentBootstrapTimeout` naming the exact socket.
+
+### Changed
+- **Docs & site:** Documented Android per-device socket naming, automatic stale-daemon replacement, expected empty `adb forward --list`, and iOS per-simulator TCP port isolation.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added
