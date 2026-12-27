@@ -484,6 +484,8 @@ jobs:
 
       - name: Build oxium-jvm native library
         shell: bash
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: symbols
         run: |
           cargo build --release -p oxium-jvm
           mkdir -p "jvm-native/${{ matrix.dest_dir }}"
