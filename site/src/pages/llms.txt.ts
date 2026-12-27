@@ -9,7 +9,7 @@ export const GET: APIRoute = ({ site }) => {
 
 > Open-source mobile UI and network automation engine written in Rust, targeting Android, Wear OS, Android TV, iOS, and React Native apps, with Python (pytest), TypeScript (Vitest), Java/Kotlin (JVM), and built-in MCP server support.
 
-oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena and runs element lookup, 3-frame XXH3 quiescence checks, and tap/type actions in a single on-device roundtrip. Every parallel worker gets its own isolated Rust HTTPS proxy (oxium-netmock) for static JSON mocks, retry sequences, and WebSocket stubs. Passing tests write nothing to disk; failures flush screenshots, Perfetto traces, redacted HAR 1.2, and UI dumps.
+oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena and runs element lookup, 3-frame XXH3 quiescence checks, and tap/type actions in a single on-device roundtrip. Every parallel worker gets its own isolated Rust HTTPS/HTTP2 proxy (oxium-netmock) for static JSON mocks, retry sequences, GraphQL matching, WebSocket stubs, and gRPC / gRPC-Web mocking. Passing tests write nothing to disk; failures flush screenshots, Perfetto traces, redacted HAR 1.2, and UI dumps.
 
 ## Getting Started
 

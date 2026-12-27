@@ -5,7 +5,7 @@ description: Complete API reference for NetworkController, StubBuilder, StubHand
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-`NetworkController` (`net`) controls Oxium's per-device embedded Rust HTTPS NetMock proxy, stubbing engine, and WebSocket mock channels.
+`NetworkController` (`net`) controls Oxium's per-device embedded Rust HTTPS/HTTP2 NetMock proxy, HTTP/GraphQL/gRPC stubbing engine, and WebSocket mock channels. For declarative `request.grpc` and `response.grpc` WireMock JSON schemas (including gRPC-Web and `protoStringFields`), see the [WireMock Matching Reference](/guides/wiremock-matching-reference/#grpc--grpc-web-matching-requestgrpc).
 
 ## `NetworkController`
 

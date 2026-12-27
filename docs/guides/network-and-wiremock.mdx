@@ -311,6 +311,14 @@ Mock real-time streams, push server frames on demand, register substring auto-re
   </TabItem>
 </Tabs>
 
+## gRPC over HTTP/2 & gRPC-Web
+
+`oxium-netmock` natively understands gRPC wire framing (`[compressed: u8][length: u32 BE]`), canonical status codes (`0`..`16`), `grpc-timeout` parsing, binary `*-bin` metadata, and interactive streaming via `GrpcHub` / `GrpcMockChannel`:
+
+- **Transports:** Native gRPC over HTTP/2 (`h2` & `h2c`), binary **gRPC-Web** (`application/grpc-web`), and base64 **gRPC-Web-Text** (`application/grpc-web-text`), including chunked base64 decoding.
+- **Declarative matching & responses:** Use `request.grpc` (`service`, `method`, `fullMethod`, `metadata`, `messageHex`, `messageBase64`, `messageContains`, `grpcWeb`, `protoStringFields`) and `response.grpc` (`status`, `message`, `statusDetailsBase64`, `messageBase64`, `compressed`, `alreadyFramed`, `trailers`). See the [WireMock Matching Reference](/guides/wiremock-matching-reference/#grpc--grpc-web-matching-requestgrpc) for the complete schema.
+- **Safety limits:** Frame payloads are capped at `4 MiB` (default), `4,096` frames per message, and `64 KiB` trailers; trailer keys/values are validated against RFC 9110 and stub errors are returned eagerly at registration time.
+
 ## Network Quiescence & Long-Lived Connections
 
 Before and after each UI action, Oxium briefly waits for active HTTP/HTTPS requests to drain (capped by `[network].idle_pre_action_ms = 1500` and `[network].idle_post_action_ms = 500`; set either to `0` to disable). Long-lived connections are handled so apps like chat clients or live feeds do not deadlock auto-wait:

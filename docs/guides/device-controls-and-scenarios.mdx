@@ -414,7 +414,7 @@ Oxium's Android `app_process` micro-daemon implements full `android.app.UiAutoma
 | Notification shade (`open_notifications`) | ✅ `cmd statusbar` | ⚠️ `Unsupported` | ✅ |
 | Lock / Unlock / Battery / Connectivity | ✅ | ⚠️ `Unsupported` | ✅ |
 | Biometrics (`set_biometric_enrolled`, `biometric_match`) | ✅ `biometric_match` (`cmd fingerprint`) | ✅ `notifyutil` | ✅ |
-| Clipboard (`get_clipboard`, `set_clipboard`) | ⚠️ `Unsupported` (daemon pending) | ✅ `simctl pbcopy/pbpaste` | ✅ |
+| Clipboard (`get_clipboard`, `set_clipboard`) | ✅ Daemon clipboard RPC (`IClipboard`) | ✅ `simctl pbcopy/pbpaste` | ✅ |
 | Keyboard (`is_keyboard_visible`, `hide_keyboard`) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ (`WindowLayer::Keyboard` / daemon) | ✅ |
 | Element queries (`info`, `text`, `is_visible`, `is_enabled`, `is_checked`, `count`, `bounds`) | ✅ Live arena | ✅ Live arena | ✅ |
 | Gestures (`pinch`, `drag_to`, `set_value`, `tap_at`, `long_press_at`, `swipe_at`, `ime_action`) | ✅ On-device (`Main.kt`) | ✅ On-device (`OxiumDaemonServer.swift`) | ✅ |

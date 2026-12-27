@@ -16,7 +16,7 @@ Oxium puts the whole mobile test control loop in Rust instead of wrapping a brow
 3. **Single-roundtrip atomic actions:**
    Oxium never splits `find_element` and `tap(x, y)` into two host-to-device calls. One `ExecuteAction` RPC waits on-device until the locator matches uniquely and the screen's `XXH3` hash and target bounds stay unchanged for `quiescence_frames` consecutive frames (default `3`, ~48ms at 60Hz).
 4. **Per-device NetMock proxy (`oxium-netmock`):**
-   Because Rust owns the HTTP/HTTPS `CONNECT` proxy, Oxium sees in-flight requests from *outside* the app process. That gives network-idle awareness even to release APKs and pure Swift/Kotlin apps, and keeps NetMock stubs isolated per parallel CI worker.
+   Because Rust owns the HTTP/HTTPS/HTTP2 `CONNECT` proxy, Oxium sees in-flight requests from *outside* the app process and natively stubs **HTTP, GraphQL, WebSocket, and gRPC / gRPC-Web**. That gives network-idle awareness even to release APKs and pure Swift/Kotlin apps, and keeps NetMock stubs isolated per parallel CI worker.
 5. **No disk writes on passing runs:**
    Pre-failure screen frames stay in a bounded in-RAM `VecDeque` ring buffer. With `on-failure` reporting, passing tests write nothing to disk. Failed tests flush `.png` screenshots, ring-buffer frames, Perfetto traces, redacted HAR 1.2 archives, and UI dumps automatically.
 
