@@ -211,7 +211,7 @@ impl GrpcStatus {
 /// `TimeoutValue` (1..=8 ASCII digits) + `TimeoutUnit` (`H`, `M`, `S`, `m`, `u`, `n`).
 pub fn parse_grpc_timeout(raw: &str) -> Option<Duration> {
     let s = raw.trim();
-    if s.len() < 2 || s.len() > 9 {
+    if s.len() < 2 || s.len() > 9 || !s.is_ascii() {
         return None;
     }
     let (digits, unit) = s.split_at(s.len() - 1);
@@ -447,20 +447,36 @@ pub fn decode_grpc_frames(bytes: &[u8]) -> Result<Vec<GrpcFrame>, GrpcError> {
     Ok(frames)
 }
 
+fn is_http_tchar(b: u8) -> bool {
+    b.is_ascii_alphanumeric()
+        || matches!(
+            b,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
+}
+
 fn validate_trailer_entry(key: &str, value: &str) -> Result<(), GrpcError> {
-    if key.is_empty()
-        || key.contains(':')
-        || key.contains('\r')
-        || key.contains('\n')
-        || key.chars().any(char::is_whitespace)
-    {
+    if key.is_empty() || !key.bytes().all(is_http_tchar) {
         return Err(GrpcError::InvalidTrailer(format!(
             "invalid trailer key: {key:?}"
         )));
     }
-    if value.contains('\r') || value.contains('\n') {
+    if value.bytes().any(|b| b < 0x20 || b == 0x7F) {
         return Err(GrpcError::InvalidTrailer(format!(
-            "trailer value for {key:?} contains CRLF"
+            "trailer value for {key:?} contains control character or CRLF"
         )));
     }
     Ok(())
@@ -504,6 +520,33 @@ pub fn encode_grpc_web_trailers_frame(trailers: &[(String, String)]) -> Result<V
 /// - Trailer frame flag must be exact `0x80`.
 /// - At most one trailer frame is allowed and it must be the final frame.
 /// - Total frame count (data + trailer) is bounded by `MAX_GRPC_FRAMES_PER_MESSAGE`.
+fn decode_chunked_base64(input: &str) -> Result<Vec<u8>, GrpcError> {
+    let cleaned: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    if cleaned.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bytes = cleaned.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < bytes.len() {
+        // Split on '=' padding boundaries to support concatenated chunks per PROTOCOL-WEB.md
+        let mut end = bytes.len();
+        if let Some(rel_eq) = bytes[start..].iter().position(|&b| b == b'=') {
+            let mut eq_end = start + rel_eq;
+            while eq_end < bytes.len() && bytes[eq_end] == b'=' {
+                eq_end += 1;
+            }
+            end = eq_end;
+        }
+        let decoded = BASE64
+            .decode(&cleaned[start..end])
+            .map_err(|e| GrpcError::InvalidBase64(e.to_string()))?;
+        out.extend_from_slice(&decoded);
+        start = end;
+    }
+    Ok(out)
+}
+
 pub fn decode_grpc_web_body(
     bytes: &[u8],
     is_text: bool,
@@ -511,10 +554,7 @@ pub fn decode_grpc_web_body(
     let raw_storage: Vec<u8>;
     let raw: &[u8] = if is_text {
         let s = std::str::from_utf8(bytes).map_err(|_| GrpcError::InvalidUtf8)?;
-        let cleaned: String = s.chars().filter(|c| !c.is_ascii_whitespace()).collect();
-        raw_storage = BASE64
-            .decode(cleaned)
-            .map_err(|e| GrpcError::InvalidBase64(e.to_string()))?;
+        raw_storage = decode_chunked_base64(s)?;
         &raw_storage
     } else {
         bytes
@@ -1009,6 +1049,8 @@ pub struct GrpcMockChannel {
     closed_conns: AtomicUsize,
     pending_outbound: Mutex<VecDeque<GrpcServerCommand>>,
     live_senders: Mutex<Vec<mpsc::Sender<GrpcServerCommand>>>,
+    pending_close: Mutex<Option<GrpcServerCommand>>,
+    close_notify: Arc<tokio::sync::Notify>,
     auto_replies: RwLock<Vec<(Vec<u8>, Vec<u8>)>>,
     received_messages: RwLock<VecDeque<Vec<u8>>>,
 }
@@ -1032,6 +1074,8 @@ impl GrpcMockChannel {
             closed_conns: AtomicUsize::new(0),
             pending_outbound: Mutex::new(VecDeque::new()),
             live_senders: Mutex::new(Vec::new()),
+            pending_close: Mutex::new(None),
+            close_notify: Arc::new(tokio::sync::Notify::new()),
             auto_replies: RwLock::new(Vec::new()),
             received_messages: RwLock::new(VecDeque::new()),
         })
@@ -1064,10 +1108,29 @@ impl GrpcMockChannel {
             }
             pending.push_back(cmd);
         } else {
+            let is_close = matches!(cmd, GrpcServerCommand::Close { .. });
+            let mut any_dropped = false;
             for tx in senders.iter() {
-                let _ = tx.try_send(cmd.clone());
+                if tx.try_send(cmd.clone()).is_err() {
+                    any_dropped = true;
+                }
+            }
+            // Guarantee `Close` is never lost under slow-client backpressure
+            if is_close && any_dropped {
+                *self.pending_close.lock() = Some(cmd);
+                self.close_notify.notify_waiters();
+            } else if any_dropped {
+                tracing::warn!(channel_id = %self.id, "dropped gRPC server command due to full stream buffer");
             }
         }
+    }
+
+    pub(crate) fn close_notify(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.close_notify)
+    }
+
+    pub(crate) fn take_pending_close(&self) -> Option<GrpcServerCommand> {
+        self.pending_close.lock().take()
     }
 
     /// Registers an automatic server reply when a client message contains `match_needle` bytes

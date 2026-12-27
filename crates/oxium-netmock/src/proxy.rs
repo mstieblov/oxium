@@ -124,12 +124,27 @@ fn trailers_to_header_map(trailers: &[(String, String)]) -> HeaderMap {
     map
 }
 
+const MAX_PROXY_BODY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_GRPC_ERROR_MSG_BYTES: usize = 4 * 1024;
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 fn build_grpc_error_response(
     proto: GrpcProtocol,
     status: GrpcStatus,
     message: &str,
 ) -> Response<BoxBody> {
-    let encoded_msg = percent_encode_grpc_message(message);
+    let encoded_msg =
+        percent_encode_grpc_message(truncate_utf8_bytes(message, MAX_GRPC_ERROR_MSG_BYTES));
     let trailers = vec![
         ("grpc-status".to_owned(), status.as_header_value().to_owned()),
         ("grpc-message".to_owned(), encoded_msg),
@@ -529,6 +544,7 @@ async fn dispatch_http_exchange(
     }
 
     let (parts, body_incoming) = req.into_parts();
+    let req_is_h2 = parts.version == http::Version::HTTP_2;
     let method_str = parts.method.as_str().to_owned();
     let scheme = parts
         .uri
@@ -624,11 +640,39 @@ async fn dispatch_http_exchange(
     let started_mono_ms = epoch.elapsed().as_millis() as u64;
     let started_inst = Instant::now();
 
-    let req_body_bytes = body_incoming
-        .collect()
-        .await
-        .map(|c| c.to_bytes())
-        .unwrap_or_default();
+    let (req_body_bytes, _req_trailers) = match collect_body_and_trailers(body_incoming).await {
+        Ok(res) => res,
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+            if let Some(proto) = grpc_proto {
+                return build_grpc_error_response(
+                    proto,
+                    GrpcStatus::ResourceExhausted,
+                    "request body exceeds proxy limit",
+                );
+            }
+            return Response::builder()
+                .status(StatusCode::PAYLOAD_TOO_LARGE)
+                .body(full_body(Bytes::from_static(
+                    b"Oxium proxy: request body exceeds max limit",
+                )))
+                .unwrap_or_else(|_| Response::new(empty_body()));
+        }
+        Err(_) => {
+            if let Some(proto) = grpc_proto {
+                return build_grpc_error_response(
+                    proto,
+                    GrpcStatus::Internal,
+                    "failed to read request body",
+                );
+            }
+            return Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .body(full_body(Bytes::from_static(
+                    b"Oxium proxy: failed to read request body",
+                )))
+                .unwrap_or_else(|_| Response::new(empty_body()));
+        }
+    };
 
     let cond = store.conditions();
     if cond.offline {
@@ -795,7 +839,7 @@ async fn dispatch_http_exchange(
                     host,
                     path_and_query,
                     request_headers: req_headers,
-                    request_body: String::from_utf8_lossy(&req_body_bytes).into_owned(),
+                    request_body: BASE64.encode(&req_body_bytes),
                     response_status: mock.status,
                     response_headers: recorded_headers,
                     response_body: BASE64.encode(&framed_bytes),
@@ -955,8 +999,12 @@ async fn dispatch_http_exchange(
         }
         let mut builder = Response::builder().status(status);
         if let Some(hdrs) = builder.headers_mut() {
-            for (k, v) in &resp_header_map {
-                hdrs.append(k.clone(), v.clone());
+            if req_is_h2 {
+                copy_h2_headers(&resp_header_map, hdrs);
+            } else {
+                for (k, v) in &resp_header_map {
+                    hdrs.append(k.clone(), v.clone());
+                }
             }
         }
         let mut recorded_headers = resp_headers_flat;
@@ -1047,14 +1095,32 @@ fn serve_mock_grpc_stream(
             }
         }
 
-        // 2. Multiplex incoming client gRPC frames, live server-push commands, and client disconnect
+        // 2. Multiplex incoming client gRPC frames, live server-push commands, guaranteed close, and disconnect
         let max_buf_bytes = MAX_GRPC_FRAME_BYTES.saturating_add(GRPC_FRAME_HEADER_LEN);
+        let close_notify = channel.close_notify();
         let mut buf: Vec<u8> = Vec::new();
         let mut client_done = false;
 
         loop {
             tokio::select! {
                 _ = tx.closed() => return,
+                _ = close_notify.notified() => {
+                    if let Some(close_cmd) = channel.take_pending_close() {
+                        let _ = send_grpc_server_cmd(
+                            &tx,
+                            &hub,
+                            &channel.id,
+                            &scheme,
+                            &host,
+                            &service,
+                            &method,
+                            epoch,
+                            close_cmd,
+                        )
+                        .await;
+                        return;
+                    }
+                }
                 maybe_cmd = cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else { return; };
                     if send_grpc_server_cmd(
@@ -1310,12 +1376,34 @@ fn copy_h1_headers(src: &HeaderMap, dst: &mut HeaderMap, default_host: &str) {
 }
 
 async fn collect_body_and_trailers(
-    body: Incoming,
+    mut body: Incoming,
 ) -> Result<(Bytes, HeaderMap), std::io::Error> {
-    let collected = body.collect().await.map_err(std::io::Error::other)?;
-    let trailers = collected.trailers().cloned().unwrap_or_default();
-    let bytes = collected.to_bytes();
-    Ok((bytes, trailers))
+    let mut out = Vec::new();
+    let mut trailers = HeaderMap::new();
+    while let Some(frame_res) = body.frame().await {
+        let frame = frame_res.map_err(std::io::Error::other)?;
+        match frame.into_data() {
+            Ok(chunk) => {
+                if out.len().saturating_add(chunk.len()) > MAX_PROXY_BODY_BYTES {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "body exceeds MAX_PROXY_BODY_BYTES",
+                    ));
+                }
+                out.extend_from_slice(&chunk);
+            }
+            Err(frame) => {
+                if let Ok(tr) = frame.into_trailers() {
+                    for (k, v) in tr {
+                        if let Some(name) = k {
+                            trailers.append(name, v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok((Bytes::from(out), trailers))
 }
 
 async fn forward_plain_http(

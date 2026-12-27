@@ -1225,3 +1225,128 @@ async fn grpc_stream_applies_offline_condition_and_rejects_bad_flags() {
 
     proxy.shutdown().await;
 }
+
+#[test]
+fn grpc_timeout_utf8_no_panic_and_chunked_grpc_web_text_and_strict_trailers() {
+    // Multi-byte UTF-8 ending must return None without panicking
+    assert_eq!(parse_grpc_timeout("5é"), None);
+    assert_eq!(parse_grpc_timeout("€€"), None);
+    assert_eq!(parse_grpc_timeout("10秒"), None);
+
+    // Concatenated chunked base64 in grpc-web-text (internal '=' padding between chunks)
+    let data_chunk = BASE64.encode(encode_grpc_frame(false, b"a").unwrap()); // has '==' padding
+    let trailer_chunk = BASE64.encode(
+        encode_grpc_web_trailers_frame(&[("grpc-status".into(), "0".into())]).unwrap(),
+    );
+    let combined = format!("{data_chunk}\n{trailer_chunk}");
+    let (frames, trailers) = decode_grpc_web_body(combined.as_bytes(), true).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].payload, b"a");
+    assert_eq!(trailers, vec![("grpc-status".to_owned(), "0".to_owned())]);
+
+    // NUL / control bytes rejected in trailer values and non-tchar rejected in trailer keys
+    assert!(matches!(
+        encode_grpc_web_trailers_frame(&[("x-nul".into(), "ab\0cd".into())]),
+        Err(GrpcError::InvalidTrailer(_))
+    ));
+    assert!(matches!(
+        encode_grpc_web_trailers_frame(&[("x/bad".into(), "ok".into())]),
+        Err(GrpcError::InvalidTrailer(_))
+    ));
+}
+
+#[tokio::test]
+async fn grpc_status_details_bin_and_truncated_stream_eof_and_conn_counts() {
+    let ca = MitmCa::generate().unwrap();
+    let store = WireMockStore::new(NetworkMode::Hermetic);
+
+    let details_b64 = encode_bin_metadata(b"\x08\x03\x12\x04boom");
+    store
+        .register_dynamic_stub(WireMockMapping {
+            id: Some("grpc-details".into()),
+            name: None,
+            priority: 1,
+            request: WireMockRequestPattern {
+                grpc: Some(GrpcMatcher {
+                    full_method: Some("err.Svc/Details".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            response: WireMockResponseDef {
+                status: 200,
+                grpc: Some(GrpcResponseDef {
+                    status: GrpcStatus::InvalidArgument.as_u8(),
+                    message: Some("bad input".into()),
+                    status_details_base64: Some(details_b64.clone()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            response_sequence: Vec::new(),
+        })
+        .unwrap();
+
+    let ch = store
+        .grpc_hub()
+        .register_channel("eof.Svc".into(), "Watch".into(), None, true);
+
+    let proxy = MitmProxyServer::start(
+        "127.0.0.1:0".parse().unwrap(),
+        ca,
+        store.clone(),
+        Instant::now(),
+    )
+    .await
+    .unwrap();
+
+    let tcp = TcpStream::connect(proxy.listen_addr()).await.unwrap();
+    let (mut sender, conn) =
+        hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(tcp))
+            .await
+            .unwrap();
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+
+    // 1. status_details_base64 emitted in H2 trailers + request_body base64-encoded in exchange
+    let r1 = sender
+        .send_request(
+            Request::builder()
+                .method("POST")
+                .uri("http://api.local/err.Svc/Details")
+                .header("content-type", "application/grpc")
+                .body(Full::new(Bytes::from(encode_grpc_frame(false, b"\xff\x00").unwrap())))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let c1 = r1.into_body().collect().await.unwrap();
+    let tr1 = c1.trailers().unwrap();
+    assert_eq!(tr1.get("grpc-status").unwrap(), "3");
+    assert_eq!(tr1.get("grpc-status-details-bin").unwrap(), details_b64.as_str());
+    assert_eq!(
+        store.captured_exchanges()[0].request_body,
+        BASE64.encode(encode_grpc_frame(false, b"\xff\x00").unwrap())
+    );
+
+    // 2. Truncated frame at stream EOF emits INTERNAL (13) and releases connection count
+    let r2 = sender
+        .send_request(
+            Request::builder()
+                .method("POST")
+                .uri("http://api.local/eof.Svc/Watch")
+                .header("content-type", "application/grpc")
+                .body(Full::new(Bytes::from_static(&[0x00, 0x00, 0x00])))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let c2 = r2.into_body().collect().await.unwrap();
+    assert_eq!(c2.trailers().unwrap().get("grpc-status").unwrap(), "13");
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert_eq!(ch.active_connections(), 0);
+    assert_eq!(ch.closed_connections(), 1);
+
+    proxy.shutdown().await;
+}
