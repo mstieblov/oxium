@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Per-device isolated NetMock (WireMock + WebSocket + network condition shaping) facade.
@@ -142,7 +141,6 @@ public final class NetMock {
     }
 
     public static final class SequenceBuilder {
-        private static final AtomicLong SEQ_COUNTER = new AtomicLong(1);
         private final NativeSession session;
         private final String method;
         private final String urlPath;
@@ -202,28 +200,20 @@ public final class NetMock {
             if (responses.isEmpty()) {
                 throw new IllegalStateException("SequenceBuilder requires at least one thenRespond() step");
             }
-            String scenarioName = "oxium_seq_" + SEQ_COUNTER.getAndIncrement() + "_" + method + "_" + urlPath.replaceAll("[^a-zA-Z0-9]+", "_");
-            String firstId = null;
-            for (int i = 0; i < responses.size(); i++) {
-                Map<String, Object> req = new LinkedHashMap<>();
-                req.put("method", method);
-                req.put("urlPath", urlPath);
+            Map<String, Object> req = new LinkedHashMap<>();
+            req.put("method", method.toUpperCase());
+            req.put("urlPath", urlPath);
 
-                Map<String, Object> mapping = new LinkedHashMap<>();
-                mapping.put("scenarioName", scenarioName);
-                mapping.put("requiredScenarioState", i == 0 ? "Started" : "step_" + i);
-                if (i + 1 < responses.size()) {
-                    mapping.put("newScenarioState", "step_" + (i + 1));
-                }
-                mapping.put("request", req);
-                mapping.put("response", responses.get(i));
-
-                String id = session.registerStubJson(OxiumJson.encode(mapping));
-                if (firstId == null) {
-                    firstId = id;
-                }
+            Map<String, Object> mapping = new LinkedHashMap<>();
+            mapping.put("priority", 1);
+            mapping.put("request", req);
+            mapping.put("response", responses.get(0));
+            if (responses.size() > 1) {
+                mapping.put("responseSequence", responses);
             }
-            return new StubHandle(session, firstId);
+
+            String id = session.registerStubJson(OxiumJson.encode(mapping));
+            return new StubHandle(session, id);
         }
     }
 }

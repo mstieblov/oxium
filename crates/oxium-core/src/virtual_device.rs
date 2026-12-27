@@ -664,6 +664,14 @@ where
                             let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
                             WireFrame::encode(Opcode::ResetPermission, req_id, flags::RESPONSE, &bytes)
                         }
+                        Opcode::SetClipboard => {
+                            let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
+                            WireFrame::encode(Opcode::SetClipboard, req_id, flags::RESPONSE, &bytes)
+                        }
+                        Opcode::GetClipboard => {
+                            let bytes = serde_json::to_vec(&json!({ "text": "" })).unwrap_or_default();
+                            WireFrame::encode(Opcode::GetClipboard, req_id, flags::RESPONSE, &bytes)
+                        }
                         Opcode::ExecuteAction => {
                             match serde_json::from_slice::<ActionRequest>(&payload) {
                                 Ok(req) => {

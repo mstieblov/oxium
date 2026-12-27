@@ -1,5 +1,13 @@
 package io.oxium;
 
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 
 import static io.oxium.OxiumAssertions.expect;
@@ -88,6 +96,27 @@ public final class OxiumJvmSelfTest {
                         .thenRespond(200, Map.of("message", "Payment confirmed"))
                         .register();
                 check(seq.id() != null && !seq.id().isBlank(), "sequence stub id must be non-empty");
+
+                try {
+                    URI proxyUri = URI.create(net.proxyUrl());
+                    HttpClient http = HttpClient.newBuilder()
+                            .proxy(ProxySelector.of(new InetSocketAddress(proxyUri.getHost(), proxyUri.getPort())))
+                            .connectTimeout(Duration.ofSeconds(3))
+                            .build();
+                    HttpRequest req = HttpRequest.newBuilder(URI.create("http://api.selftest.local/v2/payments"))
+                            .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                            .build();
+                    HttpResponse<String> r1 = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    check(r1.statusCode() == 503, "first sequence call must return 503, got " + r1.statusCode());
+                    check(r1.body().contains("gateway_timeout"), "first sequence body mismatch: " + r1.body());
+
+                    HttpResponse<String> r2 = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    check(r2.statusCode() == 200, "second sequence call must return 200, got " + r2.statusCode());
+                    check(r2.body().contains("Payment confirmed"), "second sequence body mismatch: " + r2.body());
+                    expect(seq).toHaveBeenCalled(2);
+                } catch (Exception e) {
+                    throw new AssertionError("FAILED: sequence HTTP verification threw " + e, e);
+                }
 
                 StubHandle seq2 = net.sequence("POST", "/v2/payments")
                         .thenRespond(200, Map.of("message", "Second sequence"))

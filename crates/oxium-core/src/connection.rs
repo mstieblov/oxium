@@ -330,6 +330,23 @@ impl AgentConnection {
         let val: serde_json::Value = serde_json::from_slice(&raw)?;
         Ok(val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false))
     }
+
+    pub async fn set_clipboard(&self, text: &str) -> Result<(), TransportError> {
+        let payload = serde_json::to_vec(&serde_json::json!({ "text": text }))?;
+        self.request_raw(Opcode::SetClipboard, &payload, 3_000)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_clipboard(&self) -> Result<String, TransportError> {
+        let raw = self.request_raw(Opcode::GetClipboard, &[], 3_000).await?;
+        let val: serde_json::Value = serde_json::from_slice(&raw)?;
+        Ok(val
+            .get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned())
+    }
 }
 
 impl Drop for AgentConnection {
