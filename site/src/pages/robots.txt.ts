@@ -9,7 +9,7 @@ export const GET: APIRoute = ({ site }) => {
   }
 
   const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-  const origin = site ? site.toString().replace(/\/$/, '') : 'https://mstieblov.github.io';
+  const origin = site ? site.toString().replace(/\/$/, '') : 'https://oxium.net';
   const sitemapUrl = `${origin}${base}/sitemap-index.xml`;
 
   const body = `User-agent: *\nAllow: /\n\nSitemap: ${sitemapUrl}\n`;

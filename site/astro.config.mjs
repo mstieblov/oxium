@@ -51,11 +51,19 @@ const vercelHost =
     ? (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL)
     : process.env.VERCEL_URL;
 const siteUrl =
-  process.env.ASTRO_SITE ?? (vercelHost ? `https://${vercelHost}` : 'https://mstieblov.github.io');
+  process.env.ASTRO_SITE ?? (vercelHost ? `https://${vercelHost}` : 'https://oxium.net');
 const basePath = process.env.ASTRO_BASE ?? (process.env.VERCEL ? '/' : '/oxium');
 const normalizedBase = basePath === '/' ? '' : basePath.replace(/\/$/, '');
 const ogImageUrl = `${siteUrl.replace(/\/$/, '')}${normalizedBase}/og-banner.png`;
+const canonicalOrigin = `${siteUrl.replace(/\/$/, '')}${normalizedBase}`;
 const isPreview = process.env.VERCEL_ENV === 'preview';
+const latestVersion = changelogEntries[0]?.label.replace(/^v/, '') ?? '1.0.0';
+const rawGaId = process.env.PUBLIC_GA_MEASUREMENT_ID?.trim() ?? '';
+const gaMeasurementId =
+  /^G-[A-Z0-9]+$/i.test(rawGaId) && (process.env.VERCEL_ENV === 'production' || process.env.ASTRO_ENABLE_GA === '1')
+    ? rawGaId
+    : '';
+const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim() ?? '';
 
 export default defineConfig({
   site: siteUrl,
@@ -85,8 +93,17 @@ export default defineConfig({
       },
       favicon: '/favicon.svg',
       head: [
-        ...(isPreview
-          ? [{ tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' } }]
+        isPreview
+          ? { tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' } }
+          : {
+              tag: 'meta',
+              attrs: {
+                name: 'robots',
+                content: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+              },
+            },
+        ...(googleSiteVerification
+          ? [{ tag: 'meta', attrs: { name: 'google-site-verification', content: googleSiteVerification } }]
           : []),
         { tag: 'meta', attrs: { name: 'theme-color', content: '#09090b' } },
         {
@@ -98,34 +115,87 @@ export default defineConfig({
           },
         },
         { tag: 'meta', attrs: { name: 'author', content: 'oxium Contributors' } },
+        { tag: 'link', attrs: { rel: 'apple-touch-icon', href: `${normalizedBase}/apple-touch-icon.png` } },
+        { tag: 'link', attrs: { rel: 'manifest', href: `${normalizedBase}/site.webmanifest` } },
         { tag: 'meta', attrs: { property: 'og:type', content: 'website' } },
         { tag: 'meta', attrs: { property: 'og:site_name', content: 'oxium' } },
         { tag: 'meta', attrs: { property: 'og:locale', content: 'en_US' } },
         { tag: 'meta', attrs: { property: 'og:image', content: ogImageUrl } },
+        { tag: 'meta', attrs: { property: 'og:image:type', content: 'image/png' } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1280' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '420' } },
         { tag: 'meta', attrs: { property: 'og:image:alt', content: 'oxium — Deterministic mobile UI & network testing built in Rust' } },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
         { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
+        { tag: 'meta', attrs: { name: 'twitter:image:alt', content: 'oxium — Deterministic mobile UI & network testing built in Rust' } },
         { tag: 'link', attrs: { rel: 'sitemap', href: `${normalizedBase}/sitemap-index.xml` } },
         {
           tag: 'script',
           attrs: { type: 'application/ld+json' },
           content: JSON.stringify({
             '@context': 'https://schema.org',
-            '@type': 'SoftwareApplication',
-            name: 'oxium',
-            applicationCategory: 'DeveloperApplication',
-            operatingSystem: 'Linux, macOS, Windows, Android, iOS',
-            description:
-              'Deterministic mobile UI and network automation engine written in Rust for Android, iOS, and React Native apps.',
-            url: `${siteUrl.replace(/\/$/, '')}${normalizedBase}/`,
-            license: 'https://opensource.org/licenses/Apache-2.0',
-            offers: {
-              '@type': 'Offer',
-              price: '0',
-              priceCurrency: 'USD',
-            },
+            '@graph': [
+              {
+                '@type': 'Organization',
+                '@id': `${canonicalOrigin}/#organization`,
+                name: 'oxium',
+                url: `${canonicalOrigin}/`,
+                logo: `${canonicalOrigin}/apple-touch-icon.png`,
+                sameAs: [
+                  'https://github.com/mstieblov/oxium',
+                  'https://discord.gg/Ph2FPjfPXK',
+                ],
+              },
+              {
+                '@type': 'WebSite',
+                '@id': `${canonicalOrigin}/#website`,
+                name: 'oxium',
+                url: `${canonicalOrigin}/`,
+                description:
+                  'Fast, reliable mobile UI and network testing for Android, iOS, and React Native apps, built in Rust.',
+                publisher: { '@id': `${canonicalOrigin}/#organization` },
+              },
+              {
+                '@type': 'SoftwareApplication',
+                '@id': `${canonicalOrigin}/#software`,
+                name: 'oxium',
+                softwareVersion: latestVersion,
+                applicationCategory: 'DeveloperApplication',
+                operatingSystem: 'Linux, macOS, Windows, Android, iOS',
+                description:
+                  'Deterministic mobile UI and network automation engine written in Rust for Android, iOS, and React Native apps.',
+                url: `${canonicalOrigin}/`,
+                codeRepository: 'https://github.com/mstieblov/oxium',
+                downloadUrl: `${canonicalOrigin}/getting-started/installation/`,
+                license: 'https://opensource.org/licenses/Apache-2.0',
+                author: { '@id': `${canonicalOrigin}/#organization` },
+                offers: {
+                  '@type': 'Offer',
+                  price: '0',
+                  priceCurrency: 'USD',
+                },
+              },
+            ],
           }),
         },
+        ...(gaMeasurementId
+          ? [
+              {
+                tag: 'script',
+                attrs: {
+                  async: true,
+                  src: `https://www.googletagmanager.com/gtag/js?id=${gaMeasurementId}`,
+                },
+              },
+              {
+                tag: 'script',
+                content: `window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', '${gaMeasurementId}', { anonymize_ip: true });`,
+              },
+            ]
+          : []),
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.googleapis.com' } },
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' } },
         {
