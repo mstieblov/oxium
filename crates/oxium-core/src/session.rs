@@ -24,7 +24,7 @@ use thiserror::Error;
 
 use crate::config::{ConfigError, OxiumConfig};
 use crate::connection::{AgentConnection, TransportError};
-use crate::pool::{DeviceLease, DevicePool, PoolError};
+use crate::pool::{DeviceLease, DevicePool, PoolError, android_abstract_socket_for_serial};
 use crate::virtual_device::{VirtualDeviceController, spawn_virtual_device_daemon};
 
 #[derive(Error, Debug)]
@@ -185,7 +185,10 @@ impl OxiumSession {
             } => {
                 let adb = AdbClient::default();
                 let (target_serial, lease, socket_name) = match serial {
-                    Some(explicit_serial) => (explicit_serial, None, abstract_socket),
+                    Some(explicit_serial) => {
+                        let sock = resolve_android_socket_name(&explicit_serial, abstract_socket);
+                        (explicit_serial, None, sock)
+                    }
                     None => {
                         let online: Vec<String> = adb
                             .list_devices()
@@ -200,12 +203,8 @@ impl OxiumSession {
                         let lease = DevicePool::default()
                             .acquire_any(PlatformKind::Android, &online, None, 15_000)
                             .await?;
-                        let sock = if abstract_socket == "oxium_agent" {
-                            lease.android_abstract_socket()
-                        } else {
-                            abstract_socket
-                        };
                         let chosen = lease.device_id().to_owned();
+                        let sock = resolve_android_socket_name(&chosen, abstract_socket);
                         (chosen, Some(lease), sock)
                     }
                 };
@@ -232,56 +231,16 @@ impl OxiumSession {
                     None => true,
                 };
 
-                // Fast warm path: if current DEX is already on device, probe existing daemon socket + handshake first!
-                let active_conn = if dex_current
-                    && let Ok(stream) = adb
-                        .connect_agent_abstract_socket(&target_serial, &socket_name)
-                        .await
-                {
-                    let candidate =
-                        AgentConnection::new_with_host_epoch(stream, Some(session_epoch));
-                    candidate.handshake().await.ok().map(|hs| (candidate, hs))
-                } else {
-                    None
-                };
-
-                let (conn, hs) = match active_conn {
-                    Some(pair) => pair,
-                    None => {
-                        if let Some(dex) = dex_bytes.as_deref() {
-                            adb.spawn_agent_daemon(&target_serial, dex, &socket_name, !dex_current)
-                                .await?;
-                        }
-                        let boot_started = Instant::now();
-                        let boot_budget = Duration::from_millis(8_000);
-                        loop {
-                            match adb
-                                .connect_agent_abstract_socket(&target_serial, &socket_name)
-                                .await
-                            {
-                                Ok(stream) => {
-                                    let candidate = AgentConnection::new_with_host_epoch(
-                                        stream,
-                                        Some(session_epoch),
-                                    );
-                                    match candidate.handshake().await {
-                                        Ok(hs) => break (candidate, hs),
-                                        Err(TransportError::ConnectionClosed)
-                                            if boot_started.elapsed() < boot_budget =>
-                                        {
-                                            tokio::time::sleep(Duration::from_millis(90)).await;
-                                        }
-                                        Err(e) => return Err(OxiumError::Transport(e)),
-                                    }
-                                }
-                                Err(_) if boot_started.elapsed() < boot_budget => {
-                                    tokio::time::sleep(Duration::from_millis(90)).await;
-                                }
-                                Err(e) => return Err(OxiumError::Adb(e)),
-                            }
-                        }
-                    }
-                };
+                let (conn, hs) = connect_or_spawn_android_agent(
+                    &adb,
+                    &target_serial,
+                    &socket_name,
+                    dex_bytes.as_deref(),
+                    dex_current,
+                    session_epoch,
+                    Duration::from_millis(8_000),
+                )
+                .await?;
                 (
                     conn,
                     Some(hs),
@@ -2238,6 +2197,75 @@ impl Drop for OxiumSession {
     }
 }
 
+fn resolve_android_socket_name(serial: &str, abstract_socket: String) -> String {
+    if abstract_socket == "oxium_agent" {
+        android_abstract_socket_for_serial(serial)
+    } else {
+        abstract_socket
+    }
+}
+
+async fn connect_or_spawn_android_agent(
+    adb: &AdbClient,
+    target_serial: &str,
+    socket_name: &str,
+    dex_bytes: Option<&[u8]>,
+    dex_current: bool,
+    session_epoch: Instant,
+    boot_budget: Duration,
+) -> Result<(AgentConnection, DeviceHandshake), OxiumError> {
+    // Fast warm path: if current DEX is already on device, probe existing daemon socket + handshake first.
+    if dex_current
+        && let Ok(stream) = adb
+            .connect_agent_abstract_socket(target_serial, socket_name)
+            .await
+    {
+        let candidate = AgentConnection::new_with_host_epoch(stream, Some(session_epoch));
+        if let Ok(hs) = candidate.handshake().await {
+            return Ok((candidate, hs));
+        }
+    }
+
+    if let Some(dex) = dex_bytes {
+        // Always replace any stale or differently-named `dev.oxium.agent.Main`
+        // before spawning so Android's single-session UiAutomation lock never
+        // causes the new daemon to exit before binding `socket_name`.
+        adb.spawn_agent_daemon(target_serial, dex, socket_name, true)
+            .await?;
+    }
+
+    let boot_started = Instant::now();
+    loop {
+        match adb
+            .connect_agent_abstract_socket(target_serial, socket_name)
+            .await
+        {
+            Ok(stream) => {
+                let candidate = AgentConnection::new_with_host_epoch(stream, Some(session_epoch));
+                match candidate.handshake().await {
+                    Ok(hs) => return Ok((candidate, hs)),
+                    Err(TransportError::ConnectionClosed)
+                        if boot_started.elapsed() < boot_budget =>
+                    {
+                        tokio::time::sleep(Duration::from_millis(90)).await;
+                    }
+                    Err(e) => return Err(OxiumError::Transport(e)),
+                }
+            }
+            Err(_) if boot_started.elapsed() < boot_budget => {
+                tokio::time::sleep(Duration::from_millis(90)).await;
+            }
+            Err(AdbError::Fail(msg)) if msg.eq_ignore_ascii_case("closed") => {
+                return Err(OxiumError::Adb(AdbError::AgentBootstrapTimeout {
+                    socket: socket_name.to_owned(),
+                    timeout_ms: boot_budget.as_millis() as u64,
+                }));
+            }
+            Err(e) => return Err(OxiumError::Adb(e)),
+        }
+    }
+}
+
 const BUNDLED_ANDROID_AGENT_DEX: &[u8] = include_bytes!("../assets/oxium-agent.dex");
 
 fn resolve_android_agent_dex(configured_path: &str) -> Option<Vec<u8>> {
@@ -2272,6 +2300,127 @@ mod android_regression_tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn explicit_android_serial_uses_isolated_socket_name() {
+        assert_eq!(
+            resolve_android_socket_name("emulator-5554", "oxium_agent".to_owned()),
+            "oxium_agent_emulator_5554"
+        );
+        assert_eq!(
+            resolve_android_socket_name("emulator-5554", "custom_sock".to_owned()),
+            "custom_sock"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn android_warm_fallback_replaces_stale_daemon_and_maps_closed_to_timeout() {
+        use std::sync::atomic::AtomicUsize;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let saw_pkill = Arc::new(AtomicBool::new(false));
+        let saw_spawn = Arc::new(AtomicBool::new(false));
+        let connect_attempts = Arc::new(AtomicUsize::new(0));
+        let sp = Arc::clone(&saw_pkill);
+        let ss = Arc::clone(&saw_spawn);
+        let ca = Arc::clone(&connect_attempts);
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut s, _)) = listener.accept().await else {
+                    break;
+                };
+                let sp = Arc::clone(&sp);
+                let ss = Arc::clone(&ss);
+                let ca = Arc::clone(&ca);
+                tokio::spawn(async move {
+                    async fn read_cmd(s: &mut tokio::net::TcpStream) -> String {
+                        let mut len_hex = [0u8; 4];
+                        if s.read_exact(&mut len_hex).await.is_err() {
+                            return String::new();
+                        }
+                        let n = usize::from_str_radix(
+                            std::str::from_utf8(&len_hex).unwrap(),
+                            16,
+                        )
+                        .unwrap();
+                        let mut buf = vec![0u8; n];
+                        s.read_exact(&mut buf).await.unwrap();
+                        String::from_utf8_lossy(&buf).into_owned()
+                    }
+
+                    let cmd = read_cmd(&mut s).await;
+                    if !cmd.starts_with("host:transport:") {
+                        return;
+                    }
+                    s.write_all(b"OKAY").await.unwrap();
+                    let sub = read_cmd(&mut s).await;
+                    if sub.starts_with("localabstract:") {
+                        assert_eq!(sub, "localabstract:oxium_agent_emulator_5554");
+                        ca.fetch_add(1, Ordering::AcqRel);
+                        s.write_all(b"FAIL0006closed").await.unwrap();
+                    } else if sub == "sync:" {
+                        s.write_all(b"OKAY").await.unwrap();
+                        let mut tag = [0u8; 4];
+                        s.read_exact(&mut tag).await.unwrap();
+                        let mut len_b = [0u8; 4];
+                        s.read_exact(&mut len_b).await.unwrap();
+                        let plen = u32::from_le_bytes(len_b) as usize;
+                        let mut pbuf = vec![0u8; plen];
+                        s.read_exact(&mut pbuf).await.unwrap();
+                        if &tag == b"STAT" {
+                            let mut st = [0u8; 16];
+                            st[0..4].copy_from_slice(b"STAT");
+                            st[4..8].copy_from_slice(&0o100644u32.to_le_bytes());
+                            st[8..12].copy_from_slice(&(4u32).to_le_bytes());
+                            s.write_all(&st).await.unwrap();
+                        }
+                    } else if sub.starts_with("shell:") {
+                        s.write_all(b"OKAY").await.unwrap();
+                        if sub.contains("pkill -f '^app_process") {
+                            sp.store(true, Ordering::Release);
+                        } else if sub.contains("app_process / dev.oxium.agent.Main --socket oxium_agent_emulator_5554") {
+                            ss.store(true, Ordering::Release);
+                        }
+                    }
+                });
+            }
+        });
+
+        let adb = AdbClient::new(addr);
+        let err = match connect_or_spawn_android_agent(
+            &adb,
+            "emulator-5554",
+            "oxium_agent_emulator_5554",
+            Some(b"dex!"),
+            true,
+            Instant::now(),
+            Duration::from_millis(120),
+        )
+        .await
+        {
+            Ok(_) => panic!("expected AgentBootstrapTimeout when socket stays closed"),
+            Err(e) => e,
+        };
+
+        assert!(
+            matches!(
+                err,
+                OxiumError::Adb(AdbError::AgentBootstrapTimeout { ref socket, .. })
+                if socket == "oxium_agent_emulator_5554"
+            ),
+            "expected AgentBootstrapTimeout instead of raw closed error, got: {err}"
+        );
+        assert!(
+            saw_pkill.load(Ordering::Acquire),
+            "fallback spawn must replace stale dev.oxium.agent.Main even when dex_current=true"
+        );
+        assert!(saw_spawn.load(Ordering::Acquire));
+        assert!(connect_attempts.load(Ordering::Acquire) >= 2);
+
+        server.abort();
+    }
 
     #[test]
     fn bundled_android_agent_dex_is_self_contained_with_kotlin_stdlib() {
