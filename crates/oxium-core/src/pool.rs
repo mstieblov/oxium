@@ -270,6 +270,15 @@ struct DeviceLeaseGuard {
     lock_path: PathBuf,
 }
 
+/// Returns a per-device isolated Android abstract socket name (`oxium_agent_<serial>`).
+pub fn android_abstract_socket_for_serial(serial: &str) -> String {
+    let clean: String = serial
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    format!("oxium_agent_{clean}")
+}
+
 impl DeviceLease {
     pub fn device_id(&self) -> &str {
         &self.inner.device_id
@@ -285,13 +294,7 @@ impl DeviceLease {
 
     /// Returns a per-device isolated Android abstract socket name (`oxium_agent_<serial>`).
     pub fn android_abstract_socket(&self) -> String {
-        let clean: String = self
-            .inner
-            .device_id
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        format!("oxium_agent_{clean}")
+        android_abstract_socket_for_serial(&self.inner.device_id)
     }
 
     /// Returns a deterministic per-simulator XCTest TCP port (`27951 + slot`) so parallel simulators never collide.
