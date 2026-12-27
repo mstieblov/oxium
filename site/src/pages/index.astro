@@ -371,105 +371,160 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
       </div>
     </section>
 
-    <!-- ===== SUPPORTED PLATFORMS CAROUSEL ===== -->
-    <section class="ox-section ox-reveal" aria-label="Supported platforms carousel">
+    <!-- ===== ARCHITECTURE & PLATFORM FLOW ===== -->
+    <section class="ox-section ox-reveal" aria-label="Platforms and architecture flow">
       <div class="ox-wrap">
         <div class="ox-plat-head">
           <div>
-            <span class="ox-eyebrow">Coverage</span>
-            <h2>Supported Platforms</h2>
-            <p class="ox-muted">One test suite and 48-byte binary protocol across phones, watches, TVs, and CI loopbacks.</p>
+            <span class="ox-eyebrow">Architecture</span>
+            <h2>One engine from device to AI agent</h2>
+            <p class="ox-muted">Every platform and protocol funnels through the same Rust + Tokio core into zero-flake reports and MCP tools.</p>
           </div>
-          <div class="ox-car-controls">
-            <button type="button" class="ox-car-btn" data-car-prev aria-label="Previous platform">←</button>
-            <button type="button" class="ox-car-btn" data-car-next aria-label="Next platform">→</button>
-            <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
-          </div>
+          <a class="ox-btn ox-btn-ghost ox-car-all" href={`${base}/platforms/`}>All Platforms →</a>
         </div>
 
-        <div class="ox-car-track" data-car-track role="region" aria-label="Platform cards carousel" tabindex="0">
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-                  <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Verified live</span>
-            </div>
-            <h3>Android</h3>
-            <code class="ox-pc-floor">API 28+ → 18 Beta 2</code>
-            <p>Emulators &amp; physical USB/wireless devices via <code>app_process</code> (UID 2000) and Conscrypt APEX CA overlay.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
+        <div class="ox-flow-canvas">
+          <div class="ox-flow-grid">
+            <!-- Stage 1: Devices & NetMock -->
+            <div class="ox-flow-col">
+              <div class="ox-flow-card">
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-card-title">Platforms</span>
+                  <span class="ox-flow-card-meta">5 targets</span>
+                </div>
+                <div class="ox-flow-chips">
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                      <path d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993.0001.5511-.4482.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.2439 13.8533 7.8508 12 7.8508s-3.5902.3931-5.1367 1.0989L4.841 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3435-4.1021-2.6892-7.5743-6.1185-9.4396" />
+                    </svg>
+                    Android
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+                    </svg>
+                    iOS
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                      <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(60 12 12)" />
+                      <ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(120 12 12)" />
+                    </svg>
+                    React Native
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="6" />
+                      <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
+                    </svg>
+                    Wear OS
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="2" y="4" width="20" height="13" rx="2.5" />
+                      <path d="M8 20h8" />
+                    </svg>
+                    Android TV
+                  </a>
+                </div>
+              </div>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
-                  <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Simulator verified</span>
+              <a class="ox-flow-card ox-flow-link" href={`${base}/guides/network-and-wiremock/`}>
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-card-title">NetMock Proxy</span>
+                  <span class="ox-flow-card-meta">Mock &amp; debug</span>
+                </div>
+                <div class="ox-flow-chips">
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-cyan"></span>HTTP</span>
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-emerald"></span>WebSocket</span>
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-amber"></span>GraphQL</span>
+                  <span class="ox-flow-proto"><span class="ox-flow-dot is-accent"></span>gRPC</span>
+                </div>
+                <p class="ox-flow-desc">Isolated per-worker TLS proxy for stubs, sequences, throttling, and live capture.</p>
+              </a>
             </div>
-            <h3>iOS</h3>
-            <code class="ox-pc-floor">iOS 16+ · Swift 6</code>
-            <p>Simulators (<code>simctl</code>) &amp; physical USB devices (<code>devicectl</code> + <code>iproxy</code>) with zero-prompt root cert trust.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="6" />
-                  <path d="M9.5 6.4 10 3.5a1 1 0 0 1 1-.8h2a1 1 0 0 1 1 .8l.5 2.9" />
-                  <path d="M9.5 17.6 10 20.5a1 1 0 0 0 1 .8h2a1 1 0 0 0 1-.8l.5-2.9" />
-                  <path d="M12 9.5V12l1.8 1.2" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Verified live</span>
+            <!-- Connector 1 -->
+            <div class="ox-flow-wire" aria-hidden="true">
+              <svg viewBox="0 0 64 260" preserveAspectRatio="none" fill="none">
+                <path d="M0 68 C32 68 32 130 64 130" class="ox-wire-base" />
+                <path d="M0 68 C32 68 32 130 64 130" class="ox-wire-pulse" />
+                <path d="M0 198 C32 198 32 130 64 130" class="ox-wire-base" />
+                <path d="M0 198 C32 198 32 130 64 130" class="ox-wire-pulse is-delay" />
+              </svg>
+              <span class="ox-flow-wire-arrow">↓</span>
             </div>
-            <h3>Wear OS</h3>
-            <code class="ox-pc-floor">API 28+ · 466×466</code>
-            <p>Verified on OnePlus Watch over ADB with <code>rotary_scroll</code>, <code>stem_*</code>, <code>wakeup</code>, and swipe clamping.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="4" width="20" height="13" rx="2.5" />
-                  <path d="M8 20h8" />
-                  <path d="m10 10.5 5 0" stroke-width="0" />
-                  <path d="m9.5 9.2-.9-1.4M14.5 9.2l.9-1.4M8.5 13h7a3.5 3.5 0 0 0-7 0Z" fill="currentColor" stroke="currentColor" stroke-width="0.6" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-info">Supported</span>
+            <!-- Stage 2: oxium Tokio Core -->
+            <div class="ox-flow-core-wrap">
+              <div class="ox-flow-core">
+                <div class="ox-flow-core-glow" aria-hidden="true"></div>
+                <div class="ox-flow-core-badge">
+                  <span class="ox-live-dot" aria-hidden="true"></span>
+                  <span>Rust + Tokio</span>
+                </div>
+                <h3 class="ox-flow-core-title">oxium Core</h3>
+                <p class="ox-flow-core-sub">Multiplexed async runtime shared by Python, TypeScript, Java, Kotlin &amp; MCP.</p>
+                <div class="ox-flow-core-specs">
+                  <div class="ox-flow-spec">
+                    <span class="ox-flow-spec-k">Wire</span>
+                    <span class="ox-flow-spec-v">48B FlatUiNode</span>
+                  </div>
+                  <div class="ox-flow-spec">
+                    <span class="ox-flow-spec-k">Wait</span>
+                    <span class="ox-flow-spec-v">3× XXH3 Idle</span>
+                  </div>
+                  <div class="ox-flow-spec">
+                    <span class="ox-flow-spec-k">Exec</span>
+                    <span class="ox-flow-spec-v">Atomic Actions</span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <h3>Android TV</h3>
-            <code class="ox-pc-floor">API 28+ · D-Pad</code>
-            <p>Emulators &amp; Google TV over ADB with remote/media keys, long-press, and <code>focus_with_dpad</code> helpers.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
 
-          <article class="ox-plat-card ox-spotlight">
-            <div class="ox-pc-top">
-              <span class="ox-pc-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 7l5 5-5 5" />
-                  <path d="M12 17h8" />
-                  <path d="M16 5l4 4-4 4" opacity="0.55" />
-                </svg>
-              </span>
-              <span class="ox-pc-status is-ok">Always ready</span>
+            <!-- Connector 2 -->
+            <div class="ox-flow-wire" aria-hidden="true">
+              <svg viewBox="0 0 64 260" preserveAspectRatio="none" fill="none">
+                <path d="M0 130 C32 130 32 68 64 68" class="ox-wire-base" />
+                <path d="M0 130 C32 130 32 68 64 68" class="ox-wire-pulse is-emerald" />
+                <path d="M0 130 C32 130 32 198 64 198" class="ox-wire-base" />
+                <path d="M0 130 C32 130 32 198 64 198" class="ox-wire-pulse is-amber" />
+              </svg>
+              <span class="ox-flow-wire-arrow">↓</span>
             </div>
-            <h3>Virtual Loopback</h3>
-            <code class="ox-pc-floor">Any host · 0.4 ms</code>
-            <p>In-process Rust engine with full NetMock proxy parity — run CI smoke tests and MCP demos with zero emulators.</p>
-            <a class="ox-inline-link" href={`${base}/platforms/`}>Inspect transport →</a>
-          </article>
+
+            <!-- Stage 3: Reporting & Agentic MCP -->
+            <div class="ox-flow-col">
+              <a class="ox-flow-card ox-flow-link" href={`${base}/reporting-and-traces/`}>
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-card-title">Reporting</span>
+                  <span class="ox-flow-card-meta">0B pass I/O</span>
+                </div>
+                <div class="ox-flow-chips">
+                  <span class="ox-flow-proto">Perfetto</span>
+                  <span class="ox-flow-proto">HAR 1.2</span>
+                  <span class="ox-flow-proto">Screenshots</span>
+                  <span class="ox-flow-proto">Timeline</span>
+                </div>
+                <p class="ox-flow-desc">Zero disk overhead on green runs. Full flight recorder flushes on failure.</p>
+              </a>
+
+              <a class="ox-flow-card ox-flow-link" href={`${base}/agentic-mcp/`}>
+                <div class="ox-flow-card-head">
+                  <span class="ox-flow-card-title">Agentic MCP</span>
+                  <span class="ox-flow-card-meta">17 tools</span>
+                </div>
+                <div class="ox-flow-chips">
+                  <span class="ox-flow-proto">oxium mcp</span>
+                  <span class="ox-flow-proto">Token-efficient</span>
+                  <span class="ox-flow-proto">Self-healing</span>
+                </div>
+                <p class="ox-flow-desc">Connect Claude Code, Cursor, or Antigravity to inspect live UI and author tests.</p>
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -3492,6 +3547,276 @@ conditions_preset = "slow_3g"</code></pre>
   }
 
   /* ===== Supported Platforms Carousel ===== */
+  /* ===== Architecture & Platform Flow ===== */
+  .ox-flow-canvas {
+    border-radius: 1.25rem;
+    border: 1px solid var(--ox-border-strong);
+    padding: clamp(1.25rem, 2.5vw, 2rem);
+    background:
+      radial-gradient(640px 260px at 50% 50%, rgba(201, 68, 32, 0.1), transparent 72%),
+      radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+      color-mix(in oklab, var(--ox-surface) 92%, #000000 8%);
+    background-size: 100% 100%, 20px 20px, 100% 100%;
+    box-shadow:
+      0 24px 64px rgba(0, 0, 0, 0.34),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+  }
+
+  .ox-flow-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) 64px minmax(0, 0.96fr) 64px minmax(0, 1.02fr);
+    align-items: stretch;
+  }
+
+  .ox-flow-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .ox-flow-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.72rem;
+    padding: 1.15rem 1.2rem;
+    border-radius: 0.95rem;
+    border: 1px solid var(--ox-border-strong);
+    background: color-mix(in oklab, var(--ox-bg) 82%, var(--ox-surface));
+    backdrop-filter: blur(8px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    text-decoration: none;
+    color: inherit;
+    min-width: 0;
+    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+  }
+
+  .ox-flow-link:hover {
+    border-color: var(--ox-accent-line);
+    background: color-mix(in oklab, var(--ox-surface-hover) 82%, var(--ox-bg));
+    transform: translateY(-1px);
+  }
+
+  .ox-flow-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .ox-flow-card-title {
+    font-family: var(--ox-font-display);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ox-ink);
+  }
+
+  .ox-flow-card-meta {
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    color: var(--ox-ink-dim);
+    white-space: nowrap;
+  }
+
+  .ox-flow-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.42rem;
+  }
+
+  .ox-flow-chip,
+  .ox-flow-proto {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.36rem;
+    padding: 0.32rem 0.6rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--ox-border);
+    background: var(--ox-surface);
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--ox-ink);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: border-color 160ms ease, color 160ms ease;
+  }
+
+  .ox-flow-chip:hover {
+    border-color: var(--ox-accent-line);
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-flow-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .ox-flow-dot.is-cyan { background: var(--ox-cyan); box-shadow: 0 0 8px rgba(34, 211, 238, 0.7); }
+  .ox-flow-dot.is-emerald { background: var(--ox-emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.7); }
+  .ox-flow-dot.is-amber { background: var(--ox-amber); box-shadow: 0 0 8px rgba(245, 158, 11, 0.7); }
+  .ox-flow-dot.is-accent { background: var(--ox-accent-bright); box-shadow: 0 0 8px rgba(234, 117, 82, 0.75); }
+
+  .ox-flow-desc {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.48;
+    color: var(--ox-ink-muted);
+  }
+
+  .ox-flow-wire {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ox-flow-wire svg {
+    width: 100%;
+    height: 100%;
+    min-height: 220px;
+  }
+
+  .ox-flow-wire-arrow {
+    display: none;
+    font-family: var(--ox-font-mono);
+    font-size: 1rem;
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-wire-base {
+    stroke: var(--ox-border-strong);
+    stroke-width: 1.3;
+  }
+
+  .ox-wire-pulse {
+    stroke: var(--ox-accent-bright);
+    stroke-width: 1.8;
+    stroke-dasharray: 10 90;
+    stroke-linecap: round;
+    animation: ox-wire-travel 2.6s linear infinite;
+  }
+
+  .ox-wire-pulse.is-delay { animation-delay: -1.3s; }
+  .ox-wire-pulse.is-emerald { stroke: var(--ox-emerald); animation-delay: -0.6s; }
+  .ox-wire-pulse.is-amber { stroke: var(--ox-amber); animation-delay: -1.9s; }
+
+  @keyframes ox-wire-travel {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ox-wire-pulse { animation: none; opacity: 0.45; stroke-dasharray: none; }
+  }
+
+  .ox-flow-core-wrap {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .ox-flow-core {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 1.5rem 1.35rem;
+    border-radius: 1.1rem;
+    border: 1px solid var(--ox-accent-line);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--ox-surface) 92%, var(--ox-accent) 8%),
+        color-mix(in oklab, var(--ox-bg) 92%, var(--ox-accent) 4%)
+      );
+    box-shadow:
+      0 0 0 1px rgba(201, 68, 32, 0.14),
+      0 18px 46px rgba(201, 68, 32, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+
+  .ox-flow-core-badge {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--ox-font-mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ox-accent-bright);
+    padding: 0.24rem 0.58rem;
+    border-radius: 999px;
+    border: 1px solid var(--ox-accent-line);
+    background: var(--ox-accent-soft);
+  }
+
+  .ox-flow-core-title {
+    margin: 0.1rem 0 0;
+    font-family: var(--ox-font-display);
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--ox-ink);
+  }
+
+  .ox-flow-core-sub {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: var(--ox-ink-muted);
+  }
+
+  .ox-flow-core-specs {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.4rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--ox-border);
+  }
+
+  .ox-flow-spec {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
+  }
+
+  .ox-flow-spec-k {
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-flow-spec-v {
+    color: var(--ox-ink);
+    font-weight: 600;
+  }
+
+  @media (max-width: 1024px) {
+    .ox-flow-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.65rem;
+    }
+    .ox-flow-wire svg {
+      display: none;
+    }
+    .ox-flow-wire-arrow {
+      display: block;
+      padding-block: 0.1rem;
+    }
+  }
+
   .ox-plat-head {
     display: flex;
     flex-wrap: wrap;
