@@ -490,6 +490,7 @@ where
     let (touch_tx, mut touch_rx) = mpsc::unbounded_channel::<(i16, i16, AtomicAction)>();
 
     let state_task = Arc::clone(&state);
+    let env_task = Arc::clone(&env);
     let sim_task = Arc::clone(&sim);
     tokio::spawn(async move {
         let (mut reader, mut writer) = tokio::io::split(stream);
@@ -665,11 +666,17 @@ where
                             WireFrame::encode(Opcode::ResetPermission, req_id, flags::RESPONSE, &bytes)
                         }
                         Opcode::SetClipboard => {
+                            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&payload)
+                                && let Some(text) = v.get("text").and_then(|t| t.as_str())
+                            {
+                                env_task.lock().clipboard = text.to_owned();
+                            }
                             let bytes = serde_json::to_vec(&json!({ "ok": true })).unwrap_or_default();
                             WireFrame::encode(Opcode::SetClipboard, req_id, flags::RESPONSE, &bytes)
                         }
                         Opcode::GetClipboard => {
-                            let bytes = serde_json::to_vec(&json!({ "text": "" })).unwrap_or_default();
+                            let text = env_task.lock().clipboard.clone();
+                            let bytes = serde_json::to_vec(&json!({ "text": text })).unwrap_or_default();
                             WireFrame::encode(Opcode::GetClipboard, req_id, flags::RESPONSE, &bytes)
                         }
                         Opcode::ExecuteAction => {

@@ -2493,9 +2493,15 @@ object Main {
             ?: throw IllegalStateException("IClipboard.Stub.asInterface returned null")
     }
 
+    private fun isSupportedClipboardParam(t: Class<*>): Boolean {
+        return t == android.content.ClipData::class.java ||
+            t == String::class.java ||
+            t == Int::class.javaPrimitiveType ||
+            t == Int::class.javaObjectType
+    }
+
     private fun invokeClipboardArgs(paramTypes: Array<Class<*>>, clip: android.content.ClipData?): Array<Any?> {
         val args = arrayOfNulls<Any?>(paramTypes.size)
-        var intIdx = 0
         var strIdx = 0
         for (i in paramTypes.indices) {
             val t = paramTypes[i]
@@ -2506,14 +2512,23 @@ object Main {
                     strIdx++
                     v
                 }
-                t == Int::class.javaPrimitiveType || t == Int::class.javaObjectType -> {
-                    intIdx++
-                    0 // userId = 0, deviceId = 0
-                }
-                else -> null
+                t == Int::class.javaPrimitiveType || t == Int::class.javaObjectType -> 0 // userId = 0, deviceId = 0
+                else -> throw IllegalStateException("Unsupported IClipboard parameter type: ${t.name}")
             }
         }
         return args
+    }
+
+    private fun invokeClipboardMethod(
+        svc: Any,
+        method: java.lang.reflect.Method,
+        clip: android.content.ClipData?
+    ): Any? {
+        return try {
+            method.invoke(svc, *invokeClipboardArgs(method.parameterTypes, clip))
+        } catch (e: java.lang.reflect.InvocationTargetException) {
+            throw e.targetException ?: e
+        }
     }
 
     private fun executeSetClipboardRpc(payload: ByteArray): ByteArray {
@@ -2525,22 +2540,33 @@ object Main {
         val clip = android.content.ClipData.newPlainText("oxium", text)
         val svc = getClipboardBinder()
         val method = svc.javaClass.methods
-            .filter { it.name == "setPrimaryClip" && it.parameterTypes.isNotEmpty() && it.parameterTypes[0] == android.content.ClipData::class.java }
+            .filter {
+                it.name == "setPrimaryClip" &&
+                    it.parameterTypes.isNotEmpty() &&
+                    it.parameterTypes[0] == android.content.ClipData::class.java &&
+                    it.parameterTypes.all { p -> isSupportedClipboardParam(p) }
+            }
             .maxByOrNull { it.parameterTypes.size }
-            ?: throw IllegalStateException("IClipboard.setPrimaryClip method not found")
-        method.invoke(svc, *invokeClipboardArgs(method.parameterTypes, clip))
+            ?: throw IllegalStateException("Compatible IClipboard.setPrimaryClip method not found")
+        invokeClipboardMethod(svc, method, clip)
         return JSONObject().put("ok", true).toString().toByteArray(StandardCharsets.UTF_8)
     }
 
     private fun executeGetClipboardRpc(): ByteArray {
         val svc = getClipboardBinder()
         val method = svc.javaClass.methods
-            .filter { it.name == "getPrimaryClip" && it.parameterTypes.isNotEmpty() && it.parameterTypes[0] == String::class.java }
+            .filter {
+                it.name == "getPrimaryClip" &&
+                    it.parameterTypes.isNotEmpty() &&
+                    it.parameterTypes[0] == String::class.java &&
+                    it.parameterTypes.all { p -> isSupportedClipboardParam(p) }
+            }
             .maxByOrNull { it.parameterTypes.size }
-            ?: throw IllegalStateException("IClipboard.getPrimaryClip method not found")
-        val clip = method.invoke(svc, *invokeClipboardArgs(method.parameterTypes, null)) as? android.content.ClipData
+            ?: throw IllegalStateException("Compatible IClipboard.getPrimaryClip method not found")
+        val clip = invokeClipboardMethod(svc, method, null) as? android.content.ClipData
         val text = if (clip != null && clip.itemCount > 0) {
-            clip.getItemAt(0)?.text?.toString() ?: ""
+            val item = clip.getItemAt(0)
+            item?.text?.toString() ?: item?.htmlText ?: item?.uri?.toString() ?: ""
         } else {
             ""
         }

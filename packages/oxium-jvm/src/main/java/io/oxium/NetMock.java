@@ -3,6 +3,7 @@ package io.oxium;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -201,7 +202,7 @@ public final class NetMock {
                 throw new IllegalStateException("SequenceBuilder requires at least one thenRespond() step");
             }
             Map<String, Object> req = new LinkedHashMap<>();
-            req.put("method", method.toUpperCase());
+            req.put("method", method.toUpperCase(Locale.ROOT));
             req.put("urlPath", urlPath);
 
             Map<String, Object> mapping = new LinkedHashMap<>();

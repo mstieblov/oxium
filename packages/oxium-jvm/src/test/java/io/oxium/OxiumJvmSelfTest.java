@@ -108,12 +108,31 @@ public final class OxiumJvmSelfTest {
                             .build();
                     HttpResponse<String> r1 = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                     check(r1.statusCode() == 503, "first sequence call must return 503, got " + r1.statusCode());
+                    check("1".equals(r1.headers().firstValue("X-Seq").orElse("")), "first sequence call must include X-Seq: 1 header");
                     check(r1.body().contains("gateway_timeout"), "first sequence body mismatch: " + r1.body());
 
                     HttpResponse<String> r2 = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                     check(r2.statusCode() == 200, "second sequence call must return 200, got " + r2.statusCode());
+                    check("1".equals(r2.headers().firstValue("X-Seq").orElse("")), "second sequence call must include X-Seq: 1 header");
                     check(r2.body().contains("Payment confirmed"), "second sequence body mismatch: " + r2.body());
-                    expect(seq).toHaveBeenCalled(2);
+
+                    // Sticky-last behavior: 3rd call repeats the final response (200)
+                    HttpResponse<String> r3 = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    check(r3.statusCode() == 200, "third (sticky-last) sequence call must return 200, got " + r3.statusCode());
+                    check(r3.body().contains("Payment confirmed"), "third sequence body mismatch: " + r3.body());
+                    expect(seq).toHaveBeenCalled(3);
+
+                    // Single-step sequence using thenRespondBody (omits responseSequence)
+                    StubHandle singleBodySeq = net.sequence("GET", "/v2/single-body")
+                            .thenRespondBody(202, "accepted-plain")
+                            .register();
+                    HttpResponse<String> sbResp = http.send(
+                            HttpRequest.newBuilder(URI.create("http://api.selftest.local/v2/single-body")).GET().build(),
+                            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+                    );
+                    check(sbResp.statusCode() == 202, "single-step thenRespondBody must return 202, got " + sbResp.statusCode());
+                    check("accepted-plain".equals(sbResp.body()), "single-step thenRespondBody body mismatch: " + sbResp.body());
+                    expect(singleBodySeq).toHaveBeenCalled(1);
                 } catch (Exception e) {
                     throw new AssertionError("FAILED: sequence HTTP verification threw " + e, e);
                 }
