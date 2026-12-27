@@ -108,6 +108,8 @@ pub struct WireMockRequestPattern {
     pub body_patterns: Vec<ValueMatcher>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graphql: Option<crate::graphql::GraphQlMatcher>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<crate::grpc::GrpcMatcher>,
 }
 
 /// Standard WireMock `response` JSON block.
@@ -125,6 +127,8 @@ pub struct WireMockResponseDef {
     pub body_file_name: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fixed_delay_milliseconds: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<crate::grpc::GrpcResponseDef>,
 }
 
 fn is_zero(v: &u64) -> bool {
@@ -140,6 +144,7 @@ impl Default for WireMockResponseDef {
             json_body: None,
             body_file_name: None,
             fixed_delay_milliseconds: 0,
+            grpc: None,
         }
     }
 }
@@ -186,6 +191,7 @@ pub struct ResolvedMockResponse {
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
     pub delay_ms: u64,
+    pub grpc: Option<crate::grpc::GrpcResponseDef>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -248,6 +254,7 @@ impl CapturedExchange {
                 json_body,
                 body_file_name: None,
                 fixed_delay_milliseconds: 0,
+                grpc: None,
             },
             response_sequence: Vec::new(),
         }
@@ -356,6 +363,12 @@ impl CompiledStub {
             return false;
         }
 
+        if let Some(grpc) = &pat.grpc
+            && !grpc.matches_http_request(req.path_and_query, req.headers, req.body)
+        {
+            return false;
+        }
+
         true
     }
 
@@ -395,6 +408,7 @@ impl CompiledStub {
             headers,
             body,
             delay_ms: def.fixed_delay_milliseconds,
+            grpc: def.grpc.clone(),
         }
     }
 }
@@ -445,6 +459,7 @@ pub struct NetworkConditions {
     pub packet_loss_percent: u8,
 }
 
+use crate::grpc::GrpcHub;
 use crate::websocket::WsHub;
 
 /// Metadata for a currently active (in-flight) HTTP/HTTPS request tracked by the quiescence gate.
@@ -471,6 +486,7 @@ pub struct WireMockStore {
     idle_ignore_urls_dynamic: Arc<RwLock<Vec<String>>>,
     upstream_roots_der: Arc<RwLock<Vec<Vec<u8>>>>,
     ws_hub: WsHub,
+    grpc_hub: GrpcHub,
     next_id: Arc<AtomicU64>,
     next_flight_id: Arc<AtomicU64>,
     in_flight: Arc<AtomicU64>,
@@ -497,6 +513,7 @@ impl WireMockStore {
             idle_ignore_urls_dynamic: Arc::new(RwLock::new(Vec::new())),
             upstream_roots_der: Arc::new(RwLock::new(Vec::new())),
             ws_hub: WsHub::new(),
+            grpc_hub: GrpcHub::new(),
             next_id: Arc::new(AtomicU64::new(1)),
             next_flight_id: Arc::new(AtomicU64::new(1)),
             in_flight: Arc::new(AtomicU64::new(0)),
@@ -595,6 +612,10 @@ impl WireMockStore {
 
     pub fn ws_hub(&self) -> &WsHub {
         &self.ws_hub
+    }
+
+    pub fn grpc_hub(&self) -> &GrpcHub {
+        &self.grpc_hub
     }
 
     pub fn mode(&self) -> NetworkMode {
@@ -868,6 +889,7 @@ impl WireMockStore {
         self.exchanges.write().clear();
         self.idle_ignore_urls_dynamic.write().clear();
         self.ws_hub.reset_test_scope();
+        self.grpc_hub.reset_test_scope();
     }
 
     pub fn record_exchange(&self, exchange: CapturedExchange) {
