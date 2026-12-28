@@ -270,13 +270,34 @@ struct DeviceLeaseGuard {
     lock_path: PathBuf,
 }
 
-/// Returns a per-device isolated Android abstract socket name (`oxium_agent_<serial>`).
+/// Maximum byte length of a Linux abstract Unix socket name (`sun_path` 108 bytes minus leading `\0`).
+const MAX_ABSTRACT_SOCKET_LEN: usize = 107;
+const SOCKET_PREFIX: &str = "oxium_agent_";
+
+fn fnv1a_64_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// Returns a per-device isolated Android abstract socket name (`oxium_agent_<serial>`),
+/// bounded to Linux's 107-byte abstract `sun_path` limit with a deterministic hash suffix
+/// for overlong remote/mDNS serials.
 pub fn android_abstract_socket_for_serial(serial: &str) -> String {
     let clean: String = serial
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    format!("oxium_agent_{clean}")
+    let candidate = format!("{SOCKET_PREFIX}{clean}");
+    if candidate.len() <= MAX_ABSTRACT_SOCKET_LEN {
+        return candidate;
+    }
+    let suffix = fnv1a_64_hex(serial.as_bytes());
+    let keep = MAX_ABSTRACT_SOCKET_LEN - SOCKET_PREFIX.len() - 1 - suffix.len();
+    format!("{SOCKET_PREFIX}{}_{suffix}", &clean[..keep])
 }
 
 impl DeviceLease {
@@ -324,5 +345,17 @@ mod tests {
             android_abstract_socket_for_serial("emulator-5554"),
             "oxium_agent_emulator_5554"
         );
+    }
+
+    #[test]
+    fn bounds_overlong_serial_to_linux_sun_path_limit() {
+        let a = format!("remote-device-{}._adb-tls-connect._tcp", "a".repeat(120));
+        let b = format!("remote-device-{}._adb-tls-connect._tcp", "b".repeat(120));
+        let sock_a = android_abstract_socket_for_serial(&a);
+        let sock_b = android_abstract_socket_for_serial(&b);
+        assert_eq!(sock_a.len(), 107);
+        assert_eq!(sock_b.len(), 107);
+        assert_ne!(sock_a, sock_b);
+        assert_eq!(sock_a, android_abstract_socket_for_serial(&a));
     }
 }

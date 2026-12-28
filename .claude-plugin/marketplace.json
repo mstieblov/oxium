@@ -1,0 +1,17 @@
+{
+  "name": "oxium",
+  "owner": {
+    "name": "Oxium Contributors"
+  },
+  "metadata": {
+    "description": "Official Oxium agent plugin marketplace for deterministic mobile UI & MITM network automation."
+  },
+  "plugins": [
+    {
+      "name": "oxium",
+      "source": "./plugins/oxium",
+      "description": "Deterministic mobile UI & MITM network automation MCP server and spec-authoring skill for Android, iOS, and React Native.",
+      "version": "1.1.1"
+    }
+  ]
+}
