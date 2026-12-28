@@ -85,10 +85,12 @@ print(p_ver)
 PY
 )"
 
-if ! cmp -s "$ROOT_DIR/.agents/skills/oxium-spec-writer/SKILL.md" "$ROOT_DIR/plugins/oxium/skills/oxium-spec-writer/SKILL.md"; then
-  echo "error: plugins/oxium/skills/oxium-spec-writer/SKILL.md drifted from .agents/skills/oxium-spec-writer/SKILL.md" >&2
-  exit 1
-fi
+for skill in oxium-spec-writer oxium-netmock; do
+  if ! cmp -s "$ROOT_DIR/.agents/skills/$skill/SKILL.md" "$ROOT_DIR/plugins/oxium/skills/$skill/SKILL.md"; then
+    echo "error: plugins/oxium/skills/$skill/SKILL.md drifted from .agents/skills/$skill/SKILL.md" >&2
+    exit 1
+  fi
+done
 
 if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" || "$EXPECTED" != "$PLUGIN_VER" || "$JVM_MISMATCH" -ne 0 ]]; then
   echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER package.json=$NODE_VER plugin=$PLUGIN_VER jvm=($JVM_VER)" >&2
