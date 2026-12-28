@@ -1,6 +1,6 @@
 # Oxium Agent Plugin
 
-Packages the **`oxium mcp`** server and the **`oxium-spec-writer`** skill (`SKILL.md`) so AI coding agents can explore live Android, iOS, and React Native apps, stub HTTPS/gRPC/WebSocket traffic, and synthesize verified hermetic specs in one step.
+Packages the **`oxium mcp`** server and the **`oxium-spec-writer`** + **`oxium-netmock`** skills (`SKILL.md`) so AI coding agents can explore live Android, iOS, and React Native apps, stub HTTPS/gRPC/WebSocket traffic, and synthesize verified hermetic specs in one step.
 
 ## Prerequisites
 
@@ -15,7 +15,7 @@ Install the `oxium` CLI binary (`>= 1.1.1`) so `oxium` is on your `PATH`:
 
 ### Antigravity / Gemini CLI
 
-Copy or link `plugins/oxium/skills/oxium-spec-writer` into `.agents/skills/` and add `plugins/oxium/.mcp.json` to your MCP server config.
+Copy or link `plugins/oxium/skills/oxium-spec-writer` and `plugins/oxium/skills/oxium-netmock` into `.agents/skills/` and add `plugins/oxium/.mcp.json` to your MCP server config.
 
 ### Claude Code
 
@@ -32,7 +32,7 @@ claude --plugin-dir ./plugins/oxium
 
 ### Codex / Cursor / VS Code
 
-Register the stdio server from `.mcp.json` (`oxium --config oxium.toml mcp`) and load `skills/oxium-spec-writer/SKILL.md`.
+Register the stdio server from `.mcp.json` (`oxium --config oxium.toml mcp`) and load `skills/oxium-spec-writer/SKILL.md` and `skills/oxium-netmock/SKILL.md`.
 
 ## Pairing with Android CLI
 
