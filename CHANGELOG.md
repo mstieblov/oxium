@@ -5,6 +5,17 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-28
+
+### Added
+- **Agent plugin bundle (`plugins/oxium/`):** Packaged `.claude-plugin/plugin.json`, `.mcp.json`, `skills/oxium-spec-writer/SKILL.md`, and install/pairing docs for Antigravity, Claude Code, and Codex.
+- **Android CLI & Device Streaming docs:** Documented targeting `android device remote` ADB-over-SSL serials (`localhost:<port>`) in `docs/platforms.mdx`, pairing Android CLI with `oxium mcp`, fetching `developer.android.com/*.md` docs to save tokens, and protecting `tests/` files with harness hooks in `docs/mcp/security-and-multi-mcp.md` and `.agents/skills/oxium-spec-writer/SKILL.md`.
+- **Unit test for remote serial socket sanitization:** Added coverage in `oxium-core` confirming `localhost:<port>` serials sanitize cleanly to `oxium_agent_localhost_<port>`.
+- **TODO tracker (`TODO.md`):** Tracked evaluating experimental Android Lightbuild YAML support once it stabilizes.
+
+### Fixed
+- **`McpProfile` doc comment (`oxium-mcp`):** Updated stale `15` / `11` tool counts to match the actual `17` / `13` tools.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

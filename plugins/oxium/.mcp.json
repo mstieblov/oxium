@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "oxium": {
+      "command": "oxium",
+      "args": ["--config", "oxium.toml", "mcp"],
+      "env": {
+        "RUST_LOG": "warn"
+      }
+    }
+  }
+}

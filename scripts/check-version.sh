@@ -70,8 +70,30 @@ while IFS= read -r v; do
   fi
 done <<< "$JVM_VER"
 
-if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" || "$JVM_MISMATCH" -ne 0 ]]; then
-  echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER package.json=$NODE_VER jvm=($JVM_VER)" >&2
+PLUGIN_VER="$(python3 - <<'PY'
+import json, pathlib
+plugin = json.loads(pathlib.Path("plugins/oxium/.claude-plugin/plugin.json").read_text())
+market = json.loads(pathlib.Path(".claude-plugin/marketplace.json").read_text())
+p_ver = plugin["version"]
+m_entries = [p for p in market.get("plugins", []) if p.get("name") == "oxium"]
+if len(m_entries) != 1:
+    raise SystemExit(f"expected 1 oxium entry in .claude-plugin/marketplace.json, found {len(m_entries)}")
+m_ver = m_entries[0]["version"]
+if p_ver != m_ver:
+    raise SystemExit(f"plugin.json version {p_ver} != marketplace.json version {m_ver}")
+print(p_ver)
+PY
+)"
+
+for skill in oxium-spec-writer oxium-netmock; do
+  if ! cmp -s "$ROOT_DIR/.agents/skills/$skill/SKILL.md" "$ROOT_DIR/plugins/oxium/skills/$skill/SKILL.md"; then
+    echo "error: plugins/oxium/skills/$skill/SKILL.md drifted from .agents/skills/$skill/SKILL.md" >&2
+    exit 1
+  fi
+done
+
+if [[ "$EXPECTED" != "$CARGO_VER" || "$EXPECTED" != "$PY_VER" || "$EXPECTED" != "$NODE_VER" || "$EXPECTED" != "$PLUGIN_VER" || "$JVM_MISMATCH" -ne 0 ]]; then
+  echo "error: version mismatch! VERSION=$EXPECTED Cargo.toml=$CARGO_VER pyproject.toml=$PY_VER package.json=$NODE_VER plugin=$PLUGIN_VER jvm=($JVM_VER)" >&2
   exit 1
 fi
 

@@ -97,6 +97,20 @@ Both `oxium_network_inspect` and the `oxium://network/exchanges` resource:
 - `oxium_act_batch` is capped at **100** steps per call.
 - `verified_steps` is ring-buffered at **500** entries so long manual debugging sessions cannot grow memory unboundedly.
 
+## Pairing with Android CLI
+
+Oxium MCP complements the official [Android CLI](https://developer.android.com/tools/agents/android-cli) rather than replacing it:
+
+- Use **Android CLI** (`android`) for SDK setup, `android build`, Jetpack Compose Previews, R8/APK analysis, and provisioning remote physical devices (`android device remote`).
+- Use **Oxium MCP** (`oxium mcp`) for binary `FlatUiNode` UI inspection (`oxium_inspect_ui`), atomic `XXH3`-gated interactions (`oxium_act` / `oxium_act_batch`), MITM HTTP/HTTPS/gRPC/WebSocket inspection and stubbing, and compiling verified explorations into deterministic specs (`oxium_generate_spec`).
+
+Because `android device remote` registers streamed devices directly with your local `adbd` server (e.g., `localhost:<port>`), Oxium can target them via `device` (in `oxium_session_connect`) / `--oxium-device` with zero extra proxy setup.
+
+## Agent Harness Hygiene
+
+- **Fetch Markdown docs instead of HTML:** When an agent looks up Android or Compose API references, instruct it to fetch `developer.android.com` pages with a `.md` suffix or `Accept: text/markdown` header (and use Oxium's `/llms.txt` index for framework docs) to reduce token usage.
+- **Protect verified test files with hooks:** When asking an agent to fix an app bug against an existing Oxium spec, use a harness hook (pre-edit/pre-commit check) to block edits or deletions under `tests/` so a passing run means the app code was fixed rather than the assertion weakened.
+
 ## Related
 
 - [Token Efficiency & Batching](../token-efficiency/) — Reduce schema overhead and turn count in multi-MCP sessions.

@@ -1,0 +1,11 @@
+{
+  "name": "oxium",
+  "version": "1.1.1",
+  "description": "Deterministic mobile UI & MITM network automation MCP server and skills (oxium-spec-writer, oxium-netmock) for Android, iOS, and React Native.",
+  "license": "Apache-2.0 OR MIT",
+  "repository": "https://github.com/mstieblov/oxium",
+  "homepage": "https://oxium.net",
+  "keywords": ["mobile", "testing", "android", "ios", "react-native", "mcp", "wiremock", "pytest"],
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/"
+}
