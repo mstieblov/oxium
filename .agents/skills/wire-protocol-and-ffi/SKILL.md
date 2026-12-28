@@ -19,7 +19,7 @@ description: >-
 2. **Untrusted Input Guards:**
    - Reject frames where `magic != OXIUM_MAGIC (0x4F58)` ("OX"), unknown `version`, or `payload_len > MAX_FRAME_PAYLOAD_BYTES (16 * 1024 * 1024)`.
    - Validate all `FlatUiNode` indices (`parent_idx`, `first_child_idx`, `next_sibling_idx`) and `StringPool` IDs before traversal to prevent out-of-bounds panics or cyclic tree infinite loops (enforce max depth / visited count `<= nodes.len()`).
-   - Keep new RPC opcodes explicitly numbered (`0x0021..=0x002D`: `GlobalAction`, `ClearCache`, `FindFocus`, `SetServiceConfig`, `WaitForIdle`, `SetRotation`, `FrameStats`, `ExecuteAndWaitEvent`, `ListDisplays`, `GetRotation`, `GetAppState`, `SetAppearance`, `ResetPermission`, plus unsolicited `EventAccessibility = 0x0103`) and deny `.unwrap()` / `.expect()` on wire bytes.
+   - Keep new RPC opcodes explicitly numbered (`0x0021..=0x002F`: `GlobalAction`, `ClearCache`, `FindFocus`, `SetServiceConfig`, `WaitForIdle`, `SetRotation`, `FrameStats`, `ExecuteAndWaitEvent`, `ListDisplays`, `GetRotation`, `GetAppState`, `SetAppearance`, `ResetPermission`, `SetClipboard`, `GetClipboard`, plus unsolicited `EventAccessibility = 0x0103`) and deny `.unwrap()` / `.expect()` on wire bytes.
 3. **String Deduplication:**
    - Store class names, package names, `test_id`, `label`, and `text` in the snapshot's interned `StringPool`. `u32::MAX` (`NONE_IDX`) represents an absent/empty optional string or absent tree link.
 

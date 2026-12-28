@@ -3,7 +3,7 @@ name: oxium-spec-writer
 description: >-
   Agentic mobile E2E test authoring and self-healing workflow using Oxium's built-in MCP server
   (`oxium mcp`). Activate whenever asked to write, explore, debug, or heal mobile automation
-  tests (`pytest`, `Vitest`, or JVM/Kotlin specs) or WireMock/GraphQL/gRPC network stubs for
+  tests (`pytest` or `Vitest`) or WireMock/GraphQL/gRPC network stubs for
   Android, iOS, or React Native apps.
 ---
 
@@ -15,7 +15,7 @@ Never guess or hallucinate UI selectors (`testID`, `resource-id`, `accessibility
 
 1. **Connect & Reset Scope:**
    - Call `oxium_session_connect` (`target`: `"android"`, `"ios"`, or `"virtual"`; `network_mode`: `"hybrid"` while exploring live backends, or `"hermetic"` when building offline stubs).
-   - For Android Device Streaming (`android device remote`), pass the streamed `adbd` serial directly (`serial_or_addr`: `"localhost:<port>"`).
+   - For Android Device Streaming (`android device remote`), pass the streamed `adbd` serial directly (`device`: `"localhost:<port>"`).
    - Use `oxium_session_status` to inspect active device/proxy state and `oxium_disconnect` to tear down cleanly.
    - Call `oxium_reset_scope` before drafting each independent test function.
 
@@ -35,7 +35,7 @@ Never guess or hallucinate UI selectors (`testID`, `resource-id`, `accessibility
    - Sensitive headers and recursive JSON secret keys (`access_token`, `password`, `authorization`, `jwt`, etc.) are automatically redacted before truncation.
 
 5. **Synthesize & Verify Hermetically in CI Mode:**
-   - Call `oxium_generate_spec` (`test_name`, `write_spec_path`, `write_mocks_dir`, optional `language`: `"python"`, `"typescript"`, `"java"`, `"kotlin"`). When writing to disk, inline code echoes are omitted by default (`include_code: false`).
+   - Call `oxium_generate_spec` (`test_name`, `write_spec_path`, `write_mocks_dir`, optional `language`: `"python"` or `"typescript"`). When writing to disk, inline code echoes are omitted by default (`include_code: false`).
    - Run `oxium run -v <write_spec_path>` (with `mode = "hermetic"`) to prove the generated spec passes end-to-end with zero live network dependencies!
 
 ## Selector Resilience Hierarchy

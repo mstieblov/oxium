@@ -104,7 +104,7 @@ Oxium MCP complements the official [Android CLI](https://developer.android.com/t
 - Use **Android CLI** (`android`) for SDK setup, `android build`, Jetpack Compose Previews, R8/APK analysis, and provisioning remote physical devices (`android device remote`).
 - Use **Oxium MCP** (`oxium mcp`) for binary `FlatUiNode` UI inspection (`oxium_inspect_ui`), atomic `XXH3`-gated interactions (`oxium_act` / `oxium_act_batch`), MITM HTTP/HTTPS/gRPC/WebSocket inspection and stubbing, and compiling verified explorations into deterministic specs (`oxium_generate_spec`).
 
-Because `android device remote` registers streamed devices directly with your local `adbd` server (e.g., `localhost:<port>`), Oxium can target them via `serial_or_addr` / `--oxium-device` with zero extra proxy setup.
+Because `android device remote` registers streamed devices directly with your local `adbd` server (e.g., `localhost:<port>`), Oxium can target them via `device` (in `oxium_session_connect`) / `--oxium-device` with zero extra proxy setup.
 
 ## Agent Harness Hygiene
 
