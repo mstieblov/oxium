@@ -309,3 +309,20 @@ impl Drop for DeviceLeaseGuard {
         let _ = fs::remove_file(&self.lock_path);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::android_abstract_socket_for_serial;
+
+    #[test]
+    fn sanitizes_remote_device_streaming_serial() {
+        assert_eq!(
+            android_abstract_socket_for_serial("localhost:43123"),
+            "oxium_agent_localhost_43123"
+        );
+        assert_eq!(
+            android_abstract_socket_for_serial("emulator-5554"),
+            "oxium_agent_emulator_5554"
+        );
+    }
+}

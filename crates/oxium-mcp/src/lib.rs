@@ -74,10 +74,10 @@ struct JsonRpcErrorObj {
 /// Tool exposure profile controlling which tools appear in `tools/list`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum McpProfile {
-    /// Expose all 15 MCP tools (default, preserves full parity).
+    /// Expose all 17 MCP tools (default, preserves full parity).
     #[default]
     All,
-    /// Expose the 11 core UI/network authoring tools (omits device-control,
+    /// Expose the 13 core UI/network authoring tools (omits device-control,
     /// network throttling, WebSocket mock, and visual baseline diff tools to
     /// shrink per-turn schema overhead).
     Core,

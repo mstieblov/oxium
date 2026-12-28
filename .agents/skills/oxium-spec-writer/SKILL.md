@@ -38,3 +38,8 @@ Always prefer selectors in this order:
 2. `app.label("<accessibility_label>")` — Semantic accessibility label.
 3. `app.role("<role>", text="<copy>")` — Role + visible text (e.g., `app.role("button", text="Pay Now")`).
 4. `app.placeholder("<hint>")` — Input field placeholder when no `testID` is set.
+
+## Harness & Token Hygiene
+
+- **Android docs as Markdown:** When checking Android/Compose APIs during debugging, fetch `developer.android.com` URLs with a `.md` suffix (or `Accept: text/markdown`) rather than HTML.
+- **Do not weaken failing specs:** When fixing an app bug against an existing Oxium test, fix the app rather than loosening selectors, timeouts, or assertions in `tests/` (pair with a harness hook to enforce this automatically).
