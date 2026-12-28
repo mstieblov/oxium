@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" role="img" aria-label="oxium — mobile UI and network testing built in Rust">
+  <g transform="translate(36, 48)">
+    <!-- Wordmark -->
+    <text
+      x="0"
+      y="58"
+      font-family="'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+      font-size="68"
+      font-weight="700"
+      letter-spacing="-2.5"
+      fill="#f4f4f5"
+    >oxium<tspan fill="#e83f18">.</tspan></text>
+
+    <!-- Subtitle -->
+    <text
+      x="2"
+      y="92"
+      font-family="'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+      font-size="16"
+      font-weight="500"
+      fill="#a1a1aa"
+    >Mobile UI &amp; network testing, built in Rust.</text>
+
+    <!-- Quiet metadata strip -->
+    <text
+      x="2"
+      y="120"
+      font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+      font-size="12"
+      fill="#71717a"
+    >android · ios · react native  /  python · ts · java · kotlin</text>
+  </g>
+
+  <!-- Flat Terminal Card -->
+  <g transform="translate(460, 62)">
+    <rect x="0" y="0" width="388" height="128" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2" />
+    <!-- Top bar -->
+    <line x1="0" y1="30" x2="388" y2="30" stroke="#21262d" stroke-width="1" />
+    <circle cx="16" cy="15" r="4" fill="#30363d" />
+    <circle cx="30" cy="15" r="4" fill="#30363d" />
+    <circle cx="44" cy="15" r="4" fill="#30363d" />
+    <text
+      x="62"
+      y="19"
+      font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+      font-size="10.5"
+      fill="#8b949e"
+    >oxium-cli</text>
+
+    <!-- Terminal lines -->
+    <text
+      x="18"
+      y="56"
+      font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+      font-size="12.5"
+      fill="#e6edf3"
+    ><tspan fill="#e83f18">$</tspan> oxium run --runner pytest</text>
+
+    <text
+      x="18"
+      y="84"
+      font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+      font-size="12.5"
+      fill="#c9d1d9"
+    ><tspan fill="#3fb950" font-weight="700">PASS</tspan>  test_checkout_retry  <tspan fill="#8b949e">503→200</tspan></text>
+
+    <text
+      x="18"
+      y="109"
+      font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+      font-size="11"
+      fill="#8b949e"
+    >6.26s · FlatUiNode[48B] · XXH3 3/3 · 0B I/O</text>
+  </g>
+
+  <!-- Vector Ferris crab perched on top-right of terminal (from site/src/components/RustCrab.astro) -->
+  <g transform="translate(718, 12) scale(0.42)">
+    <!-- Back inner darker triangular legs -->
+    <path d="M52 104 L76 112 L62 138 C60 142 54 140 53 135 Z" fill="#8b1e10" />
+    <path d="M208 104 L184 112 L198 138 C200 142 206 140 207 135 Z" fill="#8b1e10" />
+
+    <!-- Underside horizontal belly shadow -->
+    <path d="M62 114 C94 128 166 128 198 114 L194 106 C164 118 96 118 66 106 Z" fill="#77180c" />
+
+    <!-- Wide scalloped spiky Ferris shell -->
+    <path
+      d="M34 94 C29 90 32 82 40 81 L48 80 C41 75 43 66 51 65 L58 64 C52 58 55 48 63 48 L70 49 C66 41 70 32 78 34 L84 36 C82 27 89 19 96 24 L100 28 C102 18 110 14 116 21 L119 25 C123 14 131 14 133 23 L134 25 C138 14 146 15 148 24 L149 27 C156 18 165 20 166 30 L166 33 C174 26 183 31 182 40 L181 44 C190 40 198 46 194 56 L192 59 C201 58 207 67 201 75 L197 78 C206 80 210 89 203 96 L199 99 C208 103 209 112 201 118 L188 110 C170 121 150 125 130 125 C110 125 90 121 72 110 L59 118 C51 112 52 103 61 99 Z"
+      fill="#e83f18"
+      stroke="#e83f18"
+      stroke-width="1"
+      stroke-linejoin="round"
+    />
+
+    <!-- Thick swept outer legs -->
+    <path d="M52 84 C32 87 22 104 31 124 C39 140 50 152 59 158 C62 159 64 156 63 153 C57 137 53 122 52 106 C52 100 58 96 65 98 Z" fill="#e83f18" />
+    <path d="M208 84 C228 87 238 104 229 124 C221 140 210 152 201 158 C198 159 196 156 197 153 C203 137 207 122 208 106 C208 100 202 96 195 98 Z" fill="#e83f18" />
+
+    <!-- Left claw -->
+    <path d="M66 102 C68 120 77 131 92 135" stroke="#e83f18" stroke-width="11.5" stroke-linecap="round" fill="none" />
+    <path d="M82 132 C87 115 112 114 126 128 C128 130 127 134 124 135 L108 136 L117 150 C119 152 116 156 113 156 C95 157 79 146 82 132 Z" fill="#e83f18" />
+
+    <!-- Right claw -->
+    <path d="M194 102 C192 120 183 131 168 135" stroke="#e83f18" stroke-width="11.5" stroke-linecap="round" fill="none" />
+    <path d="M178 132 C173 115 148 114 134 128 C132 130 133 134 136 135 L152 136 L143 150 C141 152 144 156 147 156 C165 157 181 146 178 132 Z" fill="#e83f18" />
+
+    <!-- Eyes -->
+    <ellipse cx="109" cy="88" rx="13.5" ry="18.2" fill="#09090b" />
+    <ellipse cx="105.5" cy="80.5" rx="6.2" ry="7.4" fill="#ffffff" />
+    <ellipse cx="151" cy="88" rx="13.5" ry="18.2" fill="#09090b" />
+    <ellipse cx="147.5" cy="80.5" rx="6.2" ry="7.4" fill="#ffffff" />
+  </g>
+</svg>
