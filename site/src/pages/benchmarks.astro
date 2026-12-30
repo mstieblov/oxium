@@ -23,6 +23,24 @@ const frameworks = [
     notes: 'Warm 5-run median (all runs: 6358.4, 6256.1, 6213.0, 6295.7, 6253.0 ms; best 6.21 s).',
   },
   {
+    id: 'mobilewright',
+    name: 'Mobilewright',
+    subtitle: '1.6.0 (mobilecli direct)',
+    mode: 'Black-box · WebSocket dump/tap',
+    color: '#a855f7',
+    gradient: 'linear-gradient(90deg, #7e22ce, #c084fc)',
+    startupMs: 583.7,
+    flowMs: 10061.0,
+    totalMs: 10964.3,
+    coldTotalMs: 10915.9,
+    coldStartupMs: 112.2,
+    runs: [10964.3, 11831.9, 10893.3],
+    startupRuns: [97.6, 584.9, 583.7],
+    flowRuns: [10492.5, 10976.0, 10007.6],
+    overheadLabel: 'Clear + Launch + Close',
+    notes: 'Warm 5-run median (all runs: 10964.3, 11831.9, 10893.3, 10588.6, 11000.1 ms). Run 1 reused pre-warmed mobilecli server (97.6 ms); runs 2–5 restarted it (~584 ms).',
+  },
+  {
     id: 'detox',
     name: 'Detox',
     subtitle: '20.51.4 + Jest',
@@ -79,12 +97,12 @@ const frameworks = [
 ];
 
 const matrix = [
-  { feature: 'Execution model', oxium: 'Black-box (zero app changes)', detox: 'Gray-box (requires androidTest APK)', appium: 'Black-box (UiAutomator2 server)', maestro: 'Black-box (gRPC driver APK)' },
-  { feature: 'Wire protocol', oxium: '48-byte flat binary stream', detox: 'WebSocket JSON + Espresso', appium: 'W3C WebDriver HTTP/JSON', maestro: 'gRPC / Kotlin CLI' },
-  { feature: 'Requires Gradle rebuild?', oxium: 'No', detox: 'Yes (com.wix:detox + shim*)', appium: 'No', maestro: 'No' },
-  { feature: 'Built-in HTTPS / WS mocking', oxium: 'Yes (oxium-netmock per worker)', detox: 'External proxy needed', appium: 'External proxy needed', maestro: 'External proxy needed' },
-  { feature: 'Parallel device isolation', oxium: 'Per-worker proxy & lease', detox: 'Per-emulator worker', appium: 'Manual port/grid config', maestro: 'CLI sharding' },
-  { feature: 'Test authoring SDKs', oxium: 'Python, TypeScript, Java, Kotlin, Rust, MCP', detox: 'JavaScript / TypeScript (Jest)', appium: 'Multi-language (WDIO, Python, etc.)', maestro: 'YAML flows' },
+  { feature: 'Execution model', oxium: 'Black-box (zero app changes)', mobilewright: 'Black-box (mobilecli direct)', detox: 'Gray-box (requires androidTest APK)', appium: 'Black-box (UiAutomator2 server)', maestro: 'Black-box (gRPC driver APK)' },
+  { feature: 'Wire protocol', oxium: '48-byte flat binary stream', mobilewright: 'WebSocket JSON (dump.ui + tap)', detox: 'WebSocket JSON + Espresso', appium: 'W3C WebDriver HTTP/JSON', maestro: 'gRPC / Kotlin CLI' },
+  { feature: 'Requires Gradle rebuild?', oxium: 'No', mobilewright: 'No', detox: 'Yes (com.wix:detox + shim*)', appium: 'No', maestro: 'No' },
+  { feature: 'Built-in HTTPS / WS mocking', oxium: 'Yes (oxium-netmock per worker)', mobilewright: 'External proxy needed', detox: 'External proxy needed', appium: 'External proxy needed', maestro: 'External proxy needed' },
+  { feature: 'Parallel device isolation', oxium: 'Per-worker proxy & lease', mobilewright: 'Per-device session', detox: 'Per-emulator worker', appium: 'Manual port/grid config', maestro: 'CLI sharding' },
+  { feature: 'Test authoring SDKs', oxium: 'Python, TypeScript, Java, Kotlin, Rust, MCP', mobilewright: 'TypeScript / JS, MCP', detox: 'JavaScript / TypeScript (Jest)', appium: 'Multi-language (WDIO, Python, etc.)', maestro: 'YAML flows' },
 ];
 
 const stepsList = [
@@ -106,6 +124,7 @@ const stepsList = [
 ];
 
 const speedups = [
+  { label: 'vs Mobilewright', ratio: '1.75×', pct: 57, detail: '6.26s vs 10.96s total', sub: '1.70× faster flow' },
   { label: 'vs Detox', ratio: '1.79×', pct: 56, detail: '6.26s vs 11.22s total', sub: '53× faster startup' },
   { label: 'vs Appium', ratio: '2.27×', pct: 44, detail: '6.26s vs 14.23s total', sub: '40× faster startup' },
   { label: 'vs Maestro', ratio: '7.53×', pct: 13, detail: '6.26s vs 47.08s total', sub: '47.08s bundled CLI' },
@@ -118,7 +137,7 @@ const dataJson = JSON.stringify(frameworks);
   frontmatter={{
     title: 'Android Benchmarks',
     description:
-      'Isolated Android E2E benchmarks comparing oxium, Detox, Appium (UiAutomator2), and Maestro on the same 15-step flow and emulator.',
+      'Isolated Android E2E benchmarks comparing oxium, Mobilewright, Detox, Appium (UiAutomator2), and Maestro on the same 15-step flow and emulator.',
     template: 'splash',
   }}
 >
@@ -130,7 +149,7 @@ const dataJson = JSON.stringify(frameworks);
         <span class="ob-dot" aria-hidden="true"></span>
         <span>Reproducible · Isolated Android API 34 · 3 Timed Runs</span>
       </div>
-      <h1>oxium vs Detox vs Appium vs Maestro</h1>
+      <h1>oxium vs Mobilewright vs Detox vs Appium vs Maestro</h1>
       <p class="ob-subtitle">
         Same native Android app (<code>com.oxium.benchapp</code>), same 15-step user journey, same headless{' '}
         <code>oxium_api34</code> emulator with animations disabled — executed strictly sequentially with full device daemon cleanup between tools.
@@ -146,7 +165,7 @@ const dataJson = JSON.stringify(frameworks);
       <article class="ob-kpi-card is-highlight">
         <span class="ob-eyebrow">Median Total Wall-Clock</span>
         <div class="ob-kpi-val">6.26 <span class="ob-unit">s</span></div>
-        <div class="ob-kpi-sub">1.79× vs Detox · 2.27× vs Appium · 7.53× vs Maestro</div>
+        <div class="ob-kpi-sub">1.75× vs Mobilewright · 1.79× vs Detox · 2.27× vs Appium · 7.53× vs Maestro</div>
       </article>
       <article class="ob-kpi-card">
         <span class="ob-eyebrow">Warm Session Startup</span>
@@ -326,7 +345,7 @@ const dataJson = JSON.stringify(frameworks);
       </div>
 
       <div class="ob-svg-scroll">
-        <svg id="ob-variance-svg" viewBox="0 0 880 300" class="ob-variance-svg" role="img" aria-label="Grouped bar chart showing individual runs 1, 2, and 3 for oxium, Detox, Appium, and Maestro"></svg>
+        <svg id="ob-variance-svg" viewBox="0 0 880 300" class="ob-variance-svg" role="img" aria-label="Grouped bar chart showing individual runs 1, 2, and 3 for oxium, Mobilewright, Detox, Appium, and Maestro"></svg>
       </div>
     </section>
 
@@ -346,6 +365,7 @@ const dataJson = JSON.stringify(frameworks);
             <tr>
               <th>Capability</th>
               <th class="is-oxium">oxium</th>
+              <th>Mobilewright</th>
               <th>Detox</th>
               <th>Appium</th>
               <th>Maestro</th>
@@ -356,6 +376,7 @@ const dataJson = JSON.stringify(frameworks);
               <tr>
                 <td class="ob-td-feat">{row.feature}</td>
                 <td class="is-oxium">{row.oxium}</td>
+                <td>{row.mobilewright}</td>
                 <td>{row.detox}</td>
                 <td>{row.appium}</td>
                 <td>{row.maestro}</td>
@@ -425,6 +446,7 @@ const dataJson = JSON.stringify(frameworks);
           <li><strong>App:</strong> <code>com.oxium.benchapp</code> (3 screens, counter, switch, 300ms async delay)</li>
           <li><strong>Device Isolation:</strong> Sequential execution with leftover daemon teardown (<code>app_process</code>, <code>io.appium.*</code>, <code>dev.mobile.maestro*</code>) between tools</li>
           <li><strong>*Detox Shim Note:</strong> Detox <code>20.51.4</code> statically reads <code>ReactNativeVersion.VERSION</code> even on non-RN apps, so a 12-line shim + <code>okhttp:4.12.0</code> were added strictly inside <code>src/androidTest/</code>. App source remained identical.</li>
+          <li><strong>Mobilewright Note:</strong> Mobilewright <code>1.6.0</code> bundled <code>mobilecli</code> reported <em>"no agent needed for android devices"</em> and executed split <code>device.dump.ui</code> + <code>device.io.tap</code> / <code>device.io.fill</code> WebSocket calls. Run 1 reused the pre-warmed server (<code>97.6 ms</code>); runs 2–5 restarted it inside <code>connect()</code> (~<code>584 ms</code>).</li>
         </ul>
       </section>
 
@@ -1080,7 +1102,7 @@ const dataJson = JSON.stringify(frameworks);
   /* Speedup Rings */
   .ob-rings-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.9rem;
     margin-bottom: 1.15rem;
   }
