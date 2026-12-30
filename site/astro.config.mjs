@@ -48,11 +48,11 @@ const olderChangelogItems = [...olderBySeries.entries()].map(([series, items]) =
 
 const vercelHost =
   process.env.VERCEL_ENV === 'production'
-    ? (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL)
+    ? (process.env.VERCEL_PROJECT_PRODUCTION_URL ?? 'oxium.net')
     : process.env.VERCEL_URL;
 const siteUrl =
   process.env.ASTRO_SITE ?? (vercelHost ? `https://${vercelHost}` : 'https://oxium.net');
-const basePath = process.env.ASTRO_BASE ?? (process.env.VERCEL ? '/' : '/oxium');
+const basePath = process.env.ASTRO_BASE ?? '/';
 const normalizedBase = basePath === '/' ? '' : basePath.replace(/\/$/, '');
 const ogImageUrl = `${siteUrl.replace(/\/$/, '')}${normalizedBase}/og-banner.png`;
 const canonicalOrigin = `${siteUrl.replace(/\/$/, '')}${normalizedBase}`;
@@ -68,6 +68,7 @@ const googleSiteVerification = process.env.GOOGLE_SITE_VERIFICATION?.trim() ?? '
 export default defineConfig({
   site: siteUrl,
   base: basePath,
+  trailingSlash: 'always',
   vite: {
     resolve: {
       alias: [
