@@ -1,14 +1,14 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
-import com.vanniktech.maven.publish.SonatypeHost
+import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
     `java-library`
-    id("com.vanniktech.maven.publish") version "0.30.0"
+    id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
 group = System.getenv("OXIUM_MAVEN_GROUP")?.takeIf { it.isNotBlank() } ?: "io.github.mstieblov"
-version = "1.2.0"
+version = "1.3.0"
 
 java {
     toolchain {
@@ -21,7 +21,8 @@ repositories {
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.test {
@@ -40,8 +41,8 @@ tasks.test {
 }
 
 mavenPublishing {
-    configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = true))
-    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+    configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = SourcesJar.Sources()))
+    publishToMavenCentral()
     if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank() ||
         !System.getenv("ORG_GRADLE_PROJECT_signingInMemoryKey").isNullOrBlank()
     ) {

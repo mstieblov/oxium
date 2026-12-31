@@ -660,4 +660,79 @@ mod tests {
         );
         assert_eq!(FocusKind::from_name("a11y"), Some(FocusKind::Accessibility));
     }
+
+    #[test]
+    fn lz4_threshold_incompressible_fallback_and_corrupt_payloads() {
+        use crate::frame::LZ4_COMPRESSION_THRESHOLD;
+
+        // Below threshold (511 bytes): never compressed even if trivially compressible.
+        let below = vec![b'A'; LZ4_COMPRESSION_THRESHOLD - 1];
+        let below_frame = WireFrame::encode(Opcode::CaptureArena, 10, flags::RESPONSE, &below).unwrap();
+        assert_eq!(below_frame.header.flags & flags::LZ4_COMPRESSED, 0);
+        assert_eq!(below_frame.decode_payload().unwrap(), below);
+
+        // At threshold (512 bytes) compressible: compressed via `lz4_flex::block::*` and roundtrips.
+        let at_threshold = vec![b'A'; LZ4_COMPRESSION_THRESHOLD];
+        let comp_frame =
+            WireFrame::encode(Opcode::CaptureArena, 11, flags::RESPONSE, &at_threshold).unwrap();
+        assert_ne!(comp_frame.header.flags & flags::LZ4_COMPRESSED, 0);
+        assert!(comp_frame.payload.len() < at_threshold.len());
+        assert_eq!(comp_frame.decode_payload().unwrap(), at_threshold);
+
+        // Above threshold but incompressible (high-entropy PRNG): falls back to raw uncompressed.
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let incompressible: Vec<u8> = (0..1024)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x & 0xFF) as u8
+            })
+            .collect();
+        let raw_frame =
+            WireFrame::encode(Opcode::CaptureArena, 12, flags::RESPONSE, &incompressible).unwrap();
+        assert_eq!(raw_frame.header.flags & flags::LZ4_COMPRESSED, 0);
+        assert_eq!(raw_frame.decode_payload().unwrap(), incompressible);
+
+        // Empty / truncated / corrupted LZ4 payloads must return Lz4Decompress without panicking.
+        for bad in [
+            vec![],
+            vec![0x04, 0x00],
+            vec![0x04, 0x00, 0x00],
+            vec![0x10, 0x00, 0x00, 0x00],
+            vec![0x10, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF],
+        ] {
+            let frame = WireFrame {
+                header: FrameHeader::new(
+                    Opcode::CaptureArena,
+                    13,
+                    flags::RESPONSE | flags::LZ4_COMPRESSED,
+                    bad.len() as u32,
+                ),
+                payload: bad,
+            };
+            assert!(matches!(
+                frame.decode_payload(),
+                Err(ProtocolError::Lz4Decompress(_))
+            ));
+        }
+
+        // Exact boundary + 1 rejected on encode as well as decode.
+        let mut exact_plus_one = Vec::new();
+        exact_plus_one.extend_from_slice(&(MAX_FRAME_PAYLOAD_BYTES + 1).to_le_bytes());
+        exact_plus_one.extend_from_slice(&[0u8; 8]);
+        let over_frame = WireFrame {
+            header: FrameHeader::new(
+                Opcode::CaptureArena,
+                14,
+                flags::RESPONSE | flags::LZ4_COMPRESSED,
+                exact_plus_one.len() as u32,
+            ),
+            payload: exact_plus_one,
+        };
+        assert!(matches!(
+            over_frame.decode_payload(),
+            Err(ProtocolError::PayloadTooLarge(_))
+        ));
+    }
 }

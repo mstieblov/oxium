@@ -1,14 +1,14 @@
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinJvm
-import com.vanniktech.maven.publish.SonatypeHost
+import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
-    kotlin("jvm") version "2.1.0"
-    id("com.vanniktech.maven.publish") version "0.30.0"
+    kotlin("jvm") version "2.5.0"
+    id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
 group = System.getenv("OXIUM_MAVEN_GROUP")?.takeIf { it.isNotBlank() } ?: "io.github.mstieblov"
-version = "1.2.0"
+version = "1.3.0"
 
 repositories {
     mavenLocal()
@@ -39,8 +39,8 @@ tasks.test {
 }
 
 mavenPublishing {
-    configure(KotlinJvm(javadocJar = JavadocJar.Empty(), sourcesJar = true))
-    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+    configure(KotlinJvm(javadocJar = JavadocJar.Empty(), sourcesJar = SourcesJar.Sources()))
+    publishToMavenCentral()
     if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank() ||
         !System.getenv("ORG_GRADLE_PROJECT_signingInMemoryKey").isNullOrBlank()
     ) {

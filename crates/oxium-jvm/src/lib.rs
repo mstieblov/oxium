@@ -10,14 +10,15 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use jni::JNIEnv;
+use jni::errors::Error as JniError;
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString};
-use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jshort, jstring, JNI_TRUE};
+use jni::strings::{JNIStr, JNIString};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jshort, jstring};
+use jni::{Env, EnvUnowned, Outcome, jni_str};
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
 use oxium_netmock::{NetworkConditions, NetworkMode, WireMockMapping, WsServerCommand};
 use oxium_protocol::{
@@ -28,9 +29,9 @@ use oxium_protocol::{
 use oxium_recorder::CausalRecorder;
 use tokio::runtime::{Builder as RuntimeBuilder, Runtime};
 
-const EXC_RUNTIME: &str = "io/oxium/OxiumException";
-const EXC_ASSERTION: &str = "io/oxium/OxiumAssertionError";
-const EXC_ILLEGAL_ARG: &str = "java/lang/IllegalArgumentException";
+const EXC_RUNTIME: &JNIStr = jni_str!("io/oxium/OxiumException");
+const EXC_ASSERTION: &JNIStr = jni_str!("io/oxium/OxiumAssertionError");
+const EXC_ILLEGAL_ARG: &JNIStr = jni_str!("java/lang/IllegalArgumentException");
 
 struct JvmSession {
     rt: Arc<Runtime>,
@@ -44,7 +45,7 @@ enum JvmErr {
 }
 
 impl JvmErr {
-    fn class_name(&self) -> &'static str {
+    fn class_name(&self) -> &'static JNIStr {
         match self {
             Self::Arg(_) => EXC_ILLEGAL_ARG,
             Self::Assertion(_) => EXC_ASSERTION,
@@ -92,115 +93,129 @@ fn remove_session(handle: jlong) {
     }
 }
 
-fn throw_err(env: &mut JNIEnv<'_>, err: JvmErr) {
-    if !env.exception_check().unwrap_or(false) {
-        let _ = env.throw_new(err.class_name(), err.message());
+impl From<JniError> for JvmErr {
+    fn from(e: JniError) -> Self {
+        Self::Runtime(e.to_string())
     }
 }
 
-fn opt_string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Result<Option<String>, JvmErr> {
+fn throw_err(env: &mut Env<'_>, err: JvmErr) {
+    if !env.exception_check() {
+        let msg = JNIString::from(err.message());
+        let _ = env.throw_new(err.class_name(), &msg);
+    }
+}
+
+fn throw_unowned(env: &mut EnvUnowned<'_>, err: JvmErr) {
+    let _ = env
+        .with_env(|e| -> Result<(), JvmErr> {
+            throw_err(e, err);
+            Ok(())
+        })
+        .into_outcome();
+}
+
+fn opt_string(env: &mut Env<'_>, value: &JString<'_>) -> Result<Option<String>, JvmErr> {
     if value.is_null() {
         return Ok(None);
     }
-    env.get_string(value)
-        .map(|s| Some(String::from(s)))
+    value
+        .try_to_string(env)
+        .map(Some)
         .map_err(|e| JvmErr::Arg(format!("invalid JNI string: {e}")))
 }
 
-fn req_string(env: &mut JNIEnv<'_>, value: &JString<'_>, name: &str) -> Result<String, JvmErr> {
+fn req_string(env: &mut Env<'_>, value: &JString<'_>, name: &str) -> Result<String, JvmErr> {
     opt_string(env, value)?
         .ok_or_else(|| JvmErr::Arg(format!("argument '{name}' must not be null")))
 }
 
-fn new_jstring(env: &mut JNIEnv<'_>, s: &str) -> jstring {
-    match env.new_string(s) {
-        Ok(js) => js.into_raw(),
-        Err(e) => {
-            throw_err(env, JvmErr::Runtime(format!("failed to allocate JNI string: {e}")));
+fn new_jstring(env: &mut EnvUnowned<'_>, s: &str) -> jstring {
+    match env
+        .with_env(|e| -> Result<jstring, JvmErr> {
+            e.new_string(s)
+                .map(|js| js.into_raw())
+                .map_err(|err| JvmErr::Runtime(format!("failed to allocate JNI string: {err}")))
+        })
+        .into_outcome()
+    {
+        Outcome::Ok(ptr) => ptr,
+        Outcome::Err(e) => {
+            throw_unowned(env, e);
+            std::ptr::null_mut()
+        }
+        Outcome::Panic(_) => {
+            throw_unowned(env, JvmErr::Runtime("internal panic allocating JNI string".to_owned()));
             std::ptr::null_mut()
         }
     }
 }
 
-fn new_opt_jstring(env: &mut JNIEnv<'_>, s: Option<&str>) -> jstring {
+fn new_opt_jstring(env: &mut EnvUnowned<'_>, s: Option<&str>) -> jstring {
     match s {
         Some(v) => new_jstring(env, v),
         None => std::ptr::null_mut(),
     }
 }
 
-fn new_string_array<'a>(env: &mut JNIEnv<'a>, items: &[String]) -> JObjectArray<'a> {
-    let str_class = match env.find_class("java/lang/String") {
-        Ok(c) => c,
-        Err(e) => {
-            throw_err(env, JvmErr::Runtime(format!("String class lookup failed: {e}")));
-            return JObjectArray::from(JObject::null());
-        }
-    };
-    let len_i32 = match i32::try_from(items.len()) {
-        Ok(v) => v,
-        Err(_) => {
-            throw_err(env, JvmErr::Runtime("string array exceeds i32 length".to_owned()));
-            return JObjectArray::from(JObject::null());
-        }
-    };
-    let arr = match env.new_object_array(len_i32, str_class, JObject::null()) {
-        Ok(a) => a,
-        Err(e) => {
-            throw_err(env, JvmErr::Runtime(format!("array alloc failed: {e}")));
-            return JObjectArray::from(JObject::null());
-        }
-    };
-    for (idx, item) in items.iter().enumerate() {
-        let idx_i32 = match i32::try_from(idx) {
-            Ok(v) => v,
-            Err(_) => {
-                throw_err(env, JvmErr::Runtime("string array exceeds i32 length".to_owned()));
-                return JObjectArray::from(JObject::null());
+fn new_string_array<'a>(env: &mut EnvUnowned<'a>, items: &[String]) -> JObjectArray<'a> {
+    match env
+        .with_env(|e| -> Result<JObjectArray<'a>, JvmErr> {
+            let str_class = e
+                .find_class(jni_str!("java/lang/String"))
+                .map_err(|err| JvmErr::Runtime(format!("String class lookup failed: {err}")))?;
+            let len_i32 = i32::try_from(items.len())
+                .map_err(|_| JvmErr::Runtime("string array exceeds i32 length".to_owned()))?;
+            let arr = e
+                .new_object_array(len_i32, str_class, JObject::null())
+                .map_err(|err| JvmErr::Runtime(format!("array alloc failed: {err}")))?;
+            for (idx, item) in items.iter().enumerate() {
+                let js = e
+                    .new_string(item)
+                    .map_err(|err| JvmErr::Runtime(format!("string alloc failed: {err}")))?;
+                let res = arr.set_element(e, idx, &js);
+                e.delete_local_ref(js);
+                res.map_err(|err| JvmErr::Runtime(format!("array write failed: {err}")))?;
             }
-        };
-        match env.new_string(item) {
-            Ok(js) => {
-                let res = env.set_object_array_element(&arr, idx_i32, &js);
-                let _ = env.delete_local_ref(js);
-                if let Err(e) = res {
-                    throw_err(env, JvmErr::Runtime(format!("array write failed: {e}")));
-                    return JObjectArray::from(JObject::null());
-                }
-            }
-            Err(e) => {
-                throw_err(env, JvmErr::Runtime(format!("string alloc failed: {e}")));
-                return JObjectArray::from(JObject::null());
-            }
+            Ok(arr)
+        })
+        .into_outcome()
+    {
+        Outcome::Ok(arr) => arr,
+        Outcome::Err(e) => {
+            throw_unowned(env, e);
+            JObjectArray::<JObject<'_>>::null()
+        }
+        Outcome::Panic(_) => {
+            throw_unowned(env, JvmErr::Runtime("internal panic allocating JNI array".to_owned()));
+            JObjectArray::<JObject<'_>>::null()
         }
     }
-    arr
 }
 
 /// Looks up the `Arc<JvmSession>` for `handle` from the synchronized registry,
 /// preventing use-after-free when `close()` races with in-flight native calls,
 /// and catches Rust panics before crossing the `extern "system"` FFI boundary.
-unsafe fn with_session<R>(
-    env: &mut JNIEnv<'_>,
+unsafe fn with_session<'a, R>(
+    env: &mut EnvUnowned<'a>,
     handle: jlong,
-    f: impl FnOnce(&mut JNIEnv<'_>, &JvmSession) -> Result<R, JvmErr>,
+    f: impl FnOnce(&mut Env<'a>, &JvmSession) -> Result<R, JvmErr>,
 ) -> Option<R> {
     let session = match get_session(handle) {
         Ok(s) => s,
         Err(e) => {
-            throw_err(env, e);
+            throw_unowned(env, e);
             return None;
         }
     };
-    let outcome = catch_unwind(AssertUnwindSafe(|| f(env, &session)));
-    match outcome {
-        Ok(Ok(v)) => Some(v),
-        Ok(Err(e)) => {
-            throw_err(env, e);
+    match env.with_env(|e| f(e, &session)).into_outcome() {
+        Outcome::Ok(v) => Some(v),
+        Outcome::Err(e) => {
+            throw_unowned(env, e);
             None
         }
-        Err(_) => {
-            throw_err(env, JvmErr::Runtime("internal panic caught at JNI boundary".to_owned()));
+        Outcome::Panic(_) => {
+            throw_unowned(env, JvmErr::Runtime("internal panic caught at JNI boundary".to_owned()));
             None
         }
     }
@@ -262,49 +277,51 @@ fn parse_rotation(rotation: &str) -> Result<RotationCommand, JvmErr> {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeConnect<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     target: JString<'local>,
     config_path: JString<'local>,
     serial_or_addr: JString<'local>,
     report_dir: JString<'local>,
 ) -> jlong {
-    let res = catch_unwind(AssertUnwindSafe(|| -> Result<jlong, JvmErr> {
-        let target = opt_string(&mut env, &target)?;
-        let config_path = opt_string(&mut env, &config_path)?;
-        let serial_or_addr = opt_string(&mut env, &serial_or_addr)?;
-        let report_dir = opt_string(&mut env, &report_dir)?;
+    let res = env
+        .with_env(|e| -> Result<jlong, JvmErr> {
+            let target = opt_string(e, &target)?;
+            let config_path = opt_string(e, &config_path)?;
+            let serial_or_addr = opt_string(e, &serial_or_addr)?;
+            let report_dir = opt_string(e, &report_dir)?;
 
-        let cfg = OxiumConfig::load_or_env(config_path.as_deref(), report_dir.as_deref())
-            .map_err(|e| JvmErr::Arg(e.to_string()))?;
-        let target_dev =
-            TargetDevice::resolve_or_env(target.as_deref(), serial_or_addr.as_deref())
-                .map_err(JvmErr::Arg)?;
+            let cfg = OxiumConfig::load_or_env(config_path.as_deref(), report_dir.as_deref())
+                .map_err(|err| JvmErr::Arg(err.to_string()))?;
+            let target_dev =
+                TargetDevice::resolve_or_env(target.as_deref(), serial_or_addr.as_deref())
+                    .map_err(JvmErr::Arg)?;
 
-        let rt = RuntimeBuilder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .map_err(|e| JvmErr::Runtime(format!("tokio init failed: {e}")))?;
+            let rt = RuntimeBuilder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .map_err(|err| JvmErr::Runtime(format!("tokio init failed: {err}")))?;
 
-        let session = rt
-            .block_on(OxiumSession::connect(cfg, target_dev))
-            .map_err(|e| JvmErr::Runtime(e.to_string()))?;
+            let session = rt
+                .block_on(OxiumSession::connect(cfg, target_dev))
+                .map_err(|err| JvmErr::Runtime(err.to_string()))?;
 
-        insert_session(JvmSession {
-            rt: Arc::new(rt),
-            inner: Arc::new(session),
+            insert_session(JvmSession {
+                rt: Arc::new(rt),
+                inner: Arc::new(session),
+            })
         })
-    }));
+        .into_outcome();
 
     match res {
-        Ok(Ok(handle)) => handle,
-        Ok(Err(e)) => {
-            throw_err(&mut env, e);
+        Outcome::Ok(handle) => handle,
+        Outcome::Err(e) => {
+            throw_unowned(&mut env, e);
             0
         }
-        Err(_) => {
-            throw_err(&mut env, JvmErr::Runtime("internal panic caught in nativeConnect".to_owned()));
+        Outcome::Panic(_) => {
+            throw_unowned(&mut env, JvmErr::Runtime("internal panic caught in nativeConnect".to_owned()));
             0
         }
     }
@@ -312,7 +329,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeConnect<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeClose(
-    _env: JNIEnv<'_>,
+    _env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -325,7 +342,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeClose(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeDeviceId<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -336,7 +353,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeDeviceId<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativePlatform<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -355,7 +372,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativePlatform<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeOsVersion<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -366,7 +383,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeOsVersion<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenWidth<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jint {
@@ -380,7 +397,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenWidth<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenHeight<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jint {
@@ -394,7 +411,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenHeight<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeAgentVersion<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -409,7 +426,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeAgentVersion<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeProxyUrl<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -424,7 +441,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeProxyUrl<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeActJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     selector_json: JString<'local>,
@@ -457,7 +474,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeActJson<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeExpectNetworkJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     expectation_json: JString<'local>,
@@ -481,7 +498,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeExpectNetworkJson<'loca
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenshot<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     save_path: JString<'local>,
@@ -505,20 +522,30 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeScreenshot<'local>(
         })
     };
     match bytes {
-        Some(png) => match env.byte_array_from_slice(&png) {
-            Ok(arr) => arr,
-            Err(e) => {
-                throw_err(&mut env, JvmErr::Runtime(format!("byte array alloc failed: {e}")));
-                JByteArray::from(JObject::null())
+        Some(png) => match env
+            .with_env(|e| -> Result<JByteArray<'local>, JvmErr> {
+                e.byte_array_from_slice(&png)
+                    .map_err(|err| JvmErr::Runtime(format!("byte array alloc failed: {err}")))
+            })
+            .into_outcome()
+        {
+            Outcome::Ok(arr) => arr,
+            Outcome::Err(e) => {
+                throw_unowned(&mut env, e);
+                JByteArray::null()
+            }
+            Outcome::Panic(_) => {
+                throw_unowned(&mut env, JvmErr::Runtime("internal panic allocating byte array".to_owned()));
+                JByteArray::null()
             }
         },
-        None => JByteArray::from(JObject::null()),
+        None => JByteArray::null(),
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeQueryElementJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     selector_json: JString<'local>,
@@ -545,7 +572,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeQueryElementJson<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeBeginTest<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     test_name: JString<'local>,
@@ -561,7 +588,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeBeginTest<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeFinishTest<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     passed: jboolean,
@@ -572,7 +599,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeFinishTest<'local>(
             let msg = opt_string(e, &failure_message)?;
             let rec = s
                 .rt
-                .block_on(s.inner.finish_test(passed == JNI_TRUE, msg))
+                .block_on(s.inner.finish_test(passed, msg))
                 .map_err(|err| JvmErr::Runtime(err.to_string()))?;
             match rec {
                 Some(r) => serde_json::to_string(&r)
@@ -590,7 +617,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeFinishTest<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeFlushSuiteReports<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> JObjectArray<'local> {
@@ -608,7 +635,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeFlushSuiteReports<'loca
     };
     match paths {
         Some(list) => new_string_array(&mut env, &list),
-        None => JObjectArray::from(JObject::null()),
+        None => JObjectArray::<JObject<'_>>::null(),
     }
 }
 
@@ -618,7 +645,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeFlushSuiteReports<'loca
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeRegisterStubJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     mapping_json: JString<'local>,
@@ -640,7 +667,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeRegisterStubJson<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeLoadWiremockDir<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     dir_path: JString<'local>,
@@ -661,7 +688,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeLoadWiremockDir<'local>
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeStubCallCount<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     stub_id: JString<'local>,
@@ -677,7 +704,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeStubCallCount<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeCapturedExchangesJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -693,7 +720,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeCapturedExchangesJson<'
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeRegisterWsChannel<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     url_path: JString<'local>,
@@ -713,7 +740,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeRegisterWsChannel<'loca
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeWsPushText<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     channel_id: JString<'local>,
@@ -737,7 +764,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeWsPushText<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeWsAddAutoReply<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     channel_id: JString<'local>,
@@ -763,7 +790,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeWsAddAutoReply<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeWsClose<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     channel_id: JString<'local>,
@@ -785,7 +812,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeWsClose<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeCapturedWsFramesJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -801,7 +828,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeCapturedWsFramesJson<'l
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetNetworkMode<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     mode: JString<'local>,
@@ -817,7 +844,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetNetworkMode<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetNetworkConditions(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     offline: jboolean,
@@ -840,7 +867,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetNetworkConditions(
             };
             let loss = packet_loss_percent.clamp(0, 100) as u8;
             s.inner.set_network_conditions(NetworkConditions {
-                offline: offline == JNI_TRUE,
+                offline: offline,
                 latency_ms: latency_ms.max(0) as u64,
                 download_kbps: dl,
                 upload_kbps: ul,
@@ -853,7 +880,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetNetworkConditions(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeClearNetworkConditions(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -867,7 +894,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeClearNetworkConditions(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeResetTestScope(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -881,7 +908,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeResetTestScope(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeAddPassthroughHost<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     host_pattern: JString<'local>,
@@ -897,7 +924,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeAddPassthroughHost<'loc
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeAddIdleIgnoreUrl<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     pattern: JString<'local>,
@@ -917,7 +944,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeAddIdleIgnoreUrl<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetAppearance<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     mode: JString<'local>,
@@ -934,7 +961,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetAppearance<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetFontScale(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     scale: jfloat,
@@ -949,7 +976,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetFontScale(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetLocale<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     locale: JString<'local>,
@@ -965,7 +992,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetLocale<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetTimezone<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     tz: JString<'local>,
@@ -981,7 +1008,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetTimezone<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetLocation(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     lat: jdouble,
@@ -997,7 +1024,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetLocation(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeClearLocation(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -1011,7 +1038,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeClearLocation(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSendPushNotification<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     payload_json: JString<'local>,
@@ -1029,7 +1056,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSendPushNotification<'l
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeOpenNotifications(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -1043,7 +1070,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeOpenNotifications(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeLockDevice(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -1057,7 +1084,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeLockDevice(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeUnlockDevice(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -1071,7 +1098,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeUnlockDevice(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetBattery(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     level: jint,
@@ -1081,7 +1108,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetBattery(
         let _ = with_session(&mut env, handle, |_e, s| {
             s.rt.block_on(
                 s.inner
-                    .set_battery(level.clamp(0, 100) as u8, charging == JNI_TRUE),
+                    .set_battery(level.clamp(0, 100) as u8, charging),
             )
             .map_err(|err| JvmErr::Runtime(err.to_string()))
         });
@@ -1090,7 +1117,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetBattery(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetConnectivity(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     wifi: jint,
@@ -1118,14 +1145,14 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetConnectivity(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetBiometricEnrolled(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     enrolled: jboolean,
 ) {
     unsafe {
         let _ = with_session(&mut env, handle, |_e, s| {
-            s.rt.block_on(s.inner.set_biometric_enrolled(enrolled == JNI_TRUE))
+            s.rt.block_on(s.inner.set_biometric_enrolled(enrolled))
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         });
     }
@@ -1133,14 +1160,14 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetBiometricEnrolled(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeBiometricMatch(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     success: jboolean,
 ) {
     unsafe {
         let _ = with_session(&mut env, handle, |_e, s| {
-            s.rt.block_on(s.inner.biometric_match(success == JNI_TRUE))
+            s.rt.block_on(s.inner.biometric_match(success))
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         });
     }
@@ -1148,7 +1175,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeBiometricMatch(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetClipboard<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     text: JString<'local>,
@@ -1164,7 +1191,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetClipboard<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeGetClipboard<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -1180,7 +1207,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeGetClipboard<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeIsKeyboardVisible(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) -> jboolean {
@@ -1190,13 +1217,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeIsKeyboardVisible(
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         })
     }
-    .map(u8::from)
-    .unwrap_or(0)
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeHideKeyboard(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -1210,7 +1236,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeHideKeyboard(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeListContexts<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> JObjectArray<'local> {
@@ -1222,13 +1248,13 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeListContexts<'local>(
     };
     match list {
         Some(items) => new_string_array(&mut env, &items),
-        None => JObjectArray::from(JObject::null()),
+        None => JObjectArray::<JObject<'_>>::null(),
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSwitchContext<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     context: JString<'local>,
@@ -1244,7 +1270,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSwitchContext<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeCompareScreenshotBaseline<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     baseline_path: JString<'local>,
@@ -1266,7 +1292,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeCompareScreenshotBaseli
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeInstallApp<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_path: JString<'local>,
@@ -1282,7 +1308,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeInstallApp<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeLaunchApp<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1298,7 +1324,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeLaunchApp<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeTerminateApp<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1314,7 +1340,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeTerminateApp<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeClearAppState<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1330,7 +1356,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeClearAppState<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeOpenDeepLink<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     url: JString<'local>,
@@ -1346,7 +1372,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeOpenDeepLink<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeGrantPermission<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     permission: JString<'local>,
@@ -1364,7 +1390,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeGrantPermission<'local>
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeRevokePermission<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     permission: JString<'local>,
@@ -1382,7 +1408,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeRevokePermission<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeResetPermissions<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1400,7 +1426,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeResetPermissions<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetOrientation<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     orientation: JString<'local>,
@@ -1417,7 +1443,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetOrientation<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeGetOrientation<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -1436,7 +1462,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeGetOrientation<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativePushFile<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     local_path: JString<'local>,
@@ -1456,7 +1482,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativePushFile<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativePullFile<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     remote_path: JString<'local>,
@@ -1476,7 +1502,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativePullFile<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeAddMedia<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     local_path: JString<'local>,
@@ -1496,7 +1522,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeAddMedia<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSendToBackground<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     duration_ms: jlong,
@@ -1518,7 +1544,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSendToBackground<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeActivateApp<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1534,7 +1560,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeActivateApp<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeUninstallApp<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1550,7 +1576,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeUninstallApp<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeIsAppInstalled<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1562,13 +1588,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeIsAppInstalled<'local>(
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         })
     }
-    .map(u8::from)
-    .unwrap_or(0)
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeGetAppState<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     app_id: JString<'local>,
@@ -1593,7 +1618,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeGetAppState<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativePerformGlobalAction<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     action: JString<'local>,
@@ -1606,13 +1631,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativePerformGlobalAction<'lo
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         })
     }
-    .map(u8::from)
-    .unwrap_or(0)
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeClearCache(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) -> jboolean {
@@ -1622,13 +1646,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeClearCache(
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         })
     }
-    .map(u8::from)
-    .unwrap_or(0)
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeFindFocusJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     kind: JString<'local>,
@@ -1650,7 +1673,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeFindFocusJson<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetServiceConfigJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     config_json: JString<'local>,
@@ -1673,7 +1696,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetServiceConfigJson<'l
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeWaitForIdle(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     idle_time_ms: jlong,
@@ -1688,13 +1711,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeWaitForIdle(
             .map_err(|err| JvmErr::Assertion(err.to_string()))
         })
     }
-    .map(u8::from)
-    .unwrap_or(0)
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSetRotation<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     rotation: JString<'local>,
@@ -1707,13 +1729,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSetRotation<'local>(
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         })
     }
-    .map(u8::from)
-    .unwrap_or(0)
+    .unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeFrameStatsJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     op: JString<'local>,
@@ -1743,7 +1764,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeFrameStatsJson<'local>(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeExecuteAndWaitForEventJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     filter_json: JString<'local>,
@@ -1795,7 +1816,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeExecuteAndWaitForEventJ
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeTakeAccessibilityEventsJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -1811,7 +1832,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeTakeAccessibilityEvents
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeListDisplaysJson<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) -> jstring {
@@ -1830,7 +1851,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeListDisplaysJson<'local
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeGrantPermissionAsUser<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     permission: JString<'local>,
@@ -1855,7 +1876,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeGrantPermissionAsUser<'
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeRevokePermissionAsUser<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     permission: JString<'local>,
@@ -1880,7 +1901,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeRevokePermissionAsUser<
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeStartRecording(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
 ) {
@@ -1894,7 +1915,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeStartRecording(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeSimulateVirtualTap(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _class: JClass<'_>,
     handle: jlong,
     x: jshort,
@@ -1915,7 +1936,7 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeSimulateVirtualTap(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_oxium_NativeSession_nativeStopAndGenerateRecording<'local>(
-    mut env: JNIEnv<'local>,
+    mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     handle: jlong,
     test_name: JString<'local>,
@@ -1988,5 +2009,37 @@ mod tests {
         assert!(get_session(999_999_999).is_err());
         remove_session(0);
         remove_session(-42);
+    }
+
+    #[test]
+    fn jni_022_class_names_and_bool_abi_invariants() {
+        // Guard `jni-sys 0.4.1` `jboolean = bool` ABI compatibility with JNI 1-byte boolean.
+        assert_eq!(core::mem::size_of::<jboolean>(), 1);
+        assert_eq!(core::mem::align_of::<jboolean>(), 1);
+        assert_eq!(core::mem::size_of::<bool>(), 1);
+
+        // Guard compile-time `jni_str!` exception class descriptors match Java FQCNs.
+        assert_eq!(EXC_RUNTIME.to_bytes(), b"io/oxium/OxiumException");
+        assert_eq!(EXC_ASSERTION.to_bytes(), b"io/oxium/OxiumAssertionError");
+        assert_eq!(EXC_ILLEGAL_ARG.to_bytes(), b"java/lang/IllegalArgumentException");
+    }
+
+    #[test]
+    fn jni_error_conversion_and_unicode_exception_messages() {
+        let converted = JvmErr::from(JniError::JavaException);
+        assert_eq!(converted.class_name(), EXC_RUNTIME);
+        assert!(!converted.message().is_empty());
+
+        let null_converted = JvmErr::from(JniError::NullPtr("test_env"));
+        assert_eq!(null_converted.class_name(), EXC_RUNTIME);
+        assert!(null_converted.message().contains("test_env"));
+
+        // Ensure `JNIString::from` handles non-ASCII UTF-8 and embedded NUL safely without panicking.
+        let unicode_msg = "échec 🚀\0tail";
+        let err = JvmErr::Assertion(unicode_msg.to_owned());
+        assert_eq!(err.class_name(), EXC_ASSERTION);
+        assert_eq!(err.message(), unicode_msg);
+        let jni_msg = JNIString::from(err.message());
+        assert!(!jni_msg.to_bytes().is_empty());
     }
 }

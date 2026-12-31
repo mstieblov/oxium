@@ -62,7 +62,7 @@ jobs:
           tool: cargo-deny
 
       - name: Audit Rust advisories, licenses & crate sources (cargo-deny)
-        run: cargo deny check advisories bans licenses sources
+        run: cargo deny --locked check advisories bans licenses sources
 
   rust-core:
     name: Rust Core & CLI Verification
@@ -82,13 +82,13 @@ jobs:
 
       - name: Run Rust module unit & integration tests
         run: |
-          cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
+          cargo test --locked -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-ios \
                      -p oxium-recorder -p oxium-reporter -p oxium-mcp -p oxium-core \
                      -p oxium-cli -p oxium-sdk -p oxium-jvm
 
       - name: Build CLI & verify WireMock mappings
         run: |
-          cargo build -p oxium-cli
+          cargo build --locked -p oxium-cli
           ./target/debug/oxium doctor
           ./target/debug/oxium mock-verify --dir tests/mocks
 
@@ -116,7 +116,7 @@ jobs:
 
       - name: Build CLI, PyO3 abi3 extension & run pytest E2E suite
         run: |
-          cargo build -p oxium-cli
+          cargo build --locked -p oxium-cli
           VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --uv
           ./target/debug/oxium run -v
           ./target/debug/oxium report
@@ -149,9 +149,9 @@ jobs:
 
       - name: Build oxium-node addon, typecheck & run Vitest E2E suite
         run: |
-          cargo build -p oxium-node
+          cargo build --locked -p oxium-node
           cp target/debug/liboxium_node.so packages/oxium/oxium.node
-          npm --prefix packages/oxium install
+          npm --prefix packages/oxium install --ignore-scripts --no-audit --no-fund
           npm --prefix packages/oxium run typecheck
           npm --prefix packages/oxium run build
           npm --prefix packages/oxium test
@@ -190,5 +190,5 @@ jobs:
       - name: Check & test Android/core crates and build CLI + Node addon
         shell: bash
         run: |
-          cargo test -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-core -p oxium-cli
-          cargo build -p oxium-node
+          cargo test --locked -p oxium-protocol -p oxium-netmock -p oxium-adb -p oxium-core -p oxium-cli
+          cargo build --locked -p oxium-node
