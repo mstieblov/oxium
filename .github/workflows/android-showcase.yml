@@ -5,27 +5,11 @@ on:
     branches: [main]
     paths:
       - 'examples/android-showcase/**'
-      - 'crates/oxium-adb/**'
-      - 'crates/oxium-cli/**'
-      - 'crates/oxium-core/**'
-      - 'crates/oxium-netmock/**'
-      - 'crates/oxium-protocol/**'
-      - 'crates/oxium-py/**'
-      - 'python/oxium/**'
-      - 'agents/android-daemon/**'
       - '.github/workflows/android-showcase.yml'
   pull_request:
     branches: [main]
     paths:
       - 'examples/android-showcase/**'
-      - 'crates/oxium-adb/**'
-      - 'crates/oxium-cli/**'
-      - 'crates/oxium-core/**'
-      - 'crates/oxium-netmock/**'
-      - 'crates/oxium-protocol/**'
-      - 'crates/oxium-py/**'
-      - 'python/oxium/**'
-      - 'agents/android-daemon/**'
       - '.github/workflows/android-showcase.yml'
   workflow_dispatch:
     inputs:
