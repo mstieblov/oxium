@@ -1,10 +1,9 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
-import com.vanniktech.maven.publish.SonatypeHost
 
 plugins {
     `java-library`
-    id("com.vanniktech.maven.publish") version "0.30.0"
+    id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
 group = System.getenv("OXIUM_MAVEN_GROUP")?.takeIf { it.isNotBlank() } ?: "io.github.mstieblov"
@@ -21,7 +20,7 @@ repositories {
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
 }
 
 tasks.test {
@@ -41,7 +40,7 @@ tasks.test {
 
 mavenPublishing {
     configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = true))
-    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
+    publishToMavenCentral()
     if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank() ||
         !System.getenv("ORG_GRADLE_PROJECT_signingInMemoryKey").isNullOrBlank()
     ) {

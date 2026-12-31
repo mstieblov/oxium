@@ -35,28 +35,28 @@ futures-util = "0.3.34"
 http = "1.6.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["http1", "http2", "server", "client"] }
-hyper-util = { version = "0.1.22", features = ["tokio", "server-auto", "client-legacy"] }
-jni = "0.21"
-lz4_flex = { version = "0.14.2", default-features = false, features = ["std"] }
-napi = { version = "3.17.0", default-features = false, features = ["napi8", "async", "tokio_rt"] }
-napi-build = "2.7.0"
-napi-derive = "3.8.0"
+hyper-util = { version = "0.1.23", features = ["tokio", "server-auto", "client-legacy"] }
+jni = "0.22.5"
+lz4_flex = { version = "1.0.1", default-features = false, features = ["std"] }
+napi = { version = "3.18.0", default-features = false, features = ["napi8", "async", "tokio_rt"] }
+napi-build = "2.8.0"
+napi-derive = "3.9.0"
 parking_lot = "0.13.0"
 pyo3 = { version = "0.30.1", features = ["abi3-py310"] }
 rcgen = { version = "0.14.12", features = ["pem", "x509-parser"] }
 regex = "1.13.2"
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+serde_json = "1.0.158"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
-thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["full"] }
+thiserror = "2.0.28"
+tokio = { version = "1.55.1", features = ["full"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "connect"] }
 toml = "1.2.3"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
 oxium-protocol = { version = "1.2.0", path = "crates/oxium-protocol" }

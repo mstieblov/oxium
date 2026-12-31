@@ -187,7 +187,7 @@ impl WireFrame {
         raw_payload: &[u8],
     ) -> Result<Self, ProtocolError> {
         let payload = if raw_payload.len() >= LZ4_COMPRESSION_THRESHOLD {
-            let compressed = lz4_flex::compress_prepend_size(raw_payload);
+            let compressed = lz4_flex::block::compress_prepend_size(raw_payload);
             if compressed.len() < raw_payload.len() {
                 frame_flags |= flags::LZ4_COMPRESSED;
                 compressed
@@ -222,7 +222,7 @@ impl WireFrame {
                     return Err(ProtocolError::PayloadTooLarge(uncompressed_len));
                 }
             }
-            lz4_flex::decompress_size_prepended(&self.payload)
+            lz4_flex::block::decompress_size_prepended(&self.payload)
                 .map_err(|e| ProtocolError::Lz4Decompress(e.to_string()))
         } else {
             Ok(self.payload.clone())
