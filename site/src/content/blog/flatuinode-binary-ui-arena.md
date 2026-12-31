@@ -2,7 +2,7 @@
 title: "48 Bytes per UI Node: Replacing XML Dumps with the FlatUiNode Arena"
 description: "How oxium eliminates XML/JSON round-trips on the hot path using a cache-dense, 48-byte #[repr(C)] node record, an interned StringPool, strict wire validation, and linear-scan UI algorithms."
 date: 2026-12-31
-author: "Mykola Stieblov"
+author: "Mykhailo Stieblov"
 tags: ["Rust", "Architecture", "Wire Protocol", "Mobile Testing"]
 readTime: "8 min read"
 ---
