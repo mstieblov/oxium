@@ -51,7 +51,7 @@ Use `oxium_inspect_ui` options when exploring dense screens or long scrolling li
 `oxium_network_inspect` defaults to the 50 most recent exchanges and truncates bodies at `4096` bytes (UTF-8 safe, with `request_body_truncated` / `response_body_truncated` flags).
 
 - **Browse cheaply:** Pass `{ "summary_only": true, "include_ws": false }` to list method, URL, status, duration, and matched stub ID without headers or bodies.
-- **Drill into one endpoint:** Pass `{ "url_contains": "/v1/checkout", "method": "POST", "max_body_bytes": 0 }` to inspect the full redacted body of a specific call.
+- **Bounded body reads:** `oxium_network_inspect` defaults to `50` exchanges (max `500`) and `4096` bytes per body (`max_body_bytes: 0` caps at `1 MiB` rather than unbounded).
 
 ## 5. Trim Per-Turn Schema Overhead with `--profile core`
 
@@ -68,10 +68,10 @@ When an agent only needs UI inspection, actions, mocking, and spec generation �
 }
 ```
 
-- `--profile all` (default): Exposes all **17** tools.
-- `--profile core`: Exposes the **13** core authoring tools (omits `oxium_device_control`, `oxium_network_conditions`, `oxium_ws_control`, and `oxium_compare_screenshot`).
+- `--profile all` (default): Exposes all **21** tools.
+- `--profile core`: Exposes the **13** core authoring tools (omits `oxium_device_control`, `oxium_network_conditions`, `oxium_ws_control`, `oxium_compare_screenshot`, `oxium_list_devices`, `oxium_network_expect`, `oxium_grpc_control`, and `oxium_record_control`).
 
 ## Related
 
 - [Multi-MCP & Hardening](../security-and-multi-mcp/) — Pairing Oxium with Figma, Sentry, or GitHub MCP safely.
-- [Tools & Resources Reference](../tools-and-resources/) — Full parameter tables for all 17 tools.
+- [Tools & Resources Reference](../tools-and-resources/) — Full parameter tables for all 21 tools.

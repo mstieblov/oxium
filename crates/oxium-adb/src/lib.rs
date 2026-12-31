@@ -725,6 +725,15 @@ impl AdbClient {
             .filter(|d| !d.is_empty())
             .unwrap_or("/sdcard/Pictures");
         let clean_dir = dir.trim_end_matches('/');
+        if clean_dir.contains('\0')
+            || clean_dir
+                .split('/')
+                .any(|seg| seg == "..")
+        {
+            return Err(AdbError::Protocol(format!(
+                "invalid remote_dir '{dir}': path traversal or NUL byte rejected"
+            )));
+        }
         let remote_path = format!("{clean_dir}/{clean_name}");
         self.sync_push_bytes(serial, &remote_path, &bytes, 0o644)
             .await?;
@@ -732,7 +741,8 @@ impl AdbClient {
             .shell(
                 serial,
                 &format!(
-                    "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://{remote_path}' >/dev/null 2>&1 || true"
+                    "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d {} >/dev/null 2>&1 || true",
+                    shell_single_quote(&format!("file://{remote_path}"))
                 ),
             )
             .await?;
@@ -953,9 +963,18 @@ impl AdbClient {
         remote_mp4_path: &str,
         time_limit_secs: u32,
     ) -> Result<(), AdbError> {
+        if remote_mp4_path.is_empty()
+            || remote_mp4_path.contains('\0')
+            || remote_mp4_path.split('/').any(|seg| seg == "..")
+        {
+            return Err(AdbError::Protocol(format!(
+                "invalid remote_mp4_path '{remote_mp4_path}'"
+            )));
+        }
         let limit = time_limit_secs.clamp(5, 180);
+        let escaped = shell_single_quote(remote_mp4_path);
         let cmd = format!(
-            "rm -f '{remote_mp4_path}' && nohup screenrecord --bit-rate 4000000 --time-limit {limit} '{remote_mp4_path}' >/dev/null 2>&1 </dev/null &"
+            "rm -f {escaped} && nohup screenrecord --bit-rate 4000000 --time-limit {limit} {escaped} >/dev/null 2>&1 </dev/null &"
         );
         let _ = self.shell(serial, &cmd).await?;
         Ok(())
@@ -967,13 +986,22 @@ impl AdbClient {
         serial: &str,
         remote_mp4_path: &str,
     ) -> Result<Vec<u8>, AdbError> {
+        if remote_mp4_path.is_empty()
+            || remote_mp4_path.contains('\0')
+            || remote_mp4_path.split('/').any(|seg| seg == "..")
+        {
+            return Err(AdbError::Protocol(format!(
+                "invalid remote_mp4_path '{remote_mp4_path}'"
+            )));
+        }
+        let escaped = shell_single_quote(remote_mp4_path);
         let _ = self
             .shell(serial, "pkill -SIGINT screenrecord || killall -2 screenrecord || true")
             .await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         let mp4 = self.sync_pull_bytes(serial, remote_mp4_path).await?;
         let _ = self
-            .shell(serial, &format!("rm -f '{remote_mp4_path}'"))
+            .shell(serial, &format!("rm -f {escaped}"))
             .await;
         Ok(mp4)
     }
@@ -1191,6 +1219,11 @@ pub fn parse_devices_l(raw: &str) -> Vec<AdbDevice> {
         });
     }
     out
+}
+
+/// POSIX single-quote escapes an untrusted string for safe embedding in `adb shell` commands.
+pub fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 #[cfg(test)]
@@ -1506,5 +1539,14 @@ mod tests {
         ));
 
         server.abort();
+    }
+
+    #[test]
+    fn shell_single_quote_neutralizes_injection() {
+        assert_eq!(shell_single_quote("/sdcard/Pictures/a.png"), "'/sdcard/Pictures/a.png'");
+        assert_eq!(
+            shell_single_quote("foo'; rm -rf /; 'bar"),
+            "'foo'\\''; rm -rf /; '\\''bar'"
+        );
     }
 }

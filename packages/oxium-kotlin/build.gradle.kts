@@ -8,7 +8,7 @@ plugins {
 }
 
 group = System.getenv("OXIUM_MAVEN_GROUP")?.takeIf { it.isNotBlank() } ?: "io.github.mstieblov"
-version = "1.1.1"
+version = "1.2.0"
 
 repositories {
     mavenLocal()

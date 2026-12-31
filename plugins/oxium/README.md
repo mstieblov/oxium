@@ -4,7 +4,7 @@ Packages the **`oxium mcp`** server and the **`oxium-spec-writer`** + **`oxium-n
 
 ## Prerequisites
 
-Install the `oxium` CLI binary (`>= 1.1.1`) so `oxium` is on your `PATH`:
+Install the `oxium` CLI binary (`>= 1.2.0`) so `oxium` is on your `PATH`:
 
 - **Cargo:** `cargo install oxium-cli`
 - **npm:** `npm install -D oxium`

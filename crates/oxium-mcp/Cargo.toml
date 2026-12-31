@@ -13,7 +13,9 @@ description = "Model Context Protocol (MCP) server enabling AI agents to inspect
 
 [dependencies]
 base64.workspace = true
+oxium-adb.workspace = true
 oxium-core.workspace = true
+oxium-ios.workspace = true
 oxium-netmock.workspace = true
 oxium-protocol.workspace = true
 oxium-recorder.workspace = true

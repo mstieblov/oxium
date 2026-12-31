@@ -1,15 +1,16 @@
 ---
 title: MCP Tools & Resources
-description: Complete parameter reference for all 17 oxium mcp tools and 3 live MCP resources.
+description: Complete parameter reference for all 21 oxium mcp tools and 3 live MCP resources.
 ---
 
-`oxium mcp` exposes **17 tools** (or **13 core tools** with `--profile core`, **7 inspection/session tools** with `--read-only`) and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs. All JSON responses are emitted in compact form to minimize token usage. Pass `--workspace-root <DIR>` to sandbox host file reads/writes when pairing Oxium with third-party MCP servers.
+`oxium mcp` exposes **21 tools** (or **13 core tools** with `--profile core`, **9 inspection/session/assertion tools** with `--read-only`) and **3 read-only resources**. Every tool is implemented in `crates/oxium-mcp` and backed by the same Rust session, quiescence gate, and NetMock store used by the Python and TypeScript SDKs. All JSON responses are emitted in compact form to minimize token usage. Pass `--workspace-root <DIR>` to sandbox host file reads/writes when pairing Oxium with third-party MCP servers.
 
 ## Tools Overview
 
 | Tool | What it does |
 | :--- | :--- |
-| `oxium_session_connect` | Connects to `"virtual"`, `"android"`, or `"ios"` and starts the isolated NetMock proxy. |
+| `oxium_list_devices` | Lists connected Android ADB devices, iOS Simulators, physical iOS devices, and the virtual loopback target. |
+| `oxium_session_connect` | Connects to `"virtual"`, `"android"` (optional `abstract_socket`), or `"ios"` and starts the isolated NetMock proxy. |
 | `oxium_session_status` | Reports connection status, device metadata, network mode, active profile, read-only state, and recorded step count. |
 | `oxium_disconnect` | Disconnects the active session and clears recorded steps and cached UI snapshots. |
 | `oxium_inspect_ui` | Captures the `FlatUiNode` arena and returns visible elements with `recommended_selector` hints. |
@@ -22,8 +23,11 @@ description: Complete parameter reference for all 17 oxium mcp tools and 3 live 
 | `oxium_device_control` | Controls permissions (incl. multi-user), orientation, rotation, OS environment, notifications, hardware, biometrics, clipboard, keyboard, files/media, WebView contexts, global actions, focus, node cache, frame stats, displays, and accessibility event waiting/streaming. |
 | `oxium_network_inspect` | Lists intercepted HTTP/HTTPS exchanges (auth headers redacted, status, latency, matched stub, bodies). |
 | `oxium_network_stub` | Registers or overrides a NetMock HTTP/HTTPS stub or ordered retry sequence. |
-| `oxium_network_conditions` | Sets, gets, or clears hermetic per-device network throttling (`offline`, `latency_ms`, bandwidth, packet loss). |
-| `oxium_ws_control` | Registers a mocked `ws://` / `wss://` channel, pushes server frames, or closes the socket. |
+| `oxium_network_expect` | Asserts an auto-retrying network/WS expectation (`stub_called`, `endpoint_called`, `no_unmocked_requests`, `ws_*`) or waits for network quiescence. |
+| `oxium_network_conditions` | Sets, gets, or clears hermetic per-device network throttling, or switches `mode`, adds passthrough hosts / idle-ignore URLs, or loads a WireMock dir. |
+| `oxium_ws_control` | Registers a mocked `ws://` / `wss://` channel, pushes text/JSON/binary frames, adds auto-replies, inspects status, or closes the socket. |
+| `oxium_grpc_control` | Registers a mocked gRPC / gRPC-Web channel, pushes base64 protobuf frames, inspects status/captured frames, or closes the stream. |
+| `oxium_record_control` | Starts, stops, or drains human-in-the-loop touch recording (`start`, `stop`, `take`). |
 | `oxium_generate_spec` | Writes a Python (`pytest`) or TypeScript (`Vitest`) spec plus sanitized NetMock JSON mappings. |
 | `oxium_reset_scope` | Clears dynamic stubs, captured traffic, and recorded steps to start a fresh test draft. |
 
@@ -172,8 +176,10 @@ Returns HTTP/HTTPS exchanges captured by Oxium's NetMock proxy in the current sc
 | `method` | `string` | optional | Filter by HTTP method. |
 | `since_mono_ms` | `integer` | optional | Only return exchanges at or after this monotonic timestamp. |
 | `limit` | `integer` | `50` | Maximum most-recent exchanges / WebSocket frames to return. |
-| `max_body_bytes` | `integer` | `4096` | Max bytes per request/response body (`0` = unlimited). |
+| `max_body_bytes` | `integer` | `4096` | Max bytes per request/response body (capped at `1 MiB`; `0` selects the `1 MiB` cap). |
 | `include_ws` | `boolean` | `true` | Include captured WebSocket frames. |
+| `include_grpc` | `boolean` | `false` | Include captured gRPC / gRPC-Web frames. |
+| `stub_id` | `string` | optional | Return the hit count (`stub_call_count`) for a specific stub ID. |
 
 ### `oxium_network_stub`
 
@@ -238,6 +244,22 @@ Correlates all verified UI actions and captured NetMock exchanges into a ready-t
 ### `oxium_reset_scope`
 
 Takes no parameters. Clears dynamic NetMock stubs, captured HTTP/HTTPS exchanges, and the verified action history so you can start authoring the next test case from a clean slate.
+
+### `oxium_list_devices`
+
+Read-only target discovery tool. Accepts optional `platform` (`"all" | "android" | "ios"`, default `"all"`) and returns `virtual`, `android` (ADB devices), `ios_simulators`, and `ios_devices` (physical devices on macOS).
+
+### `oxium_network_expect`
+
+Read-only auto-retrying network assertion tool backed by `OxiumSession::expect_network` and `wait_network_quiescence`. Accepts `op` (`"expect" | "wait_quiescence"`), `kind` (`"stub_called"`, `"endpoint_called"`, `"no_unmocked_requests"`, `"ws_connected"`, `"ws_received_text"`, `"ws_received_json"`, `"ws_closed"`), optional nested `expectation`, and `timeout_ms` (capped at `120_000`).
+
+### `oxium_grpc_control`
+
+Controls mocked gRPC / gRPC-Web channels on `GrpcHub`: `op` (`"register" | "push_base64" | "status" | "close" | "frames"`), `service`, `method`, `host`, `channel_id`, `base64`, `compressed`, `message`, and `limit`.
+
+### `oxium_record_control`
+
+Controls human-in-the-loop touch recording on the active device: `op` (`"start" | "stop" | "take"`).
 
 ---
 
