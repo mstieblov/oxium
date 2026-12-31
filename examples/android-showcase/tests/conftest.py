@@ -32,6 +32,12 @@ def install_and_launch_app(oxium_native_session: NativeSession) -> None:
 @pytest.fixture(autouse=True)
 def reset_showcase_state(app: AppDriver) -> None:
     """Ensures every test starts on the Controls tab with a clean UI state."""
+    # Dismiss transient Android OS boot ANR dialogs on slower CI emulators.
+    if app.id("android:id/aerr_wait").is_visible():
+        app.id("android:id/aerr_wait").tap()
+    elif app.id("android:id/aerr_close").is_visible():
+        app.id("android:id/aerr_close").tap()
+
     if app.id("rest_detail_back_btn").is_visible():
         app.id("rest_detail_back_btn").tap()
     elif app.id("gql_detail_back_btn").is_visible():
