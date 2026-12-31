@@ -5,6 +5,32 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-31
+
+### Added
+- **Expanded MCP server (`oxium-mcp`, `17` → `21` tools; `core` stays lean at `13`, `--read-only` expanded `7` → `9`):**
+  - `oxium_list_devices` (read-only) — discovers Android ADB devices, iOS Simulators, physical iOS devices, and virtual loopback.
+  - `oxium_network_expect` (read-only) — exposes `OxiumSession::expect_network` (`stub_called`, `endpoint_called`, `no_unmocked_requests`, `ws_connected`, `ws_received_text`, `ws_received_json`, `ws_closed`) and `wait_quiescence`.
+  - `oxium_grpc_control` — manages `GrpcHub` channels (`register`, `push_base64`, `status`, `close`, `frames`).
+  - `oxium_record_control` — exposes `start_recording`, `stop_recording`, and `take_recorded_touches`.
+- **Expanded existing MCP tools:**
+  - `oxium_session_connect`: optional Android `abstract_socket` override.
+  - `oxium_inspect_ui`: optional `display_id` for multi-display / foldable capture.
+  - `oxium_app_lifecycle`: optional `args` array for `launch` (`launch_app_with_args`).
+  - `oxium_network_inspect`: `include_grpc`, `in_flight_count`, `in_flight_urls`, and optional `stub_id` call count.
+  - `oxium_network_stub`: full `WireMockRequestPattern` / `WireMockResponseDef` support (`url`, `url_pattern`, `url_path_pattern`, `headers`, `query_parameters`, `body_patterns`, `graphql`, `grpc`, `priority`, `body_file_name`, response `headers` and `grpc`).
+  - `oxium_ws_control`: `push_binary` (base64), `add_auto_reply`, and `status` (connection counts + redacted received texts).
+  - `oxium_network_conditions`: `set_mode`, `add_passthrough_host`, `add_idle_ignore_url`, and sandboxed `load_wiremock_dir`.
+  - `oxium_device_control`: Android `agent_logcat_tail` (redacted, capped at 500 lines).
+
+### Security
+- **Android shell injection fix (`oxium-adb`):** Added POSIX `shell_single_quote` and rejected `..` / NUL bytes in `add_media`, `start_screen_recording`, and `stop_and_pull_screen_recording`.
+- **iOS container traversal fix (`oxium-ios`):** Added `resolve_container_rel_path` rejecting `..`, absolute roots, NUL bytes, and symlink escapes in `push_file` and `pull_file`.
+- **MCP framing, bounds, validation & redaction (`oxium-mcp`):** Bounded `Content-Length` secondary header reads, JSON-RPC `-32602` on missing `params.name`, capped `limit` (`<= 500`), `max_body_bytes` (`<= 1 MiB`), `timeout_ms`, stub `sequence` length, and `multi_touch_gesture` strokes/points; validated HTTP `status` (`100..=599`), `set_font_scale`, `set_location`, and `frame_stats` `stats_op`; expanded secret redaction to camelCase/hyphen/underscore normalized keys, URL query parameters, and `application/x-www-form-urlencoded` bodies.
+
+### Fixed
+- **`render_single_step_dsl` (`oxium-mcp`):** Preserves selector casing and emits snake_case method names for `ClipboardAction` and `NodeAction`.
+
 ## [1.1.1] - 2026-12-28
 
 ### Added

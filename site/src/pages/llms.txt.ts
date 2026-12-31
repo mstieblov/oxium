@@ -21,7 +21,7 @@ oxium replaces slow WebDriver XML dumps with a 48-byte FlatUiNode binary arena a
 ## Agentic & MCP
 
 - [MCP Overview & Setup](${root}/agentic-mcp/): Connect Claude Code, Cursor, Antigravity, or other MCP clients to \`oxium mcp\` over stdio.
-- [MCP Tools & Resources](${root}/mcp/tools-and-resources/): Full parameter reference for all 17 MCP tools (13 core, 7 read-only) and 3 live resources.
+- [MCP Tools & Resources](${root}/mcp/tools-and-resources/): Full parameter reference for all 21 MCP tools (13 core, 9 read-only) and 3 live resources.
 - [MCP Workflows & Recipes](${root}/mcp/workflows/): Step-by-step patterns for authoring specs, testing retry sequences, self-healing selectors, and Wear OS/TV.
 - [Token Efficiency & Batching](${root}/mcp/token-efficiency/): Batch actions, incremental UI diffs, bounded network inspection, and \`--profile core\`.
 - [Multi-MCP & Hardening](${root}/mcp/security-and-multi-mcp/): Pair oxium safely with Figma, Sentry, or GitHub MCP using \`--workspace-root\`, \`--read-only\`, and automatic body secret redaction.

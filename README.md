@@ -35,8 +35,8 @@ docker pull ghcr.io/mstieblov/oxium:latest
 For **Java (JUnit 5)** and **Kotlin**, add the Maven Central dependency in `build.gradle.kts`:
 
 ```kotlin
-testImplementation("io.github.mstieblov:oxium:1.1.1")        // Java
-testImplementation("io.github.mstieblov:oxium-kotlin:1.1.1") // Kotlin DSL
+testImplementation("io.github.mstieblov:oxium:1.2.0")        // Java
+testImplementation("io.github.mstieblov:oxium-kotlin:1.2.0") // Kotlin DSL
 ```
 
 Run `oxium doctor` to check ADB, Xcode simulators, and the local TLS Root CA. You don't need an emulator booted to try it—Oxium ships a `virtual` target for quick local and CI smoke runs.

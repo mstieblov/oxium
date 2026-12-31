@@ -49,7 +49,7 @@ Always prefer selectors in this order:
 
 ## MCP Profiles, Hardening & Harness Hygiene
 
-- **Schema trimming:** Use `oxium mcp --profile core` (13 core authoring tools vs 17 in `all`) when running alongside other MCP servers.
-- **Safety flags:** Use `--workspace-root <DIR>` to sandbox host file paths and `--read-only` (7 non-mutating tools) when pairing with untrusted third-party MCP servers (Figma, Sentry, GitHub).
+- **Schema trimming:** Use `oxium mcp --profile core` (13 core authoring tools vs 21 in `all`) when running alongside other MCP servers.
+- **Safety flags:** Use `--workspace-root <DIR>` to sandbox host file paths and `--read-only` (9 non-mutating tools including `oxium_list_devices` and `oxium_network_expect`) when pairing with untrusted third-party MCP servers (Figma, Sentry, GitHub).
 - **Android docs as Markdown:** When checking Android/Compose APIs during debugging, fetch `developer.android.com` URLs with a `.md` suffix (or `Accept: text/markdown`) rather than HTML.
 - **Do not weaken failing specs:** When fixing an app bug against an existing Oxium test, fix the app rather than loosening selectors, timeouts, or assertions in `tests/` (pair with a harness hook to enforce this automatically).
