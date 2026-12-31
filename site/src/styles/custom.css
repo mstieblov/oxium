@@ -209,41 +209,47 @@ h1, h2, h3, h4, .sl-markdown-content h1, .sl-markdown-content h2, .sl-markdown-c
   border-radius: 0.75rem;
 }
 
-/* Hide default Starlight splash hero since landing, benchmarks & platforms render custom heroes */
+/* Hide default Starlight splash hero since landing, benchmarks, platforms & blog render custom heroes */
 body:has(.ox-home) .hero,
 body:has(.ox-bench-page) .hero,
 body:has(.ox-plat-page) .hero,
+body:has(.ox-blog-page) .hero,
 body:has(.ox-home) .content-panel:first-of-type,
 body:has(.ox-bench-page) .content-panel:first-of-type,
-body:has(.ox-plat-page) .content-panel:first-of-type {
+body:has(.ox-plat-page) .content-panel:first-of-type,
+body:has(.ox-blog-page) .content-panel:first-of-type {
   display: none !important;
 }
 
 /* Full-bleed splash content width for custom pages */
 body:has(.ox-home) .sl-container,
 body:has(.ox-bench-page) .sl-container,
-body:has(.ox-plat-page) .sl-container {
+body:has(.ox-plat-page) .sl-container,
+body:has(.ox-blog-page) .sl-container {
   max-width: 100% !important;
   padding-inline: 0 !important;
 }
 
 body:has(.ox-home) main .content-panel,
 body:has(.ox-bench-page) main .content-panel,
-body:has(.ox-plat-page) main .content-panel {
+body:has(.ox-plat-page) main .content-panel,
+body:has(.ox-blog-page) main .content-panel {
   padding: 0 !important;
   border: none !important;
 }
 
 body:has(.ox-home) .main-pane,
 body:has(.ox-bench-page) .main-pane,
-body:has(.ox-plat-page) .main-pane {
+body:has(.ox-plat-page) .main-pane,
+body:has(.ox-blog-page) .main-pane {
   padding-inline: 0 !important;
 }
 
 /* Remove empty Starlight footer spacer on splash pages while preserving doc prev/next links */
 body:has(.ox-home) footer.sl-flex,
 body:has(.ox-bench-page) footer.sl-flex,
-body:has(.ox-plat-page) footer.sl-flex {
+body:has(.ox-plat-page) footer.sl-flex,
+body:has(.ox-blog-page) footer.sl-flex {
   display: none !important;
 }
 
@@ -617,7 +623,7 @@ header.header {
 }
 
 /* ===== Sidebar & Doc Readability Surfaces ===== */
-body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)) {
+body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)):not(:has(.ox-blog-page)) {
   --sl-color-bg: #17181c;
   --sl-color-bg-nav: #121317;
   --sl-color-bg-sidebar: #131418;
@@ -628,7 +634,7 @@ body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)) {
   background-color: #17181c;
 }
 
-:root[data-theme='light'] body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)) {
+:root[data-theme='light'] body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)):not(:has(.ox-blog-page)) {
   --sl-color-bg: #f1f1ee;
   --sl-color-bg-nav: #e9e9e5;
   --sl-color-bg-sidebar: #ecece8;
@@ -639,7 +645,7 @@ body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)) {
   background-color: #f1f1ee;
 }
 
-body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)) .main-pane {
+body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)):not(:has(.ox-blog-page)) .main-pane {
   background-color: var(--sl-color-bg);
 }
 
@@ -660,7 +666,9 @@ body:not(:has(.ox-home)):not(:has(.ox-bench-page)):not(:has(.ox-plat-page)) .mai
 
 /* Remove empty Starlight footer spacer on splash pages while preserving doc prev/next links */
 body:has(.ox-home) footer.sl-flex,
-body:has(.ox-bench-page) footer.sl-flex {
+body:has(.ox-bench-page) footer.sl-flex,
+body:has(.ox-plat-page) footer.sl-flex,
+body:has(.ox-blog-page) footer.sl-flex {
   display: none !important;
 }
 
