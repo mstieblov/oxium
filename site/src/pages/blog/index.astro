@@ -1,0 +1,192 @@
+---
+import { getCollection } from 'astro:content';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const posts = (await getCollection('blog', ({ data }) => !data.draft)).sort(
+  (a, b) => b.data.date.getTime() - a.data.date.getTime(),
+);
+
+const formatDate = (date: Date) =>
+  date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Blog',
+    description:
+      'Engineering deep dives on mobile E2E testing, binary wire protocols, Rust architecture, and deterministic automation in oxium.',
+  }}
+>
+  <p class="ox-blog-intro">
+    Engineering notes and deep dives from building <strong>oxium</strong> — binary UI protocols,
+    zero-flake quiescence algorithms, isolated network mocking, and cross-platform mobile daemons.
+  </p>
+
+  <div class="ox-blog-list">
+    {posts.map((post, idx) => (
+      <article class:list={['ox-blog-card', { 'is-featured': idx === 0 }]}>
+        <div class="ox-blog-meta">
+          {idx === 0 && <span class="ox-blog-badge">Latest</span>}
+          <time class="ox-blog-date" datetime={post.data.date.toISOString()}>
+            {formatDate(post.data.date)}
+          </time>
+          {post.data.readTime && (
+            <>
+              <span class="ox-blog-sep" aria-hidden="true">·</span>
+              <span class="ox-blog-read">{post.data.readTime}</span>
+            </>
+          )}
+        </div>
+
+        <h2 class="ox-blog-title">
+          <a href={`${base}/blog/${post.id}/`}>{post.data.title}</a>
+        </h2>
+
+        <p class="ox-blog-desc">{post.data.description}</p>
+
+        <div class="ox-blog-foot">
+          <div class="ox-blog-tags">
+            {post.data.tags.map((tag) => (
+              <span class="ox-blog-tag">{tag}</span>
+            ))}
+          </div>
+          <a class="ox-blog-more" href={`${base}/blog/${post.id}/`}>
+            Read article <span aria-hidden="true">→</span>
+          </a>
+        </div>
+      </article>
+    ))}
+  </div>
+</StarlightPage>
+
+<style>
+  .ox-blog-intro {
+    color: var(--ox-ink-muted);
+    font-size: 1rem;
+    line-height: 1.65;
+    max-width: 65ch;
+  }
+
+  .ox-blog-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    margin-top: 2rem;
+  }
+
+  .ox-blog-card {
+    border: 1px solid var(--ox-border);
+    border-radius: 0.95rem;
+    padding: 1.5rem 1.6rem;
+    background: var(--ox-surface);
+    transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  }
+
+  .ox-blog-card.is-featured {
+    border-color: var(--ox-accent-line);
+    background:
+      radial-gradient(520px 220px at 100% 0%, rgba(201, 68, 32, 0.1), transparent 70%),
+      var(--ox-surface);
+  }
+
+  .ox-blog-card:hover {
+    border-color: var(--ox-border-strong);
+    background: var(--ox-surface-hover);
+  }
+
+  .ox-blog-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+    font-family: var(--ox-font-mono);
+    font-size: 0.78rem;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-blog-badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 0.16rem 0.52rem;
+    border-radius: 999px;
+    background: var(--ox-accent-soft);
+    color: var(--ox-accent-bright);
+    border: 1px solid var(--ox-accent-line);
+  }
+
+  .ox-blog-sep {
+    opacity: 0.5;
+  }
+
+  .ox-blog-title {
+    margin: 0.75rem 0 0;
+    font-family: var(--ox-font-display);
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .ox-blog-title a {
+    color: var(--ox-ink);
+    text-decoration: none;
+  }
+
+  .ox-blog-title a:hover {
+    color: var(--ox-accent-bright);
+  }
+
+  .ox-blog-desc {
+    margin: 0.7rem 0 1.1rem;
+    font-size: 0.96rem;
+    line-height: 1.62;
+    color: var(--ox-ink-muted);
+    max-width: 72ch;
+  }
+
+  .ox-blog-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--ox-border);
+  }
+
+  .ox-blog-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+  }
+
+  .ox-blog-tag {
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: 0.4rem;
+    border: 1px solid var(--ox-border);
+    color: var(--ox-ink-muted);
+    background: var(--ox-surface-2);
+  }
+
+  .ox-blog-more {
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--ox-accent-bright);
+    white-space: nowrap;
+  }
+
+  .ox-blog-more:hover {
+    text-decoration: underline;
+  }
+</style>
