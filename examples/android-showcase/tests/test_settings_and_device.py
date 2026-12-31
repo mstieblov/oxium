@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from oxium import AppDriver, expect
 
 from pages import NetMockPage, SettingsPage
@@ -40,10 +42,12 @@ def test_orientation_and_font_scale_controls(
 
     try:
         app.set_orientation("landscape")
+        time.sleep(0.8)
         settings_page.scroll_to("orientation_label", max_swipes=4, dy=-400)
         expect(settings_page.orientation_label).to_contain_text("LANDSCAPE")
     finally:
         app.set_orientation("portrait")
+        time.sleep(0.5)
         settings_page.refresh()
 
     expect(settings_page.orientation_label).to_contain_text("PORTRAIT")
