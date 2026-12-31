@@ -13,6 +13,7 @@ export async function getStaticPaths() {
 const { post } = Astro.props;
 const { Content, headings } = await render(post);
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const tocHeadings = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 
 const formattedDate = post.data.date.toLocaleDateString('en-US', {
   year: 'numeric',
@@ -50,66 +51,100 @@ const jsonLd = JSON.stringify({
   frontmatter={{
     title: post.data.title,
     description: post.data.description,
+    template: 'splash',
     head: [
       { tag: 'meta', attrs: { property: 'og:type', content: 'article' } },
       { tag: 'meta', attrs: { property: 'article:published_time', content: post.data.date.toISOString() } },
       { tag: 'script', attrs: { type: 'application/ld+json' }, content: jsonLd },
     ],
   }}
-  headings={headings}
 >
-  <div class="ox-post-header">
-    <a class="ox-post-back" href={`${base}/blog/`}>
-      <span aria-hidden="true">←</span> Back to Blog
-    </a>
+  <div class="ox-post-shell">
+    <header class="ox-post-hero not-content">
+      <a class="ox-post-back" href={`${base}/blog/`}>
+        <span aria-hidden="true">←</span> All articles
+      </a>
 
-    <div class="ox-post-meta">
-      <time datetime={post.data.date.toISOString()}>{formattedDate}</time>
-      <span aria-hidden="true">·</span>
-      <span>{post.data.author}</span>
-      {post.data.readTime && (
-        <>
-          <span aria-hidden="true">·</span>
-          <span>{post.data.readTime}</span>
-        </>
+      <div class="ox-post-meta">
+        <time datetime={post.data.date.toISOString()}>{formattedDate}</time>
+        <span aria-hidden="true">·</span>
+        <span>{post.data.author}</span>
+        {post.data.readTime && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{post.data.readTime}</span>
+          </>
+        )}
+      </div>
+
+      <h1 class="ox-post-title">{post.data.title}</h1>
+      <p class="ox-post-lede">{post.data.description}</p>
+
+      {post.data.tags.length > 0 && (
+        <div class="ox-post-tags">
+          {post.data.tags.map((tag) => (
+            <span class="ox-post-tag">{tag}</span>
+          ))}
+        </div>
+      )}
+    </header>
+
+    <div class="ox-post-layout">
+      <article class="ox-post-body sl-markdown-content">
+        <Content />
+      </article>
+
+      {tocHeadings.length > 0 && (
+        <aside class="ox-post-toc not-content" aria-label="On this page">
+          <div class="ox-toc-inner">
+            <p class="ox-toc-label">On this page</p>
+            <ul>
+              {tocHeadings.map((h) => (
+                <li class:list={[`depth-${h.depth}`]}>
+                  <a href={`#${h.slug}`}>{h.text}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
       )}
     </div>
 
-    {post.data.tags.length > 0 && (
-      <div class="ox-post-tags">
-        {post.data.tags.map((tag) => (
-          <span class="ox-post-tag">{tag}</span>
-        ))}
+    <aside class="ox-post-cta not-content">
+      <div>
+        <h3>Want to go deeper?</h3>
+        <p>
+          Explore the wire protocol spec, run the local virtual target with zero emulators, or
+          check out the source on GitHub.
+        </p>
       </div>
-    )}
+      <div class="ox-post-cta-actions">
+        <a class="ox-cta-primary" href={`${base}/getting-started/installation/`}>Get Started</a>
+        <a class="ox-cta-secondary" href={`${base}/blog/`}>Back to Blog</a>
+      </div>
+    </aside>
   </div>
-
-  <article class="ox-post-body">
-    <Content />
-  </article>
-
-  <aside class="ox-post-cta">
-    <div>
-      <h3>Want to go deeper?</h3>
-      <p>
-        Explore the wire protocol specification, run the local virtual target with zero emulators, or
-        star oxium on GitHub.
-      </p>
-    </div>
-    <div class="ox-post-cta-actions">
-      <a class="ox-cta-primary" href={`${base}/getting-started/installation/`}>Get Started</a>
-      <a class="ox-cta-secondary" href={`${base}/blog/`}>All Posts</a>
-    </div>
-  </aside>
 </StarlightPage>
 
 <style>
-  .ox-post-header {
+  /* Suppress default Starlight splash title when our editorial header renders */
+  :global(.hero:has(+ * .ox-post-shell)),
+  :global(.content-panel:has(.ox-post-shell) .sl-container > h1) {
+    display: none;
+  }
+
+  .ox-post-shell {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+  }
+
+  .ox-post-hero {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
-    padding-bottom: 1.5rem;
-    margin-bottom: 2rem;
+    gap: 0.9rem;
+    padding-bottom: 2rem;
+    margin-bottom: 2.5rem;
     border-bottom: 1px solid var(--ox-border);
   }
 
@@ -136,10 +171,30 @@ const jsonLd = JSON.stringify({
     color: var(--ox-ink-dim);
   }
 
+  .ox-post-title {
+    margin: 0;
+    font-family: var(--ox-font-display);
+    font-size: clamp(1.9rem, 3.8vw, 2.75rem);
+    font-weight: 700;
+    line-height: 1.14;
+    letter-spacing: -0.025em;
+    color: var(--ox-ink);
+    max-width: 28ch;
+  }
+
+  .ox-post-lede {
+    margin: 0;
+    font-size: 1.08rem;
+    line-height: 1.62;
+    color: var(--ox-ink-muted);
+    max-width: 68ch;
+  }
+
   .ox-post-tags {
     display: flex;
     flex-wrap: wrap;
     gap: 0.45rem;
+    padding-top: 0.25rem;
   }
 
   .ox-post-tag {
@@ -152,14 +207,79 @@ const jsonLd = JSON.stringify({
     background: var(--ox-surface-2);
   }
 
+  .ox-post-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3rem;
+    align-items: start;
+  }
+
+  @media (min-width: 64rem) {
+    .ox-post-layout {
+      grid-template-columns: minmax(0, 1fr) 15rem;
+    }
+  }
+
   .ox-post-body {
     max-width: 72ch;
+    min-width: 0;
+  }
+
+  .ox-post-toc {
+    display: none;
+  }
+
+  @media (min-width: 64rem) {
+    .ox-post-toc {
+      display: block;
+      position: sticky;
+      top: 5.25rem;
+    }
+  }
+
+  .ox-toc-inner {
+    border-left: 1px solid var(--ox-border);
+    padding-left: 1rem;
+  }
+
+  .ox-toc-label {
+    margin: 0 0 0.75rem;
+    font-family: var(--ox-font-mono);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--ox-ink-dim);
+  }
+
+  .ox-post-toc ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+
+  .ox-post-toc li.depth-3 {
+    padding-left: 0.75rem;
+  }
+
+  .ox-post-toc a {
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--ox-ink-muted);
+    text-decoration: none;
+  }
+
+  .ox-post-toc a:hover {
+    color: var(--ox-accent-bright);
   }
 
   .ox-post-cta {
-    margin-top: 3rem;
-    padding: 1.4rem 1.6rem;
-    border-radius: 0.95rem;
+    margin-top: 3.5rem;
+    padding: 1.5rem 1.75rem;
+    border-radius: 1rem;
     border: 1px solid var(--ox-accent-line);
     background:
       radial-gradient(420px 180px at 100% 0%, rgba(201, 68, 32, 0.1), transparent 70%),
@@ -182,7 +302,7 @@ const jsonLd = JSON.stringify({
     margin: 0;
     font-size: 0.92rem;
     color: var(--ox-ink-muted);
-    max-width: 50ch;
+    max-width: 52ch;
   }
 
   .ox-post-cta-actions {
