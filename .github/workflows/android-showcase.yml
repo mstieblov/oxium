@@ -131,7 +131,7 @@ jobs:
             adb shell getprop sys.boot_completed
             cd "$SHOWCASE_DIR"
             oxium doctor
-            oxium run --runner pytest -- --oxium-target android -v
+            oxium run --runner pytest -- --oxium-target android -v tests
             oxium report --dir reports
 
       - name: Upload Showcase Debug APK & Oxium Flight Reports

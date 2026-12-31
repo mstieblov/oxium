@@ -95,41 +95,42 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Build OxiumShowcase for iOS Simulator
+      - name: Build OxiumShowcase & boot iOS Simulator
         working-directory: examples/ios-showcase
         env:
-          SIM_DEVICE: ${{ inputs.simulator_device || 'iPhone 16' }}
-        run: |
-          xcodebuild \
-            -project OxiumShowcase.xcodeproj \
-            -scheme OxiumShowcase \
-            -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,name=${SIM_DEVICE}" \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
-      - name: Boot iOS Simulator & run Oxium doctor
-        env:
-          SIM_DEVICE: ${{ inputs.simulator_device || 'iPhone 16' }}
+          SIM_DEVICE: ${{ inputs.simulator_device || '' }}
         run: |
           set -euo pipefail
           UDID="$(xcrun simctl list devices available -j | python3 -c '
           import json, os, sys
-          target = os.environ["SIM_DEVICE"]
+          preferred = os.environ.get("SIM_DEVICE", "").strip()
           data = json.load(sys.stdin)
-          for runtime, devs in data.get("devices", {}).items():
+          candidates = []
+          for runtime, devs in sorted(data.get("devices", {}).items(), reverse=True):
               if "iOS" not in runtime:
                   continue
               for d in devs:
-                  if d.get("name") == target and d.get("isAvailable"):
-                      print(d["udid"])
-                      sys.exit(0)
+                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
+                      if preferred and d.get("name") == preferred:
+                          print(d["udid"])
+                          sys.exit(0)
+                      candidates.append(d["udid"])
+          if candidates:
+              print(candidates[0])
+              sys.exit(0)
           sys.exit(1)
           ')"
+          echo "Using iOS Simulator UDID: $UDID"
+          xcodebuild \
+            -project OxiumShowcase.xcodeproj \
+            -scheme OxiumShowcase \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${UDID}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          cd "$SHOWCASE_DIR"
           oxium doctor
 
       - name: Upload iOS Simulator build logs & Oxium reports
