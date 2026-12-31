@@ -339,8 +339,7 @@ impl IosDeviceManager {
         remote_rel_path: &str,
     ) -> Result<(), IosError> {
         let container = self.get_app_data_container(udid, bundle_id).await?;
-        let rel = remote_rel_path.trim_start_matches('/');
-        let dest = container.join(rel);
+        let dest = resolve_container_rel_path(&container, remote_rel_path)?;
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -357,8 +356,7 @@ impl IosDeviceManager {
         local_path: &Path,
     ) -> Result<(), IosError> {
         let container = self.get_app_data_container(udid, bundle_id).await?;
-        let rel = remote_rel_path.trim_start_matches('/');
-        let src = container.join(rel);
+        let src = resolve_container_rel_path(&container, remote_rel_path)?;
         if let Some(parent) = local_path.parent()
             && !parent.as_os_str().is_empty()
         {
@@ -981,6 +979,52 @@ pub fn parse_devicectl_devices_json(json_bytes: &[u8]) -> Result<Vec<IosPhysical
     Ok(devices)
 }
 
+/// Safely resolves a relative path inside an iOS Simulator app container,
+/// rejecting NUL bytes, `..` traversal components, and symlink escapes.
+fn resolve_container_rel_path(container: &Path, remote_rel_path: &str) -> Result<PathBuf, IosError> {
+    use std::path::Component;
+
+    if remote_rel_path.is_empty() || remote_rel_path.contains('\0') {
+        return Err(IosError::SimctlFailed(
+            "remote_path must be non-empty and must not contain NUL bytes".to_owned(),
+        ));
+    }
+    let rel_str = remote_rel_path.trim_start_matches('/');
+    let rel = Path::new(rel_str);
+    let mut normalized = PathBuf::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(part) => normalized.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(IosError::SimctlFailed(format!(
+                    "remote_path '{remote_rel_path}' escapes the iOS app data container"
+                )));
+            }
+        }
+    }
+    if normalized.as_os_str().is_empty() {
+        return Err(IosError::SimctlFailed(format!(
+            "invalid remote_path '{remote_rel_path}'"
+        )));
+    }
+    let joined = container.join(&normalized);
+    if container.exists() {
+        let canon_container = std::fs::canonicalize(container)?;
+        if joined.exists() {
+            let canon_joined = std::fs::canonicalize(&joined)?;
+            if !canon_joined.starts_with(&canon_container) {
+                return Err(IosError::SimctlFailed(format!(
+                    "remote_path '{remote_rel_path}' escapes the iOS app data container via symlink"
+                )));
+            }
+            return Ok(canon_joined);
+        }
+        return Ok(canon_container.join(normalized));
+    }
+    Ok(joined)
+}
+
 #[cfg(test)]
 mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1367,5 +1411,21 @@ mod tests {
             serde_json::from_slice(&r3.decode_payload().unwrap()).unwrap();
         assert!(act_resp.ok);
         assert_eq!(act_resp.settled_frames, 3);
+    }
+
+    #[test]
+    fn resolve_container_rel_path_blocks_traversal() {
+        let base = std::env::temp_dir().join("oxium_ios_container_test");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("Documents")).unwrap();
+
+        let ok = resolve_container_rel_path(&base, "Documents/file.txt").unwrap();
+        assert!(ok.ends_with("Documents/file.txt"));
+
+        assert!(resolve_container_rel_path(&base, "../etc/passwd").is_err());
+        assert!(resolve_container_rel_path(&base, "Documents/../../etc/passwd").is_err());
+        assert!(resolve_container_rel_path(&base, "a\0b").is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

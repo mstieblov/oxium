@@ -4,16 +4,20 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use oxium_adb::AdbClient;
 use oxium_core::{OxiumConfig, OxiumSession, TargetDevice};
+use oxium_ios::IosDeviceManager;
 use oxium_netmock::{
-    NetworkConditions, NetworkMode, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
+    GraphQlMatcher, GrpcMatcher, GrpcResponseDef, GrpcServerCommand, NetworkConditions,
+    NetworkMode, ValueMatcher, WireMockMapping, WireMockRequestPattern, WireMockResponseDef,
     WsServerCommand,
 };
 use oxium_protocol::{
     AccessibilityEventFilter, AtomicAction, ClipboardActionKind, DeviceOrientation,
     ExpectCondition, FocusKind, FrameStatsRequest, GlobalActionKind, ImeAction, NONE_IDX,
-    NodeActionKind, PointerGestureStroke, RecordedTouchEvent, RotationCommand, Selector,
-    ServiceConfigRequest, UiArenaSnapshot, UiRole, WindowLayer, synthesize_resilient_selector,
+    NetworkExpectation, NodeActionKind, PointerGestureStroke, RecordedTouchEvent, RotationCommand,
+    Selector, ServiceConfigRequest, UiArenaSnapshot, UiRole, WindowLayer,
+    synthesize_resilient_selector,
 };
 use oxium_recorder::{CausalRecorder, SpecLanguage};
 use serde::{Deserialize, Serialize};
@@ -24,25 +28,38 @@ use tokio::io::{
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 const MAX_RPC_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const MAX_HEADER_LINE_BYTES: usize = 16 * 1024;
 const MAX_BATCH_STEPS: usize = 100;
 const MAX_VERIFIED_STEPS: usize = 500;
+const MAX_STUB_SEQUENCE_LEN: usize = 64;
+const MAX_GESTURE_STROKES: usize = 10;
+const MAX_GESTURE_POINTS_PER_STROKE: usize = 500;
+const MAX_TIMEOUT_MS: u64 = 120_000;
+const MAX_NETWORK_LIMIT: usize = 500;
+const MAX_BODY_BYTES_CAP: usize = 1024 * 1024;
 const SENSITIVE_BODY_KEYS: &[&str] = &[
-    "access_token",
-    "refresh_token",
-    "id_token",
+    "accesstoken",
+    "refreshtoken",
+    "idtoken",
     "token",
     "password",
     "passwd",
+    "passcode",
     "secret",
-    "client_secret",
-    "api_key",
+    "clientsecret",
     "apikey",
+    "xapikey",
     "authorization",
+    "auth",
+    "bearer",
     "cookie",
-    "set-cookie",
-    "private_key",
-    "session_id",
+    "setcookie",
+    "privatekey",
+    "sessionid",
     "jwt",
+    "otp",
+    "pin",
+    "cvv",
 ];
 
 #[derive(Debug, Deserialize)]
@@ -74,12 +91,12 @@ struct JsonRpcErrorObj {
 /// Tool exposure profile controlling which tools appear in `tools/list`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum McpProfile {
-    /// Expose all 17 MCP tools (default, preserves full parity).
+    /// Expose all 21 MCP tools (default, preserves full parity).
     #[default]
     All,
     /// Expose the 13 core UI/network authoring tools (omits device-control,
-    /// network throttling, WebSocket mock, and visual baseline diff tools to
-    /// shrink per-turn schema overhead).
+    /// network throttling, WebSocket/gRPC mock, device discovery, network expect,
+    /// recording control, and visual baseline diff tools to shrink per-turn schema overhead).
     Core,
 }
 
@@ -100,6 +117,10 @@ impl McpProfile {
                     | "oxium_network_conditions"
                     | "oxium_ws_control"
                     | "oxium_compare_screenshot"
+                    | "oxium_list_devices"
+                    | "oxium_network_expect"
+                    | "oxium_grpc_control"
+                    | "oxium_record_control"
             ),
         }
     }
@@ -191,7 +212,7 @@ impl OxiumMcpServer {
             let Some(raw_line) = read_bounded_line(&mut reader, MAX_RPC_FRAME_BYTES).await? else {
                 break;
             };
-            if raw_line.is_none() {
+            let Some(line_str) = raw_line else {
                 let err_reply = JsonRpcResponse {
                     jsonrpc: "2.0",
                     id: Value::Null,
@@ -208,43 +229,61 @@ impl OxiumMcpServer {
                 writer.write_all(b"\n").await?;
                 writer.flush().await?;
                 continue;
-            }
-            line = match raw_line {
-                Some(s) => s,
-                None => continue,
             };
+            line = line_str;
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
 
             // Support both standard MCP newline-delimited JSON-RPC and LSP-style `Content-Length:` header framing
+            let mut fatal_framing_error = false;
             let (use_content_length, payload_result): (bool, Result<String, String>) =
                 if let Some((hdr_name, hdr_val)) = trimmed.split_once(':')
                     && hdr_name.trim().eq_ignore_ascii_case("content-length")
                 {
                     match hdr_val.trim().parse::<usize>() {
                         Ok(content_len) if content_len <= MAX_RPC_FRAME_BYTES => {
-                            let mut hdr_line = String::new();
+                            let mut hdr_ok = true;
                             loop {
-                                hdr_line.clear();
-                                let hn = reader.read_line(&mut hdr_line).await?;
-                                if hn == 0 || hdr_line.trim().is_empty() {
-                                    break;
+                                match read_bounded_line(&mut reader, MAX_HEADER_LINE_BYTES).await? {
+                                    Some(Some(hdr_line)) => {
+                                        if hdr_line.trim().is_empty() {
+                                            break;
+                                        }
+                                    }
+                                    Some(None) => {
+                                        hdr_ok = false;
+                                        fatal_framing_error = true;
+                                        break;
+                                    }
+                                    None => break,
                                 }
                             }
-                            let mut body = vec![0u8; content_len];
-                            reader.read_exact(&mut body).await?;
+                            if hdr_ok {
+                                let mut body = vec![0u8; content_len];
+                                reader.read_exact(&mut body).await?;
+                                (
+                                    true,
+                                    String::from_utf8(body)
+                                        .map_err(|e| format!("Invalid UTF-8 payload: {e}")),
+                                )
+                            } else {
+                                (
+                                    true,
+                                    Err(format!(
+                                        "Header line exceeds maximum size ({MAX_HEADER_LINE_BYTES} bytes)"
+                                    )),
+                                )
+                            }
+                        }
+                        _ => {
+                            fatal_framing_error = true;
                             (
                                 true,
-                                String::from_utf8(body)
-                                    .map_err(|e| format!("Invalid UTF-8 payload: {e}")),
+                                Err(format!("Invalid Content-Length header: '{trimmed}'")),
                             )
                         }
-                        _ => (
-                            true,
-                            Err(format!("Invalid Content-Length header: '{trimmed}'")),
-                        ),
                     }
                 } else {
                     (false, Ok(trimmed.to_owned()))
@@ -277,6 +316,9 @@ impl OxiumMcpServer {
                 }
                 writer.flush().await?;
             }
+            if fatal_framing_error {
+                break;
+            }
         }
         Ok(())
     }
@@ -300,7 +342,13 @@ impl OxiumMcpServer {
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": mcp_tool_schemas_for_options(self.profile, self.read_only) })),
-            "tools/call" => Ok(self.dispatch_tool_call(&req.params).await),
+            "tools/call" => {
+                if !req.params.get("name").is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty())) {
+                    Err((-32602, "tools/call requires non-empty string 'params.name'".to_owned()))
+                } else {
+                    Ok(self.dispatch_tool_call(&req.params).await)
+                }
+            }
             "resources/list" => Ok(json!({
                 "resources": [
                     {
@@ -493,7 +541,11 @@ impl OxiumMcpServer {
                     "virtual" | "loopback" => TargetDevice::VirtualLoopback,
                     "android" => TargetDevice::Android {
                         serial: args["device"].as_str().map(str::to_owned),
-                        abstract_socket: "oxium_agent".into(),
+                        abstract_socket: args["abstract_socket"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("oxium_agent")
+                            .to_owned(),
                     },
                     "ios" => {
                         let addr = args["device"]
@@ -538,9 +590,19 @@ impl OxiumMcpServer {
 
             "oxium_inspect_ui" => {
                 let opts = UiDigestOptions::from_args(args);
+                let display_id = args["display_id"]
+                    .as_i64()
+                    .map(|v| i32::try_from(v).map_err(|_| "display_id must fit in i32".to_owned()))
+                    .transpose()?;
                 let arena = {
                     let sess = self.ensure_session().await?;
-                    sess.capture_arena().await.map_err(|e| e.to_string())?
+                    if let Some(did) = display_id {
+                        sess.capture_arena_for_display(did)
+                            .await
+                            .map_err(|e| e.to_string())?
+                    } else {
+                        sess.capture_arena().await.map_err(|e| e.to_string())?
+                    }
                 };
                 let digest = self.build_and_cache_ui_digest(&arena, &opts);
                 Ok(vec![json!({
@@ -649,10 +711,15 @@ impl OxiumMcpServer {
 
                 let mut payload = json!({
                     "mode": sess.store().mode(),
+                    "in_flight_count": sess.store().in_flight_count(),
+                    "in_flight_urls": sess.store().in_flight_urls(),
                     "exchange_count": exchanges.len(),
                     "total_exchanges": total_exchanges,
                     "exchanges": exchanges,
                 });
+                if let Some(stub_id) = args["stub_id"].as_str().filter(|s| !s.is_empty()) {
+                    payload["stub_call_count"] = json!(sess.store().stub_call_count(stub_id));
+                }
                 if opts.include_ws {
                     let all_ws = sess.store().ws_hub().captured_frames();
                     let total_ws = all_ws.len();
@@ -672,6 +739,23 @@ impl OxiumMcpServer {
                     payload["ws_frame_count"] = json!(ws_frames.len());
                     payload["total_ws_frames"] = json!(total_ws);
                     payload["ws_frames"] = json!(ws_frames);
+                }
+                if args["include_grpc"].as_bool().unwrap_or(false) {
+                    let all_grpc = sess.store().grpc_hub().captured_frames();
+                    let total_grpc = all_grpc.len();
+                    let grpc_frames: Vec<Value> = {
+                        let iter = if let Some(limit) = opts.limit {
+                            all_grpc.into_iter().rev().take(limit).rev().collect::<Vec<_>>()
+                        } else {
+                            all_grpc
+                        };
+                        iter.into_iter()
+                            .map(|f| serde_json::to_value(f).unwrap_or(Value::Null))
+                            .collect()
+                    };
+                    payload["grpc_frame_count"] = json!(grpc_frames.len());
+                    payload["total_grpc_frames"] = json!(total_grpc);
+                    payload["grpc_frames"] = json!(grpc_frames);
                 }
                 Ok(vec![json!({
                     "type": "text",
@@ -728,6 +812,74 @@ impl OxiumMcpServer {
                             "text": "{\"pushed\":true}"
                         })])
                     }
+                    "push_binary" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .ws_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown channel_id '{cid}'"))?;
+                        let b64 = args["base64"]
+                            .as_str()
+                            .ok_or_else(|| "push_binary requires 'base64'".to_owned())?;
+                        let bytes = BASE64
+                            .decode(b64)
+                            .map_err(|e| format!("invalid base64 payload: {e}"))?;
+                        ch.push_command(WsServerCommand::Binary(bytes));
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"pushed\":true}"
+                        })])
+                    }
+                    "add_auto_reply" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .ws_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown channel_id '{cid}'"))?;
+                        let when_sub = args["auto_reply_when"]
+                            .as_str()
+                            .ok_or_else(|| "add_auto_reply requires 'auto_reply_when'".to_owned())?;
+                        let reply_txt = args["auto_reply_payload"]
+                            .as_str()
+                            .ok_or_else(|| "add_auto_reply requires 'auto_reply_payload'".to_owned())?;
+                        ch.add_auto_reply(when_sub.to_owned(), reply_txt.to_owned());
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"ok\":true}"
+                        })])
+                    }
+                    "status" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .ws_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown channel_id '{cid}'"))?;
+                        let received: Vec<String> = ch
+                            .received_texts()
+                            .into_iter()
+                            .map(|t| redact_body_string(&t))
+                            .collect();
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "channel_id": ch.id,
+                                "url_path": ch.url_path,
+                                "active_connections": ch.active_connections(),
+                                "total_connections": ch.total_connections(),
+                                "closed_connections": ch.closed_connections(),
+                                "received_texts": received,
+                            }))?
+                        })])
+                    }
                     "close" => {
                         let cid = args["channel_id"]
                             .as_str()
@@ -750,48 +902,149 @@ impl OxiumMcpServer {
             "oxium_network_stub" => {
                 let sess = self.ensure_session().await?;
                 let method = args["method"].as_str().unwrap_or("GET").to_uppercase();
-                let url_path = args["url_path"]
-                    .as_str()
-                    .ok_or_else(|| "missing 'url_path'".to_owned())?
-                    .to_owned();
+                let url_path = args["url_path"].as_str().map(str::to_owned);
+                let url = args["url"].as_str().map(str::to_owned);
+                let url_pattern = args["url_pattern"].as_str().map(str::to_owned);
+                let url_path_pattern = args["url_path_pattern"].as_str().map(str::to_owned);
+                if url_path.is_none()
+                    && url.is_none()
+                    && url_pattern.is_none()
+                    && url_path_pattern.is_none()
+                    && args.get("grpc").is_none()
+                    && args.get("graphql").is_none()
+                {
+                    return Err(
+                        "oxium_network_stub requires at least one of 'url_path', 'url', 'url_pattern', 'url_path_pattern', 'graphql', or 'grpc'"
+                            .to_owned(),
+                    );
+                }
                 let host = args["host"].as_str().map(str::to_owned);
+                let priority = args["priority"]
+                    .as_u64()
+                    .map(|p| u32::try_from(p).map_err(|_| "priority must fit in u32".to_owned()))
+                    .transpose()?
+                    .unwrap_or(1);
+
+                let parse_status = |val: Option<&Value>| -> Result<u16, String> {
+                    let s = val.and_then(Value::as_u64).unwrap_or(200);
+                    if !(100..=599).contains(&s) {
+                        return Err(format!("HTTP status {s} must be in 100..=599"));
+                    }
+                    Ok(s as u16)
+                };
+
+                let parse_response_def = |obj: &Value| -> Result<WireMockResponseDef, String> {
+                    let headers = if let Some(h) = obj.get("headers").filter(|v| !v.is_null()) {
+                        serde_json::from_value(h.clone())
+                            .map_err(|e| format!("invalid response 'headers': {e}"))?
+                    } else {
+                        std::collections::HashMap::new()
+                    };
+                    let grpc: Option<GrpcResponseDef> =
+                        if let Some(g) = obj.get("grpc").filter(|v| !v.is_null()) {
+                            Some(
+                                serde_json::from_value(g.clone())
+                                    .map_err(|e| format!("invalid response 'grpc': {e}"))?,
+                            )
+                        } else {
+                            None
+                        };
+                    Ok(WireMockResponseDef {
+                        status: parse_status(obj.get("status"))?,
+                        headers,
+                        json_body: obj.get("json_body").filter(|v| !v.is_null()).cloned(),
+                        body: obj["body"].as_str().map(str::to_owned),
+                        body_file_name: obj["body_file_name"].as_str().map(str::to_owned),
+                        fixed_delay_milliseconds: obj["delay_ms"]
+                            .as_u64()
+                            .unwrap_or(0)
+                            .min(MAX_TIMEOUT_MS),
+                        grpc,
+                    })
+                };
 
                 let mut sequence = Vec::new();
                 if let Some(seq_arr) = args["sequence"].as_array() {
+                    if seq_arr.len() > MAX_STUB_SEQUENCE_LEN {
+                        return Err(format!(
+                            "oxium_network_stub 'sequence' exceeds maximum of {MAX_STUB_SEQUENCE_LEN} entries"
+                        ));
+                    }
                     for item in seq_arr {
-                        sequence.push(WireMockResponseDef {
-                            status: item["status"].as_u64().unwrap_or(200) as u16,
-                            json_body: item.get("json_body").filter(|v| !v.is_null()).cloned(),
-                            body: item["body"].as_str().map(str::to_owned),
-                            fixed_delay_milliseconds: item["delay_ms"].as_u64().unwrap_or(0),
-                            ..Default::default()
-                        });
+                        sequence.push(parse_response_def(item)?);
                     }
                 }
 
                 let primary = if !sequence.is_empty() {
                     sequence[0].clone()
                 } else {
-                    WireMockResponseDef {
-                        status: args["status"].as_u64().unwrap_or(200) as u16,
-                        json_body: args.get("json_body").filter(|v| !v.is_null()).cloned(),
-                        body: args["body"].as_str().map(str::to_owned),
-                        fixed_delay_milliseconds: args["delay_ms"].as_u64().unwrap_or(0),
-                        ..Default::default()
-                    }
+                    parse_response_def(args)?
                 };
+
+                let headers = if let Some(h) = args.get("headers").filter(|v| !v.is_null()) {
+                    serde_json::from_value(h.clone())
+                        .map_err(|e| format!("invalid request 'headers' matchers: {e}"))?
+                } else {
+                    std::collections::HashMap::new()
+                };
+                let query_parameters =
+                    if let Some(q) = args.get("query_parameters").filter(|v| !v.is_null()) {
+                        serde_json::from_value(q.clone())
+                            .map_err(|e| format!("invalid 'query_parameters' matchers: {e}"))?
+                    } else {
+                        std::collections::HashMap::new()
+                    };
+                let body_patterns: Vec<ValueMatcher> =
+                    if let Some(bp) = args.get("body_patterns").filter(|v| !v.is_null()) {
+                        serde_json::from_value(bp.clone())
+                            .map_err(|e| format!("invalid 'body_patterns': {e}"))?
+                    } else {
+                        Vec::new()
+                    };
+                let graphql: Option<GraphQlMatcher> =
+                    if let Some(gql) = args.get("graphql").filter(|v| !v.is_null()) {
+                        Some(
+                            serde_json::from_value(gql.clone())
+                                .map_err(|e| format!("invalid 'graphql' matcher: {e}"))?,
+                        )
+                    } else {
+                        None
+                    };
+                let grpc: Option<GrpcMatcher> =
+                    if let Some(g) = args.get("grpc").filter(|v| !v.is_null()) {
+                        Some(
+                            serde_json::from_value(g.clone())
+                                .map_err(|e| format!("invalid 'grpc' matcher: {e}"))?,
+                        )
+                    } else {
+                        None
+                    };
+
+                let display_path = url_path
+                    .clone()
+                    .or_else(|| url.clone())
+                    .or_else(|| url_path_pattern.clone())
+                    .or_else(|| url_pattern.clone())
+                    .unwrap_or_else(|| "*".to_owned());
 
                 let stub_id = sess
                     .store()
                     .register_dynamic_stub(WireMockMapping {
                         id: args["id"].as_str().map(str::to_owned),
-                        name: Some(format!("MCP Agent Stub {method} {url_path}")),
-                        priority: 1,
+                        name: Some(format!("MCP Agent Stub {method} {display_path}")),
+                        priority,
                         request: WireMockRequestPattern {
                             method: Some(method.clone()),
                             host,
-                            url_path: Some(url_path.clone()),
-                            ..Default::default()
+                            url,
+                            url_pattern,
+                            url_path,
+                            url_path_pattern,
+                            headers,
+                            query_parameters,
+                            body_patterns,
+                            graphql,
+                            grpc,
                         },
                         response: primary,
                         response_sequence: if sequence.len() > 1 {
@@ -807,7 +1060,7 @@ impl OxiumMcpServer {
                     "text": json_text(&json!({
                         "registered_stub_id": stub_id,
                         "method": method,
-                        "url_path": url_path
+                        "url_path": display_path
                     }))?
                 })])
             }
@@ -905,9 +1158,25 @@ impl OxiumMcpServer {
                 let mut payload = json!({ "ok": true, "op": op });
                 match op {
                     "launch" => {
-                        sess.launch_app(args["app_id"].as_str())
-                            .await
-                            .map_err(|e| e.to_string())?;
+                        if let Some(launch_args_val) = args.get("args").filter(|v| !v.is_null()) {
+                            let launch_args: Vec<String> = launch_args_val
+                                .as_array()
+                                .ok_or_else(|| "launch 'args' must be an array of strings".to_owned())?
+                                .iter()
+                                .map(|v| {
+                                    v.as_str()
+                                        .map(str::to_owned)
+                                        .ok_or_else(|| "launch 'args' entries must be strings".to_owned())
+                                })
+                                .collect::<Result<Vec<_>, _>>()?;
+                            sess.launch_app_with_args(args["app_id"].as_str(), Some(&launch_args))
+                                .await
+                                .map_err(|e| e.to_string())?;
+                        } else {
+                            sess.launch_app(args["app_id"].as_str())
+                                .await
+                                .map_err(|e| e.to_string())?;
+                        }
                     }
                     "terminate" => {
                         sess.terminate_app(args["app_id"].as_str())
@@ -1045,6 +1314,9 @@ impl OxiumMcpServer {
                         let scale = args["scale"]
                             .as_f64()
                             .ok_or_else(|| "set_font_scale requires numeric 'scale'".to_owned())?;
+                        if !scale.is_finite() || !(0.25..=5.0).contains(&scale) {
+                            return Err("set_font_scale 'scale' must be finite and within 0.25..=5.0".to_owned());
+                        }
                         sess.set_font_scale(scale as f32)
                             .await
                             .map_err(|e| e.to_string())?;
@@ -1068,6 +1340,12 @@ impl OxiumMcpServer {
                         let lon = args["lon"]
                             .as_f64()
                             .ok_or_else(|| "set_location requires numeric 'lon'".to_owned())?;
+                        if !lat.is_finite() || !(-90.0..=90.0).contains(&lat) {
+                            return Err("set_location 'lat' must be finite and within -90..=90".to_owned());
+                        }
+                        if !lon.is_finite() || !(-180.0..=180.0).contains(&lon) {
+                            return Err("set_location 'lon' must be finite and within -180..=180".to_owned());
+                        }
                         sess.set_location(lat, lon)
                             .await
                             .map_err(|e| e.to_string())?;
@@ -1235,8 +1513,8 @@ impl OxiumMcpServer {
                         payload["config"] = result;
                     }
                     "wait_for_idle" => {
-                        let idle_ms = args["idle_timeout_ms"].as_u64().unwrap_or(250);
-                        let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(5_000);
+                        let idle_ms = args["idle_timeout_ms"].as_u64().unwrap_or(250).min(MAX_TIMEOUT_MS);
+                        let timeout_ms = args["timeout_ms"].as_u64().unwrap_or(5_000).min(MAX_TIMEOUT_MS);
                         let ok = sess
                             .wait_for_idle(idle_ms, timeout_ms)
                             .await
@@ -1260,6 +1538,14 @@ impl OxiumMcpServer {
                                 "frame_stats requires 'stats_op' (get_animation | clear_animation | get_content | clear_content)".to_owned()
                             })?
                             .to_owned();
+                        if !matches!(
+                            stats_op.as_str(),
+                            "get_animation" | "clear_animation" | "get_content" | "clear_content"
+                        ) {
+                            return Err(format!(
+                                "invalid frame_stats 'stats_op' '{stats_op}' (use get_animation | clear_animation | get_content | clear_content)"
+                            ));
+                        }
                         let window_id = args["window_id"]
                             .as_i64()
                             .map(|v| i32::try_from(v).map_err(|_| "window_id must fit in i32".to_owned()))
@@ -1341,6 +1627,17 @@ impl OxiumMcpServer {
                             .await
                             .map_err(|e| e.to_string())?;
                     }
+                    "agent_logcat_tail" => {
+                        let serial = args["device"]
+                            .as_str()
+                            .unwrap_or_else(|| sess.handshake().device_id.as_str())
+                            .to_owned();
+                        let max_lines = args["max_lines"].as_u64().unwrap_or(50).min(500) as usize;
+                        let adb = AdbClient::default();
+                        let logs = adb.agent_logcat_tail(&serial, max_lines).await.unwrap_or_default();
+                        payload["device"] = json!(serial);
+                        payload["logs"] = json!(redact_body_string(&logs));
+                    }
                     other => {
                         return Err(format!("unsupported oxium_device_control op '{other}'"));
                     }
@@ -1353,13 +1650,19 @@ impl OxiumMcpServer {
 
             "oxium_network_conditions" => {
                 let op = args["op"].as_str().unwrap_or("set");
+                let ws_root = self.workspace_root.clone();
                 let sess = self.ensure_session().await?;
                 match op {
                     "get" => {
                         let cond = sess.network_conditions();
                         Ok(vec![json!({
                             "type": "text",
-                            "text": serde_json::to_string(&cond).map_err(|e| e.to_string())?
+                            "text": json_text(&json!({
+                                "mode": sess.store().mode(),
+                                "conditions": cond,
+                                "passthrough_hosts": sess.store().passthrough_hosts(),
+                                "idle_ignore_urls": sess.store().idle_ignore_urls(),
+                            }))?
                         })])
                     }
                     "clear" => {
@@ -1373,10 +1676,74 @@ impl OxiumMcpServer {
                             }))?
                         })])
                     }
+                    "set_mode" => {
+                        let mode_str = args["mode"]
+                            .as_str()
+                            .ok_or_else(|| "set_mode requires 'mode' (passthrough|hybrid|hermetic)".to_owned())?;
+                        let mode = match mode_str {
+                            "passthrough" => NetworkMode::Passthrough,
+                            "hybrid" => NetworkMode::Hybrid,
+                            "hermetic" => NetworkMode::Hermetic,
+                            other => return Err(format!("invalid network mode '{other}'")),
+                        };
+                        sess.store().set_mode(mode);
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({ "ok": true, "op": "set_mode", "mode": mode }))?
+                        })])
+                    }
+                    "add_passthrough_host" => {
+                        let host = args["host"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| "add_passthrough_host requires 'host'".to_owned())?;
+                        sess.store().add_passthrough_host(host);
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "ok": true,
+                                "op": "add_passthrough_host",
+                                "passthrough_hosts": sess.store().passthrough_hosts()
+                            }))?
+                        })])
+                    }
+                    "add_idle_ignore_url" => {
+                        let pattern = args["pattern"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| "add_idle_ignore_url requires 'pattern'".to_owned())?;
+                        sess.store().add_idle_ignore_url(pattern);
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "ok": true,
+                                "op": "add_idle_ignore_url",
+                                "idle_ignore_urls": sess.store().idle_ignore_urls()
+                            }))?
+                        })])
+                    }
+                    "load_wiremock_dir" => {
+                        let dir = args["dir"]
+                            .as_str()
+                            .ok_or_else(|| "load_wiremock_dir requires 'dir'".to_owned())?;
+                        let safe_dir = resolve_host_path_with_root(ws_root.as_deref(), dir, false)?;
+                        let loaded = sess
+                            .store()
+                            .load_wiremock_dir(&safe_dir)
+                            .map_err(|e| e.to_string())?;
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "ok": true,
+                                "op": "load_wiremock_dir",
+                                "loaded_count": loaded
+                            }))?
+                        })])
+                    }
                     "set" => {
                         let cond = NetworkConditions {
                             offline: args["offline"].as_bool().unwrap_or(false),
-                            latency_ms: args["latency_ms"].as_u64().unwrap_or(0),
+                            latency_ms: args["latency_ms"].as_u64().unwrap_or(0).min(MAX_TIMEOUT_MS),
                             download_kbps: args["download_kbps"].as_u64().map(|v| v.min(u32::MAX as u64) as u32),
                             upload_kbps: args["upload_kbps"].as_u64().map(|v| v.min(u32::MAX as u64) as u32),
                             packet_loss_percent: args["packet_loss_percent"].as_u64().unwrap_or(0).min(100) as u8,
@@ -1392,7 +1759,7 @@ impl OxiumMcpServer {
                         })])
                     }
                     other => Err(format!(
-                        "unsupported oxium_network_conditions op '{other}' (use set, get, or clear)"
+                        "unsupported oxium_network_conditions op '{other}' (use set, get, clear, set_mode, add_passthrough_host, add_idle_ignore_url, or load_wiremock_dir)"
                     )),
                 }
             }
@@ -1432,6 +1799,250 @@ impl OxiumMcpServer {
                 })])
             }
 
+            "oxium_list_devices" => {
+                let platform = args["platform"].as_str().unwrap_or("all");
+                let mut payload = json!({
+                    "platform_filter": platform,
+                    "virtual": [{ "target": "virtual", "device_id": "virtual-loopback" }],
+                });
+                if matches!(platform, "all" | "android") {
+                    let adb = AdbClient::default();
+                    match adb.list_devices().await {
+                        Ok(devs) => {
+                            payload["android"] = json!(devs.into_iter().map(|d| json!({
+                                "serial": d.serial,
+                                "state": d.state,
+                                "model": d.model,
+                                "product": d.product,
+                            })).collect::<Vec<_>>());
+                        }
+                        Err(e) => {
+                            payload["android"] = json!([]);
+                            payload["android_error"] = json!(e.to_string());
+                        }
+                    }
+                }
+                if matches!(platform, "all" | "ios") {
+                    let ios = IosDeviceManager;
+                    if IosDeviceManager::is_host_supported() {
+                        match ios.list_simulators().await {
+                            Ok(sims) => {
+                                payload["ios_simulators"] =
+                                    serde_json::to_value(sims).unwrap_or(json!([]));
+                            }
+                            Err(e) => {
+                                payload["ios_simulators"] = json!([]);
+                                payload["ios_simulators_error"] = json!(e.to_string());
+                            }
+                        }
+                        match ios.list_physical_devices().await {
+                            Ok(devs) => {
+                                payload["ios_devices"] =
+                                    serde_json::to_value(devs).unwrap_or(json!([]));
+                            }
+                            Err(e) => {
+                                payload["ios_devices"] = json!([]);
+                                payload["ios_devices_error"] = json!(e.to_string());
+                            }
+                        }
+                    } else {
+                        payload["ios_simulators"] = json!([]);
+                        payload["ios_devices"] = json!([]);
+                        payload["ios_supported"] = json!(false);
+                    }
+                }
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": json_text(&payload)?
+                })])
+            }
+
+            "oxium_network_expect" => {
+                let sess = self.ensure_session().await?;
+                let timeout_ms = args["timeout_ms"].as_u64().map(|t| t.min(MAX_TIMEOUT_MS));
+                if args["op"].as_str() == Some("wait_quiescence")
+                    || args["kind"].as_str() == Some("wait_quiescence")
+                {
+                    let wait_ms = timeout_ms.unwrap_or(3_000);
+                    sess.wait_network_quiescence(wait_ms).await;
+                    return Ok(vec![json!({
+                        "type": "text",
+                        "text": json_text(&json!({
+                            "ok": true,
+                            "op": "wait_quiescence",
+                            "in_flight_count": sess.store().in_flight_count(),
+                        }))?
+                    })]);
+                }
+                let exp_val = args
+                    .get("expectation")
+                    .filter(|v| !v.is_null())
+                    .cloned()
+                    .unwrap_or_else(|| args.clone());
+                let expectation: NetworkExpectation = serde_json::from_value(exp_val)
+                    .map_err(|e| format!("invalid network expectation: {e}"))?;
+                sess.expect_network(expectation, timeout_ms)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(vec![json!({
+                    "type": "text",
+                    "text": "{\"ok\":true}"
+                })])
+            }
+
+            "oxium_grpc_control" => {
+                let sess = self.ensure_session().await?;
+                let op = args["op"].as_str().unwrap_or("register");
+                match op {
+                    "register" => {
+                        let service = args["service"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'service'".to_owned())?
+                            .to_owned();
+                        let method = args["method"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'method'".to_owned())?
+                            .to_owned();
+                        let host = args["host"].as_str().map(str::to_owned);
+                        let ch = sess.store().grpc_hub().register_channel(service, method, host, true);
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "channel_id": ch.id,
+                                "service": ch.service,
+                                "method": ch.method,
+                            }))?
+                        })])
+                    }
+                    "push_base64" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .grpc_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown grpc channel_id '{cid}'"))?;
+                        let b64 = args["base64"]
+                            .as_str()
+                            .ok_or_else(|| "push_base64 requires 'base64'".to_owned())?;
+                        let bytes = BASE64
+                            .decode(b64)
+                            .map_err(|e| format!("invalid base64 payload: {e}"))?;
+                        let cmd = if args["compressed"].as_bool().unwrap_or(false) {
+                            GrpcServerCommand::MessageCompressed(bytes)
+                        } else {
+                            GrpcServerCommand::Message(bytes)
+                        };
+                        ch.push_command(cmd);
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"pushed\":true}"
+                        })])
+                    }
+                    "status" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .grpc_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown grpc channel_id '{cid}'"))?;
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "channel_id": ch.id,
+                                "service": ch.service,
+                                "method": ch.method,
+                                "active_connections": ch.active_connections(),
+                                "total_connections": ch.total_connections(),
+                                "closed_connections": ch.closed_connections(),
+                                "received_count": ch.received_messages().len(),
+                            }))?
+                        })])
+                    }
+                    "close" => {
+                        let cid = args["channel_id"]
+                            .as_str()
+                            .ok_or_else(|| "missing 'channel_id'".to_owned())?;
+                        let ch = sess
+                            .store()
+                            .grpc_hub()
+                            .get_channel(cid)
+                            .ok_or_else(|| format!("unknown grpc channel_id '{cid}'"))?;
+                        ch.push_command(GrpcServerCommand::Close {
+                            status: oxium_netmock::GrpcStatus::Ok,
+                            message: args["message"].as_str().map(str::to_owned),
+                            trailers: Vec::new(),
+                        });
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"closed\":true}"
+                        })])
+                    }
+                    "frames" => {
+                        let limit = args["limit"]
+                            .as_u64()
+                            .map(|v| (v as usize).min(MAX_NETWORK_LIMIT))
+                            .unwrap_or(50);
+                        let all = sess.store().grpc_hub().captured_frames();
+                        let total = all.len();
+                        let frames: Vec<_> = all.into_iter().rev().take(limit).rev().collect();
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "total_frames": total,
+                                "frame_count": frames.len(),
+                                "frames": frames,
+                            }))?
+                        })])
+                    }
+                    other => Err(format!("unknown oxium_grpc_control op '{other}'")),
+                }
+            }
+
+            "oxium_record_control" => {
+                let op = args["op"]
+                    .as_str()
+                    .ok_or_else(|| "missing 'op' parameter (start|stop|take)".to_owned())?;
+                let sess = self.ensure_session().await?;
+                match op {
+                    "start" => {
+                        sess.start_recording().await.map_err(|e| e.to_string())?;
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": "{\"ok\":true,\"op\":\"start\"}"
+                        })])
+                    }
+                    "stop" => {
+                        let events = sess.stop_recording().await.map_err(|e| e.to_string())?;
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "ok": true,
+                                "op": "stop",
+                                "count": events.len(),
+                                "events": events,
+                            }))?
+                        })])
+                    }
+                    "take" => {
+                        let events = sess.take_recorded_touches();
+                        Ok(vec![json!({
+                            "type": "text",
+                            "text": json_text(&json!({
+                                "ok": true,
+                                "op": "take",
+                                "count": events.len(),
+                                "events": events,
+                            }))?
+                        })])
+                    }
+                    other => Err(format!("unsupported oxium_record_control op '{other}' (use start, stop, or take)")),
+                }
+            }
+
             other => Err(format!("unknown tool '{other}'")),
         }
     }
@@ -1468,7 +2079,7 @@ impl OxiumMcpServer {
             }
             _ => parse_tool_selector(args)?,
         };
-        let timeout_ms = args["timeout_ms"].as_u64();
+        let timeout_ms = args["timeout_ms"].as_u64().map(|t| t.min(MAX_TIMEOUT_MS));
         let include_ui = args["include_ui"].as_str().unwrap_or("none");
         let detect_transition = is_navigation_gesture(&action);
 
@@ -1644,13 +2255,18 @@ impl NetworkInspectOptions {
                 .map(|s| s.to_ascii_uppercase()),
             since_mono_ms: args["since_mono_ms"].as_u64(),
             limit: match args.get("limit") {
-                Some(Value::Number(n)) => n.as_u64().map(|v| v as usize),
+                Some(Value::Number(n)) => n
+                    .as_u64()
+                    .map(|v| (v as usize).min(MAX_NETWORK_LIMIT))
+                    .or(Some(50)),
+                Some(Value::Null) | None => Some(50),
                 _ => Some(50),
             },
-            max_body_bytes: args["max_body_bytes"]
-                .as_u64()
-                .map(|v| v as usize)
-                .unwrap_or(4096),
+            max_body_bytes: match args.get("max_body_bytes").and_then(Value::as_u64) {
+                Some(0) => MAX_BODY_BYTES_CAP,
+                Some(n) => (n as usize).min(MAX_BODY_BYTES_CAP),
+                None => 4096,
+            },
             include_ws: args["include_ws"].as_bool().unwrap_or(true),
         }
     }
@@ -1670,6 +2286,8 @@ fn is_read_only_safe_tool(name: &str) -> bool {
             | "oxium_query_element"
             | "oxium_screenshot"
             | "oxium_network_inspect"
+            | "oxium_list_devices"
+            | "oxium_network_expect"
     )
 }
 
@@ -1794,12 +2412,22 @@ fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+fn is_sensitive_key(key: &str) -> bool {
+    let normalized: String = key
+        .chars()
+        .filter(|c| *c != '_' && *c != '-')
+        .flat_map(char::to_lowercase)
+        .collect();
+    SENSITIVE_BODY_KEYS
+        .iter()
+        .any(|s| normalized == *s || normalized.ends_with(s))
+}
+
 fn redact_sensitive_json_fields(value: &mut Value) {
     match value {
         Value::Object(map) => {
             for (k, v) in map.iter_mut() {
-                let lower = k.to_ascii_lowercase();
-                if SENSITIVE_BODY_KEYS.iter().any(|s| lower == *s || lower.ends_with(&format!("_{s}"))) {
+                if is_sensitive_key(k) {
                     *v = Value::String("[REDACTED]".to_owned());
                 } else {
                     redact_sensitive_json_fields(v);
@@ -1815,10 +2443,36 @@ fn redact_sensitive_json_fields(value: &mut Value) {
     }
 }
 
+fn redact_kv_pairs(raw: &str) -> String {
+    raw.split('&')
+        .map(|pair| {
+            if let Some((k, _v)) = pair.split_once('=')
+                && is_sensitive_key(k)
+            {
+                format!("{k}=[REDACTED]")
+            } else {
+                pair.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn redact_url_query(url: &str) -> String {
+    if let Some((base, query)) = url.split_once('?') {
+        format!("{base}?{}", redact_kv_pairs(query))
+    } else {
+        url.to_owned()
+    }
+}
+
 fn redact_body_string(body: &str) -> String {
     if let Ok(mut parsed) = serde_json::from_str::<Value>(body) {
         redact_sensitive_json_fields(&mut parsed);
         return serde_json::to_string(&parsed).unwrap_or_else(|_| body.to_owned());
+    }
+    if body.contains('=') && !body.contains('\n') && !body.trim_start().starts_with('<') {
+        return redact_kv_pairs(body);
     }
     body.to_owned()
 }
@@ -1883,7 +2537,7 @@ fn format_redacted_exchanges(
                 "started_mono_ms": ex.started_mono_ms,
                 "duration_ms": ex.duration_ms,
                 "method": ex.method,
-                "url": format!("{}://{}{}", ex.scheme, ex.host, ex.path_and_query),
+                "url": redact_url_query(&format!("{}://{}{}", ex.scheme, ex.host, ex.path_and_query)),
                 "status": ex.response_status,
                 "matched_stub_id": ex.matched_stub_id,
             });
@@ -2341,6 +2995,16 @@ fn parse_tool_action(args: &Value) -> Result<AtomicAction, String> {
             let strokes: Vec<PointerGestureStroke> =
                 serde_json::from_value(args["strokes"].clone())
                     .map_err(|e| format!("multi_touch_gesture requires valid 'strokes': {e}"))?;
+            if strokes.is_empty() || strokes.len() > MAX_GESTURE_STROKES {
+                return Err(format!(
+                    "multi_touch_gesture 'strokes' count must be in 1..={MAX_GESTURE_STROKES}"
+                ));
+            }
+            if strokes.iter().any(|s| s.points.is_empty() || s.points.len() > MAX_GESTURE_POINTS_PER_STROKE) {
+                return Err(format!(
+                    "each stroke must contain 1..={MAX_GESTURE_POINTS_PER_STROKE} points"
+                ));
+            }
             Ok(AtomicAction::MultiTouchGesture { strokes })
         }
         "stylus_tap" => {
@@ -2605,8 +3269,25 @@ fn render_single_step_dsl(selector: &Selector, action: &AtomicAction) -> String 
         AtomicAction::SetSelection { start, end } => {
             format!("{base}.set_selection({start}, {end})")
         }
-        AtomicAction::ClipboardAction { action } => format!("{base}.{action:?}()").to_lowercase(),
-        AtomicAction::NodeAction { action } => format!("{base}.{action:?}()").to_lowercase(),
+        AtomicAction::ClipboardAction { action } => {
+            let method = match action {
+                ClipboardActionKind::Copy => "copy",
+                ClipboardActionKind::Cut => "cut",
+                ClipboardActionKind::Paste => "paste",
+            };
+            format!("{base}.{method}()")
+        }
+        AtomicAction::NodeAction { action } => {
+            let method = match action {
+                NodeActionKind::Expand => "expand",
+                NodeActionKind::Collapse => "collapse",
+                NodeActionKind::Dismiss => "dismiss",
+                NodeActionKind::Select => "select",
+                NodeActionKind::ScrollForward => "scroll_forward",
+                NodeActionKind::ScrollBackward => "scroll_backward",
+            };
+            format!("{base}.{method}()")
+        }
         AtomicAction::CustomAction { action_label } => {
             format!("{base}.custom_action({action_label:?})")
         }
@@ -2740,6 +3421,7 @@ fn mcp_tool_schemas() -> Vec<Value> {
                 "properties": {
                     "target": { "type": "string", "enum": ["virtual", "android", "ios"], "default": "virtual" },
                     "device": { "type": "string", "description": "Optional Android ADB serial or iOS daemon host:port" },
+                    "abstract_socket": { "type": "string", "description": "Optional Android abstract socket name (default: 'oxium_agent')" },
                     "network_mode": { "type": "string", "enum": ["hybrid", "hermetic", "passthrough"] },
                     "config_path": { "type": "string" }
                 }
@@ -2763,7 +3445,8 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "limit": { "type": "integer", "description": "Maximum elements to return" },
                     "include_bounds": { "type": "boolean", "default": true, "description": "Set false to omit [x,y,w,h] bounds" },
                     "since_hash": { "type": "string", "description": "Return {unchanged:true} if matching current quiescence_hash" },
-                    "diff": { "type": "boolean", "default": false, "description": "Return only added/changed/removed elements since last snapshot" }
+                    "diff": { "type": "boolean", "default": false, "description": "Return only added/changed/removed elements since last snapshot" },
+                    "display_id": { "type": "integer", "description": "Optional display ID for multi-display / foldable / external display capture" }
                 }
             }
         }),
@@ -2891,8 +3574,10 @@ fn mcp_tool_schemas() -> Vec<Value> {
                     "method": { "type": "string", "description": "Filter by HTTP method" },
                     "since_mono_ms": { "type": "integer", "description": "Only return exchanges at or after this monotonic ms" },
                     "limit": { "type": "integer", "default": 50, "description": "Maximum most-recent exchanges/WS frames to return" },
-                    "max_body_bytes": { "type": "integer", "default": 4096, "description": "Max bytes per body (0 for unlimited)" },
-                    "include_ws": { "type": "boolean", "default": true, "description": "Include captured WebSocket frames" }
+                    "max_body_bytes": { "type": "integer", "default": 4096, "description": "Max bytes per body (capped at 1 MiB; 0 uses 1 MiB cap)" },
+                    "include_ws": { "type": "boolean", "default": true, "description": "Include captured WebSocket frames" },
+                    "include_grpc": { "type": "boolean", "default": false, "description": "Include captured gRPC / gRPC-Web frames" },
+                    "stub_id": { "type": "string", "description": "Optional stub ID to return its call count" }
                 }
             }
         }),
@@ -2908,14 +3593,25 @@ fn mcp_tool_schemas() -> Vec<Value> {
             },
             "inputSchema": {
                 "type": "object",
-                "required": ["method", "url_path"],
+                "required": ["method"],
                 "properties": {
+                    "id": { "type": "string", "description": "Optional stable stub ID" },
+                    "priority": { "type": "integer", "default": 1, "description": "Lower values match first" },
                     "method": { "type": "string", "description": "HTTP method (GET, POST, PUT, DELETE, ANY)" },
+                    "url": { "type": "string", "description": "Exact URL including query string" },
+                    "url_pattern": { "type": "string", "description": "Regex matching full URL" },
                     "url_path": { "type": "string", "description": "Exact URL path (e.g. '/v1/auth/login')" },
+                    "url_path_pattern": { "type": "string", "description": "Regex matching URL path" },
                     "host": { "type": "string" },
+                    "headers": { "type": "object", "description": "Request header ValueMatcher map or response headers object" },
+                    "query_parameters": { "type": "object", "description": "Query parameter ValueMatcher map" },
+                    "body_patterns": { "type": "array", "description": "Array of WireMock ValueMatcher objects (equalTo, contains, matches, equalToJson, matchesJsonPath)", "items": { "type": "object" } },
+                    "graphql": { "type": "object", "description": "GraphQL matcher (operationType, operationName, variables, rootField, queryContains)" },
+                    "grpc": { "type": "object", "description": "gRPC matcher (service, method, fullMethod, metadata, messageBase64, protoStringFields) or response def" },
                     "status": { "type": "integer", "default": 200 },
                     "json_body": { "description": "JSON response payload" },
                     "body": { "type": "string" },
+                    "body_file_name": { "type": "string" },
                     "delay_ms": { "type": "integer", "default": 0 },
                     "sequence": {
                         "type": "array",
@@ -2939,12 +3635,13 @@ fn mcp_tool_schemas() -> Vec<Value> {
                 "type": "object",
                 "required": ["op"],
                 "properties": {
-                    "op": { "type": "string", "enum": ["register", "push_json", "push_text", "close"] },
+                    "op": { "type": "string", "enum": ["register", "push_json", "push_text", "push_binary", "add_auto_reply", "status", "close"] },
                     "url_path": { "type": "string", "description": "WebSocket path when op == 'register' (e.g. '/v1/orders/stream')" },
                     "host": { "type": "string" },
-                    "channel_id": { "type": "string", "description": "Returned channel_id for push_json / push_text / close" },
+                    "channel_id": { "type": "string", "description": "Returned channel_id for push / status / add_auto_reply / close" },
                     "json_body": { "description": "JSON payload to push when op == 'push_json'" },
                     "text": { "type": "string", "description": "Text frame to push when op == 'push_text'" },
+                    "base64": { "type": "string", "description": "Base64-encoded binary frame when op == 'push_binary'" },
                     "auto_reply_when": { "type": "string" },
                     "auto_reply_payload": { "type": "string" }
                 }
@@ -3046,9 +3743,11 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "perform_global_action", "clear_cache", "find_focus",
                             "set_service_config", "wait_for_idle", "frame_stats",
                             "execute_and_wait_for_event", "take_accessibility_events",
-                            "list_displays"
+                            "list_displays", "agent_logcat_tail"
                         ]
                     },
+                    "device": { "type": "string", "description": "Optional Android serial override for agent_logcat_tail" },
+                    "max_lines": { "type": "integer", "description": "Max logcat lines for agent_logcat_tail (default 50, max 500)" },
                     "user_id": { "type": "integer", "description": "Android user/work-profile ID for grant_permission_as_user / revoke_permission_as_user" },
                     "action": { "type": "string", "description": "Global action name for perform_global_action" },
                     "kind": { "type": "string", "enum": ["input", "accessibility"], "description": "Focus type for find_focus" },
@@ -3100,7 +3799,11 @@ fn mcp_tool_schemas() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "op": { "type": "string", "enum": ["set", "get", "clear"], "default": "set" },
+                    "op": { "type": "string", "enum": ["set", "get", "clear", "set_mode", "add_passthrough_host", "add_idle_ignore_url", "load_wiremock_dir"], "default": "set" },
+                    "mode": { "type": "string", "enum": ["passthrough", "hybrid", "hermetic"], "description": "Network mode for set_mode" },
+                    "host": { "type": "string", "description": "Host pattern for add_passthrough_host" },
+                    "pattern": { "type": "string", "description": "URL pattern for add_idle_ignore_url" },
+                    "dir": { "type": "string", "description": "WireMock mappings directory for load_wiremock_dir" },
                     "offline": { "type": "boolean", "default": false },
                     "latency_ms": { "type": "integer", "default": 0 },
                     "download_kbps": { "type": "integer" },
@@ -3145,6 +3848,87 @@ fn mcp_tool_schemas() -> Vec<Value> {
                 "properties": {
                     "baseline_path": { "type": "string", "description": "Path to baseline PNG file" },
                     "max_diff_ratio": { "type": "number", "default": 0.0 }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_list_devices",
+            "description": "List available Android ADB devices, iOS Simulators, physical iOS devices, and the virtual loopback target.",
+            "annotations": {
+                "title": "List Devices",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": true
+            },
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": { "type": "string", "enum": ["all", "android", "ios"], "default": "all" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_network_expect",
+            "description": "Assert an auto-retrying network or WebSocket expectation (stub_called, endpoint_called, no_unmocked_requests, ws_connected, ws_received_text, ws_received_json, ws_closed) or wait for network quiescence.",
+            "annotations": {
+                "title": "Expect Network Condition",
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "idempotentHint": true,
+                "openWorldHint": false
+            },
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "op": { "type": "string", "enum": ["expect", "wait_quiescence"], "default": "expect" },
+                    "kind": { "type": "string", "description": "NetworkExpectation kind (stub_called, endpoint_called, no_unmocked_requests, ws_connected, ws_received_text, ws_received_json, ws_closed)" },
+                    "expectation": { "type": "object", "description": "Optional nested NetworkExpectation object" },
+                    "timeout_ms": { "type": "integer", "description": "Timeout budget in ms (max 120000)" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_grpc_control",
+            "description": "Register a mocked gRPC / gRPC-Web channel, push base64 protobuf frames, inspect status/captured frames, or close the stream.",
+            "annotations": {
+                "title": "Control gRPC Mock",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": false
+            },
+            "inputSchema": {
+                "type": "object",
+                "required": ["op"],
+                "properties": {
+                    "op": { "type": "string", "enum": ["register", "push_base64", "status", "close", "frames"] },
+                    "service": { "type": "string", "description": "gRPC service name for register" },
+                    "method": { "type": "string", "description": "gRPC method name for register" },
+                    "host": { "type": "string" },
+                    "channel_id": { "type": "string", "description": "Returned channel_id for push_base64 / status / close" },
+                    "base64": { "type": "string", "description": "Base64-encoded protobuf payload for push_base64" },
+                    "compressed": { "type": "boolean", "default": false },
+                    "message": { "type": "string", "description": "Optional gRPC status message for close" },
+                    "limit": { "type": "integer", "default": 50, "description": "Max captured frames for op == 'frames'" }
+                }
+            }
+        }),
+        json!({
+            "name": "oxium_record_control",
+            "description": "Control human-in-the-loop touch recording on the connected device (start, stop, or take captured events).",
+            "annotations": {
+                "title": "Control Touch Recording",
+                "readOnlyHint": false,
+                "destructiveHint": false,
+                "idempotentHint": false,
+                "openWorldHint": true
+            },
+            "inputSchema": {
+                "type": "object",
+                "required": ["op"],
+                "properties": {
+                    "op": { "type": "string", "enum": ["start", "stop", "take"] }
                 }
             }
         }),
@@ -3207,7 +3991,7 @@ mod tests {
             json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 17);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 21);
 
         // 3. Agent inspects live UI -> discovers `email_input` & `login_submit_btn`
         let ui = rpc(
@@ -3836,13 +4620,15 @@ mod tests {
     async fn mcp_tool_annotations_and_remaining_tools_coverage() {
         // 1. Every tool must declare explicit boolean MCP safety annotations
         let tools = mcp_tool_schemas();
-        assert_eq!(tools.len(), 17);
+        assert_eq!(tools.len(), 21);
         let read_only_expected = [
             "oxium_session_status",
             "oxium_inspect_ui",
             "oxium_screenshot",
             "oxium_network_inspect",
             "oxium_query_element",
+            "oxium_list_devices",
+            "oxium_network_expect",
         ];
         for tool in &tools {
             let name = tool["name"].as_str().expect("tool name must be string");
@@ -4306,7 +5092,7 @@ mod tests {
             json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
         )
         .await;
-        assert_eq!(ro_list["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(ro_list["result"]["tools"].as_array().unwrap().len(), 9);
         let ro_block = rpc(
             &mut ro_cw,
             &mut ro_lines,
@@ -4481,5 +5267,175 @@ mod tests {
             .unwrap();
         let act_val: Value = serde_json::from_str(act_res[0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(act_val["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn mcp_new_coverage_tools_and_hardening_guards() {
+        let mut mcp = OxiumMcpServer::new("nonexistent-oxium.toml");
+
+        // 1. oxium_list_devices (virtual always present even without adb/xcode)
+        let list_res = mcp
+            .execute_tool("oxium_list_devices", &json!({"platform": "all"}))
+            .await
+            .unwrap();
+        let list_val: Value = serde_json::from_str(list_res[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(list_val["virtual"][0]["target"], "virtual");
+        assert!(list_val.get("android").is_some());
+        assert!(list_val.get("ios_simulators").is_some());
+
+        // 2. oxium_network_expect (no_unmocked_requests + wait_quiescence)
+        mcp.execute_tool(
+            "oxium_network_expect",
+            &json!({"kind": "no_unmocked_requests", "timeout_ms": 200}),
+        )
+        .await
+        .unwrap();
+        mcp.execute_tool(
+            "oxium_network_expect",
+            &json!({"op": "wait_quiescence", "timeout_ms": 100}),
+        )
+        .await
+        .unwrap();
+
+        // 3. oxium_grpc_control lifecycle
+        let reg = mcp
+            .execute_tool(
+                "oxium_grpc_control",
+                &json!({"op": "register", "service": "demo.Echo", "method": "Stream"}),
+            )
+            .await
+            .unwrap();
+        let reg_val: Value = serde_json::from_str(reg[0]["text"].as_str().unwrap()).unwrap();
+        let cid = reg_val["channel_id"].as_str().unwrap();
+        mcp.execute_tool(
+            "oxium_grpc_control",
+            &json!({"op": "push_base64", "channel_id": cid, "base64": "AQID"}),
+        )
+        .await
+        .unwrap();
+        let st = mcp
+            .execute_tool("oxium_grpc_control", &json!({"op": "status", "channel_id": cid}))
+            .await
+            .unwrap();
+        let st_val: Value = serde_json::from_str(st[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(st_val["service"], "demo.Echo");
+        mcp.execute_tool(
+            "oxium_grpc_control",
+            &json!({"op": "close", "channel_id": cid, "message": "done"}),
+        )
+        .await
+        .unwrap();
+        mcp.execute_tool("oxium_grpc_control", &json!({"op": "frames", "limit": 10}))
+            .await
+            .unwrap();
+
+        // 4. oxium_record_control start / take / stop
+        mcp.execute_tool("oxium_record_control", &json!({"op": "start"}))
+            .await
+            .unwrap();
+        mcp.execute_tool("oxium_record_control", &json!({"op": "take"}))
+            .await
+            .unwrap();
+        mcp.execute_tool("oxium_record_control", &json!({"op": "stop"}))
+            .await
+            .unwrap();
+
+        // 5. oxium_network_conditions mode / passthrough / idle ignore
+        mcp.execute_tool(
+            "oxium_network_conditions",
+            &json!({"op": "set_mode", "mode": "hermetic"}),
+        )
+        .await
+        .unwrap();
+        mcp.execute_tool(
+            "oxium_network_conditions",
+            &json!({"op": "add_passthrough_host", "host": "pin.example.com"}),
+        )
+        .await
+        .unwrap();
+        mcp.execute_tool(
+            "oxium_network_conditions",
+            &json!({"op": "add_idle_ignore_url", "pattern": "/telemetry"}),
+        )
+        .await
+        .unwrap();
+
+        // 6. Hardening: invalid status, font scale, lat/lon, frame_stats op rejected
+        assert!(mcp
+            .execute_tool(
+                "oxium_network_stub",
+                &json!({"method": "GET", "url_path": "/bad", "status": 999}),
+            )
+            .await
+            .is_err());
+        assert!(mcp
+            .execute_tool(
+                "oxium_device_control",
+                &json!({"op": "set_font_scale", "scale": 99.0}),
+            )
+            .await
+            .is_err());
+        assert!(mcp
+            .execute_tool(
+                "oxium_device_control",
+                &json!({"op": "set_location", "lat": 95.0, "lon": 0.0}),
+            )
+            .await
+            .is_err());
+        assert!(mcp
+            .execute_tool(
+                "oxium_device_control",
+                &json!({"op": "frame_stats", "stats_op": "drop_table"}),
+            )
+            .await
+            .is_err());
+
+        // 7. Hardening: NetworkInspectOptions bounds cannot be bypassed by -1 or 0
+        let opts_neg = NetworkInspectOptions::from_args(&json!({"limit": -1, "max_body_bytes": 0}));
+        assert_eq!(opts_neg.limit, Some(50));
+        assert_eq!(opts_neg.max_body_bytes, MAX_BODY_BYTES_CAP);
+        let opts_huge = NetworkInspectOptions::from_args(&json!({"limit": 999_999}));
+        assert_eq!(opts_huge.limit, Some(MAX_NETWORK_LIMIT));
+
+        // 8. Hardening: expanded secret redaction (camelCase, URL query, form-urlencoded)
+        let redacted_json = redact_body_string(r#"{"accessToken":"abc","clientSecret":"xyz","ok":true}"#);
+        assert!(redacted_json.contains("[REDACTED]"));
+        assert!(!redacted_json.contains("abc"));
+        assert!(!redacted_json.contains("xyz"));
+        let redacted_url = redact_url_query("https://api.test/cb?code=1&access_token=secret&page=2");
+        assert_eq!(
+            redacted_url,
+            "https://api.test/cb?code=1&access_token=[REDACTED]&page=2"
+        );
+        let redacted_form = redact_body_string("user=alice&password=hunter2&client_secret=s");
+        assert_eq!(redacted_form, "user=alice&password=[REDACTED]&client_secret=[REDACTED]");
+
+        // 9. render_single_step_dsl preserves selector case and snake_case method names
+        let dsl_node = render_single_step_dsl(
+            &Selector::test_id("MyList"),
+            &AtomicAction::NodeAction {
+                action: NodeActionKind::ScrollForward,
+            },
+        );
+        assert_eq!(dsl_node, "app.id(\"MyList\").scroll_forward()");
+        let dsl_clip = render_single_step_dsl(
+            &Selector::test_id("TokenField"),
+            &AtomicAction::ClipboardAction {
+                action: ClipboardActionKind::Copy,
+            },
+        );
+        assert_eq!(dsl_clip, "app.id(\"TokenField\").copy()");
+
+        // 10. tools/call without params.name returns JSON-RPC -32602
+        let resp = mcp
+            .handle_rpc(JsonRpcRequest {
+                jsonrpc: Some("2.0".into()),
+                id: Some(json!(42)),
+                method: "tools/call".into(),
+                params: json!({}),
+            })
+            .await
+            .unwrap();
+        assert_eq!(resp.error.unwrap().code, -32602);
     }
 }
