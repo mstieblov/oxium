@@ -114,7 +114,7 @@ Running `oxium` with no arguments or `oxium help` prints the full command list a
 | :--- | :--- |
 | `oxium help [COMMAND]` | Displays all CLI commands with usage examples, or detailed help for a specific subcommand. |
 | `oxium doctor` | Validates `oxium.toml`, tests ECDSA P-256 NetMock CA generation, lists online ADB devices, and checks `simctl` simulators. |
-| `oxium run [--runner auto\|pytest\|vitest] [-- <ARGS...>]` | Runs Python (`pytest`) or TypeScript (`Vitest`) specs with Oxium configuration and flushes configured reports. |
+| `oxium run [--runner auto\|pytest\|vitest\|gradle] [-- <ARGS...>]` | Runs Python (`pytest`), TypeScript (`Vitest`), or JVM (`Gradle`) specs with Oxium configuration and flushes configured reports. |
 | `oxium mock-verify [--dir tests/mocks]` | Parses and validates all NetMock `mappings/*.json` files and URL regexes prior to CI execution. |
 | `oxium ca-export [--out-dir .oxium-cache/ca]` | Exports the ECDSA P-256 MITM Root CA (`oxium-root-ca.pem` & `oxium-root-ca-key.pem`) for physical device trust profiles. |
 | `oxium android-netsec [--res-dir android/app/src/debug/res]` | Generates Android `res/xml/network_security_config.xml` and `res/raw/oxium_root_ca.pem` trusting debug/user CAs for NetMock TLS inspection. |

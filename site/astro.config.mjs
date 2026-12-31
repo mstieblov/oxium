@@ -216,6 +216,15 @@ gtag('config', '${gaMeasurementId}', { anonymize_ip: true });`,
           },
         },
         {
+          tag: 'link',
+          attrs: {
+            rel: 'alternate',
+            type: 'text/plain',
+            href: `${normalizedBase}/llms-full.txt`,
+            title: 'Full LLM documentation corpus',
+          },
+        },
+        {
           tag: 'script',
           content: `(() => {
             try {
