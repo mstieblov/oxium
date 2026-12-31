@@ -43,7 +43,7 @@ def test_orientation_and_font_scale_controls(
     try:
         app.set_orientation("landscape")
         time.sleep(0.8)
-        settings_page.wait_for_visible("orientation_label")
+        settings_page.scroll_to("orientation_label", max_swipes=3, dy=-250)
         expect(settings_page.orientation_label).to_contain_text("LANDSCAPE")
     finally:
         app.set_orientation("portrait")
