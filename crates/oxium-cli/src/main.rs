@@ -143,7 +143,7 @@ enum Commands {
 
     /// Start the Oxium Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio for agentic spec writing
     Mcp {
-        /// Tool exposure profile: 'all' (all 17 tools) or 'core' (13 core UI/network authoring tools)
+        /// Tool exposure profile: 'all' (all 21 tools) or 'core' (13 core UI/network authoring tools)
         #[arg(long, default_value = "all", value_parser = ["all", "core"])]
         profile: String,
         /// Restrict all host file reads/writes (config, spec output, install, push/pull, baselines) to this directory
