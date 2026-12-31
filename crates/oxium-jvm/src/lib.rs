@@ -2010,4 +2010,36 @@ mod tests {
         remove_session(0);
         remove_session(-42);
     }
+
+    #[test]
+    fn jni_022_class_names_and_bool_abi_invariants() {
+        // Guard `jni-sys 0.4.1` `jboolean = bool` ABI compatibility with JNI 1-byte boolean.
+        assert_eq!(core::mem::size_of::<jboolean>(), 1);
+        assert_eq!(core::mem::align_of::<jboolean>(), 1);
+        assert_eq!(core::mem::size_of::<bool>(), 1);
+
+        // Guard compile-time `jni_str!` exception class descriptors match Java FQCNs.
+        assert_eq!(EXC_RUNTIME.to_bytes(), b"io/oxium/OxiumException");
+        assert_eq!(EXC_ASSERTION.to_bytes(), b"io/oxium/OxiumAssertionError");
+        assert_eq!(EXC_ILLEGAL_ARG.to_bytes(), b"java/lang/IllegalArgumentException");
+    }
+
+    #[test]
+    fn jni_error_conversion_and_unicode_exception_messages() {
+        let converted = JvmErr::from(JniError::JavaException);
+        assert_eq!(converted.class_name(), EXC_RUNTIME);
+        assert!(!converted.message().is_empty());
+
+        let null_converted = JvmErr::from(JniError::NullPtr("test_env"));
+        assert_eq!(null_converted.class_name(), EXC_RUNTIME);
+        assert!(null_converted.message().contains("test_env"));
+
+        // Ensure `JNIString::from` handles non-ASCII UTF-8 and embedded NUL safely without panicking.
+        let unicode_msg = "échec 🚀\0tail";
+        let err = JvmErr::Assertion(unicode_msg.to_owned());
+        assert_eq!(err.class_name(), EXC_ASSERTION);
+        assert_eq!(err.message(), unicode_msg);
+        let jni_msg = JNIString::from(err.message());
+        assert!(!jni_msg.to_bytes().is_empty());
+    }
 }
