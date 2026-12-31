@@ -150,7 +150,10 @@ impl OxiumSession {
     ) -> Result<Self, OxiumError> {
         let rt_handle = tokio::runtime::Handle::current();
         let session_epoch = Instant::now();
-        let ca = MitmCa::generate()?;
+        let ca = MitmCa::load_or_generate(
+            Path::new(".oxium-cache/ca/oxium-root-ca.pem"),
+            Path::new(".oxium-cache/ca/oxium-root-ca-key.pem"),
+        )?;
         let store = WireMockStore::new(config.network.mode);
         store.set_passthrough_hosts(config.network.passthrough_hosts.clone());
         store.set_idle_ignore_urls(config.network.idle_ignore_urls.clone());

@@ -1,0 +1,149 @@
+name: Android Showcase E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/android-showcase/**'
+      - 'crates/oxium-adb/**'
+      - 'crates/oxium-cli/**'
+      - 'crates/oxium-core/**'
+      - 'crates/oxium-netmock/**'
+      - 'crates/oxium-protocol/**'
+      - 'crates/oxium-py/**'
+      - 'python/oxium/**'
+      - 'agents/android-daemon/**'
+      - '.github/workflows/android-showcase.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'examples/android-showcase/**'
+      - 'crates/oxium-adb/**'
+      - 'crates/oxium-cli/**'
+      - 'crates/oxium-core/**'
+      - 'crates/oxium-netmock/**'
+      - 'crates/oxium-protocol/**'
+      - 'crates/oxium-py/**'
+      - 'python/oxium/**'
+      - 'agents/android-daemon/**'
+      - '.github/workflows/android-showcase.yml'
+  workflow_dispatch:
+    inputs:
+      oxium_source:
+        description: 'How to install Oxium Python SDK & CLI (source | pypi)'
+        required: false
+        default: 'source'
+        type: choice
+        options:
+          - source
+          - pypi
+      api_level:
+        description: 'Android Emulator API Level'
+        required: false
+        default: '34'
+        type: choice
+        options:
+          - '34'
+          - '35'
+
+concurrency:
+  group: android-showcase-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  SHOWCASE_DIR: examples/android-showcase
+
+jobs:
+  android-showcase-e2e:
+    name: Build Debug APK & Run POM Suite (API ${{ inputs.api_level || '34' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 17
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@af1da67850ed9a4cedd57bfd976089dd991e258c # v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Setup Rust & Cargo cache
+        if: ${{ (inputs.oxium_source || 'source') == 'source' }}
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-android-showcase
+
+      - name: Setup Python (uv + pytest + maturin)
+        uses: ./.github/actions/setup-python
+        with:
+          python-version: '3.14'
+          venv-packages: 'pytest maturin'
+
+      - name: Build Oxium CLI & Python SDK from source
+        if: ${{ (inputs.oxium_source || 'source') == 'source' }}
+        run: |
+          cargo build -p oxium-cli
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --uv
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install published Oxium package from PyPI
+        if: ${{ inputs.oxium_source == 'pypi' }}
+        run: |
+          uv pip install --python "$PWD/.venv/bin/python" oxium
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Android debug TLS trust config & verify WireMock mappings
+        working-directory: examples/android-showcase
+        run: |
+          oxium android-netsec --res-dir app/src/debug/res
+          oxium mock-verify --dir tests/mocks
+
+      - name: Build Showcase Debug APK
+        working-directory: examples/android-showcase
+        run: gradle assembleDebug --no-daemon
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run Oxium Android Showcase POM Suite on Emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ inputs.api_level || '34' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euo pipefail
+            adb wait-for-device
+            adb shell getprop sys.boot_completed
+            cd "$SHOWCASE_DIR"
+            oxium doctor
+            oxium run --runner pytest -- --oxium-target android -v
+            oxium report --dir reports
+
+      - name: Upload Showcase Debug APK & Oxium Flight Reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oxium-android-showcase-artifacts
+          path: |
+            examples/android-showcase/app/build/outputs/apk/debug/app-debug.apk
+            examples/android-showcase/reports/

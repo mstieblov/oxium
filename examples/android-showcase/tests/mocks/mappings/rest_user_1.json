@@ -1,0 +1,19 @@
+{
+  "priority": 10,
+  "request": {
+    "method": "GET",
+    "host": "jsonplaceholder.typicode.com",
+    "urlPath": "/users/1"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": 1,
+      "name": "Ada Lovelace",
+      "email": "ada@oxium.dev"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "host": "jsonplaceholder.typicode.com",
+    "urlPath": "/posts",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.title"
+      }
+    ]
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": 9001,
+      "title": "Stubbed Post Created",
+      "userId": 1
+    }
+  }
+}
