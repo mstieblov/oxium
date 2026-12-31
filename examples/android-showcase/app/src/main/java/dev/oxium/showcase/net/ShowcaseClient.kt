@@ -3,7 +3,10 @@ package dev.oxium.showcase.net
 import dev.oxium.showcase.model.HttpCallResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,6 +17,7 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 object ShowcaseEndpoints {
     const val REST_BASE = "https://jsonplaceholder.typicode.com"
@@ -32,28 +36,11 @@ class ShowcaseClient {
         .retryOnConnectionFailure(false)
         .build()
 
-    suspend fun get(url: String, headers: Map<String, String> = emptyMap()): HttpCallResult =
-        withContext(Dispatchers.IO) {
-            val start = System.currentTimeMillis()
-            val reqBuilder = Request.Builder().url(url).get()
-            headers.forEach { (k, v) -> reqBuilder.addHeader(k, v) }
-            try {
-                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                    HttpCallResult(
-                        statusCode = resp.code,
-                        body = resp.body?.string().orEmpty(),
-                        latencyMs = System.currentTimeMillis() - start,
-                    )
-                }
-            } catch (e: IOException) {
-                HttpCallResult(
-                    statusCode = 0,
-                    body = "",
-                    latencyMs = System.currentTimeMillis() - start,
-                    error = e.message ?: e.javaClass.simpleName,
-                )
-            }
-        }
+    suspend fun get(url: String, headers: Map<String, String> = emptyMap()): HttpCallResult {
+        val reqBuilder = Request.Builder().url(url).get()
+        headers.forEach { (k, v) -> reqBuilder.addHeader(k, v) }
+        return executeCancellable(reqBuilder.build())
+    }
 
     suspend fun getWithRetry(
         url: String,
@@ -92,29 +79,69 @@ class ShowcaseClient {
         url: String,
         jsonBody: JSONObject,
         headers: Map<String, String> = emptyMap(),
-    ): HttpCallResult = withContext(Dispatchers.IO) {
-        val start = System.currentTimeMillis()
+    ): HttpCallResult {
         val reqBuilder = Request.Builder()
             .url(url)
             .post(jsonBody.toString().toRequestBody(jsonMediaType))
             .addHeader("Accept", "application/json")
         headers.forEach { (k, v) -> reqBuilder.addHeader(k, v) }
-        try {
-            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-                HttpCallResult(
-                    statusCode = resp.code,
-                    body = resp.body?.string().orEmpty(),
-                    latencyMs = System.currentTimeMillis() - start,
-                )
-            }
-        } catch (e: IOException) {
-            HttpCallResult(
-                statusCode = 0,
-                body = "",
-                latencyMs = System.currentTimeMillis() - start,
-                error = e.message ?: e.javaClass.simpleName,
+        return executeCancellable(reqBuilder.build())
+    }
+
+    private suspend fun executeCancellable(request: Request): HttpCallResult =
+        suspendCancellableCoroutine { cont ->
+            val start = System.currentTimeMillis()
+            val call = httpClient.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (!cont.isActive) return
+                        cont.resume(
+                            HttpCallResult(
+                                statusCode = 0,
+                                body = "",
+                                latencyMs = System.currentTimeMillis() - start,
+                                error = e.message ?: e.javaClass.simpleName,
+                            ),
+                        )
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        response.use { resp ->
+                            val body = try {
+                                resp.body?.string().orEmpty()
+                            } catch (e: IOException) {
+                                if (cont.isActive) {
+                                    cont.resume(
+                                        HttpCallResult(
+                                            statusCode = 0,
+                                            body = "",
+                                            latencyMs = System.currentTimeMillis() - start,
+                                            error = e.message ?: e.javaClass.simpleName,
+                                        ),
+                                    )
+                                }
+                                return
+                            }
+                            if (!cont.isActive) return
+                            cont.resume(
+                                HttpCallResult(
+                                    statusCode = resp.code,
+                                    body = body,
+                                    latencyMs = System.currentTimeMillis() - start,
+                                ),
+                            )
+                        }
+                    }
+                },
             )
         }
+
+    fun shutdown() {
+        httpClient.dispatcher.cancelAll()
+        httpClient.dispatcher.executorService.shutdown()
+        httpClient.connectionPool.evictAll()
     }
 
     fun openWebSocket(

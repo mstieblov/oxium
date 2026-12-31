@@ -212,7 +212,9 @@ fun ControlsTab(
                                 RadioButton(
                                     selected = selectedTier == id,
                                     onClick = { selectedTier = id },
-                                    modifier = Modifier.testTag("tier_radio_$id"),
+                                    modifier = Modifier
+                                        .testTag("tier_radio_$id")
+                                        .semantics { contentDescription = "Tier $label" },
                                 )
                                 Text(label, style = MaterialTheme.typography.bodySmall)
                             }
@@ -238,7 +240,8 @@ fun ControlsTab(
                         steps = 3,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("priority_slider"),
+                            .testTag("priority_slider")
+                            .semantics { contentDescription = "Priority Slider" },
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

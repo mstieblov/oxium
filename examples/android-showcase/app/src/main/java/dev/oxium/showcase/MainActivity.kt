@@ -74,6 +74,11 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        client.shutdown()
+    }
+
     private fun handleDeepLink(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme == "oxium" && uri.host == "showcase") {

@@ -84,9 +84,12 @@ impl MitmCa {
 
     /// Loads a persisted Root CA from `cert_path` and `key_path`, or generates & saves one if missing.
     ///
-    /// Uses atomic temp-file writes and Unix `0600` private-key permissions so concurrent workers
-    /// never observe truncated or mismatched cert/key pairs.
+    /// Uses a stale-aware lock file, atomic temp-file writes, and Unix `0600` private-key
+    /// permissions so concurrent workers never observe truncated or mismatched cert/key pairs.
     pub fn load_or_generate(cert_path: &Path, key_path: &Path) -> Result<Arc<Self>, CaError> {
+        let lock_path = key_path.with_file_name(".oxium-ca.lock");
+        let _lock = acquire_ca_lock(&lock_path)?;
+
         if cert_path.exists() && key_path.exists() {
             let cert_pem = fs::read_to_string(cert_path)?;
             let key_pem = fs::read_to_string(key_path)?;
@@ -168,10 +171,62 @@ impl MitmCa {
     }
 }
 
-fn write_file_atomic(path: &Path, bytes: &[u8], secret: bool) -> Result<(), std::io::Error> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+struct CaLockGuard(std::path::PathBuf);
+impl Drop for CaLockGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
     }
+}
+
+fn ensure_parent_dir(path: &Path, secret: bool) -> Result<(), std::io::Error> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+        if secret {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn acquire_ca_lock(lock_path: &Path) -> Result<CaLockGuard, std::io::Error> {
+    ensure_parent_dir(lock_path, true)?;
+    let stale_after = std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(lock_path)
+        {
+            Ok(_) => return Ok(CaLockGuard(lock_path.to_path_buf())),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Reclaim stale lock files left behind by SIGKILL/OOM crashes.
+                if let Ok(meta) = fs::metadata(lock_path)
+                    && let Ok(modified) = meta.modified()
+                    && modified.elapsed().map(|age| age >= stale_after).unwrap_or(false)
+                {
+                    let _ = fs::remove_file(lock_path);
+                    continue;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        format!("timed out waiting for CA lock {}", lock_path.display()),
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn write_file_atomic(path: &Path, bytes: &[u8], secret: bool) -> Result<(), std::io::Error> {
+    ensure_parent_dir(path, secret)?;
     let pid = std::process::id();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -242,5 +297,35 @@ mod tests {
         let _leaf = second
             .server_config_for_host("jsonplaceholder.typicode.com")
             .unwrap();
+    }
+
+    #[test]
+    fn load_or_generate_is_consistent_across_concurrent_threads() {
+        let guard = TempDirGuard(std::env::temp_dir().join(format!(
+            "oxium-ca-race-test-{}",
+            std::process::id()
+        )));
+        let _ = fs::remove_dir_all(&guard.0);
+        let cert_path = guard.0.join("oxium-root-ca.pem");
+        let key_path = guard.0.join("oxium-root-ca-key.pem");
+
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let c = cert_path.clone();
+            let k = key_path.clone();
+            handles.push(std::thread::spawn(move || {
+                MitmCa::load_or_generate(&c, &k)
+                    .unwrap()
+                    .ca_cert_pem()
+                    .to_string()
+            }));
+        }
+
+        let results: Vec<String> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let first = &results[0];
+        assert!(
+            results.iter().all(|pem| pem == first),
+            "all concurrent workers must observe the exact same persisted Root CA"
+        );
     }
 }

@@ -37,6 +37,11 @@ on:
         options:
           - source
           - pypi
+      oxium_version:
+        description: 'Optional PyPI version pin when oxium_source=pypi (e.g. 1.2.0)'
+        required: false
+        default: ''
+        type: string
       api_level:
         description: 'Android Emulator API Level'
         required: false
@@ -101,8 +106,14 @@ jobs:
 
       - name: Install published Oxium package from PyPI
         if: ${{ inputs.oxium_source == 'pypi' }}
+        env:
+          OXIUM_VERSION: ${{ inputs.oxium_version }}
         run: |
-          uv pip install --python "$PWD/.venv/bin/python" oxium
+          if [ -n "$OXIUM_VERSION" ]; then
+            uv pip install --python "$PWD/.venv/bin/python" "oxium==${OXIUM_VERSION}"
+          else
+            uv pip install --python "$PWD/.venv/bin/python" oxium
+          fi
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Generate Android debug TLS trust config & verify WireMock mappings
