@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+.oxium-cache/
+reports/
+app/src/debug/res/raw/oxium_root_ca.pem
+app/src/debug/res/xml/network_security_config.xml

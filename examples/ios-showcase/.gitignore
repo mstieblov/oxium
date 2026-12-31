@@ -1,0 +1,7 @@
+OxiumShowcase.xcodeproj/
+build/
+DerivedData/
+.oxium-cache/
+reports/
+*.xcuserdata
+.DS_Store

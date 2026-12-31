@@ -1,0 +1,51 @@
+{
+  "priority": 10,
+  "request": {
+    "method": "GET",
+    "host": "jsonplaceholder.typicode.com",
+    "urlPath": "/posts",
+    "queryParameters": {
+      "_limit": {
+        "equalTo": "5"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "id": 101,
+        "userId": 1,
+        "title": "Oxium Deterministic Feed",
+        "body": "Intercepted via WireMock mapping in hermetic CI mode."
+      },
+      {
+        "id": 102,
+        "userId": 1,
+        "title": "Zero-Flake Compose Testing",
+        "body": "Atomic selectors with 3-frame XXH3 quiescence verification."
+      },
+      {
+        "id": 103,
+        "userId": 2,
+        "title": "Hermetic Per-Device Proxy",
+        "body": "Each worker binds an isolated MITM TLS proxy listener."
+      },
+      {
+        "id": 104,
+        "userId": 2,
+        "title": "GraphQL & WebSocket Ready",
+        "body": "Matches operationName, variables, and live ws frames."
+      },
+      {
+        "id": 105,
+        "userId": 3,
+        "title": "Flight Recorder Artifacts",
+        "body": "HTML trace viewer, JUnit XML, Perfetto, and HAR on failure."
+      }
+    ]
+  }
+}

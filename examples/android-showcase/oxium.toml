@@ -1,0 +1,31 @@
+# Oxium Android Showcase Configuration
+[project]
+name = "oxium-android-showcase"
+default_timeout_ms = 12000
+quiescence_frames = 3
+
+[app.android]
+package = "dev.oxium.showcase"
+apk = "app/build/outputs/apk/debug/app-debug.apk"
+clear_state_each_test = false
+disable_animations = true
+
+[network]
+mode = "hermetic" # "passthrough" | "hybrid" | "hermetic"
+wiremock_dirs = ["tests/mocks"]
+passthrough_hosts = ["127.0.0.1", "localhost"]
+redact_headers = ["Authorization", "Cookie", "X-Api-Key"]
+
+[reporting]
+output_dir = "reports"
+formats = ["console", "html", "junit", "json", "github"]
+screenshots = "on-failure"
+video = "on-failure"
+trace = "on-failure"
+hierarchy = "on-failure"
+network_har = "on-failure"
+ring_buffer_secs = 20
+max_ring_frames = 120
+
+[ci]
+parallel_workers = "1"

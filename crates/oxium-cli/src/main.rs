@@ -265,15 +265,16 @@ async fn run_cmd(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         }
 
         Commands::AndroidNetsec { res_dir } => {
-            let ca = MitmCa::generate()?;
+            let cache_cert_path = Path::new(".oxium-cache/ca/oxium-root-ca.pem");
+            let cache_key_path = Path::new(".oxium-cache/ca/oxium-root-ca-key.pem");
+            let ca = MitmCa::load_or_generate(cache_cert_path, cache_key_path)?;
             let xml_dir = res_dir.join("xml");
             let raw_dir = res_dir.join("raw");
             fs::create_dir_all(&xml_dir)?;
             fs::create_dir_all(&raw_dir)?;
 
             let cert_path = raw_dir.join("oxium_root_ca.pem");
-            let key_path = Path::new(".oxium-cache/ca/oxium-root-ca-key.pem");
-            ca.write_ca_pem_files(&cert_path, key_path)?;
+            fs::write(&cert_path, ca.ca_cert_pem())?;
 
             let xml_path = xml_dir.join("network_security_config.xml");
             let xml = generate_android_network_security_config_xml("oxium_root_ca");

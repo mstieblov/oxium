@@ -1,0 +1,28 @@
+{
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "host": "countries.trevorblades.com",
+    "urlPath": "/graphql",
+    "graphql": {
+      "operationName": "BookmarkCountry",
+      "variables": {
+        "code": "JP"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "data": {
+        "bookmarkCountry": {
+          "code": "JP",
+          "bookmarked": true
+        }
+      }
+    }
+  }
+}
