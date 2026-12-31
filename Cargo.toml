@@ -17,7 +17,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0 OR MIT"
@@ -59,11 +59,11 @@ tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
 xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
 
-oxium-protocol = { version = "1.2.0", path = "crates/oxium-protocol" }
-oxium-netmock = { version = "1.2.0", path = "crates/oxium-netmock" }
-oxium-adb = { version = "1.2.0", path = "crates/oxium-adb" }
-oxium-ios = { version = "1.2.0", path = "crates/oxium-ios" }
-oxium-core = { version = "1.2.0", path = "crates/oxium-core" }
-oxium-recorder = { version = "1.2.0", path = "crates/oxium-recorder" }
-oxium-reporter = { version = "1.2.0", path = "crates/oxium-reporter" }
-oxium-mcp = { version = "1.2.0", path = "crates/oxium-mcp" }
+oxium-protocol = { version = "1.3.0", path = "crates/oxium-protocol" }
+oxium-netmock = { version = "1.3.0", path = "crates/oxium-netmock" }
+oxium-adb = { version = "1.3.0", path = "crates/oxium-adb" }
+oxium-ios = { version = "1.3.0", path = "crates/oxium-ios" }
+oxium-core = { version = "1.3.0", path = "crates/oxium-core" }
+oxium-recorder = { version = "1.3.0", path = "crates/oxium-recorder" }
+oxium-reporter = { version = "1.3.0", path = "crates/oxium-reporter" }
+oxium-mcp = { version = "1.3.0", path = "crates/oxium-mcp" }
