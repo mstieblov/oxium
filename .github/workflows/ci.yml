@@ -151,7 +151,7 @@ jobs:
         run: |
           cargo build --locked -p oxium-node
           cp target/debug/liboxium_node.so packages/oxium/oxium.node
-          npm --prefix packages/oxium ci --ignore-scripts
+          npm --prefix packages/oxium install --ignore-scripts --no-audit --no-fund
           npm --prefix packages/oxium run typecheck
           npm --prefix packages/oxium run build
           npm --prefix packages/oxium test
