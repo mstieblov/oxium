@@ -1,5 +1,6 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.SourcesJar
 
 plugins {
     `java-library`
@@ -21,6 +22,7 @@ repositories {
 
 dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.test {
@@ -39,7 +41,7 @@ tasks.test {
 }
 
 mavenPublishing {
-    configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = true))
+    configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = SourcesJar.Sources()))
     publishToMavenCentral()
     if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank() ||
         !System.getenv("ORG_GRADLE_PROJECT_signingInMemoryKey").isNullOrBlank()

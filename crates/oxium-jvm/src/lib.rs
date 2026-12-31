@@ -174,7 +174,7 @@ fn new_string_array<'a>(env: &mut EnvUnowned<'a>, items: &[String]) -> JObjectAr
                     .new_string(item)
                     .map_err(|err| JvmErr::Runtime(format!("string alloc failed: {err}")))?;
                 let res = arr.set_element(e, idx, &js);
-                let _ = e.delete_local_ref(js);
+                e.delete_local_ref(js);
                 res.map_err(|err| JvmErr::Runtime(format!("array write failed: {err}")))?;
             }
             Ok(arr)
