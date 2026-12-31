@@ -126,13 +126,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
-            set -euo pipefail
-            adb wait-for-device
-            adb shell getprop sys.boot_completed
-            cd "$SHOWCASE_DIR"
-            oxium doctor
-            oxium run --runner pytest -- --oxium-target android -v tests
-            oxium report --dir reports
+            cd "$SHOWCASE_DIR" && adb wait-for-device && adb shell getprop sys.boot_completed && oxium doctor && oxium run --runner pytest -- --oxium-target android -v tests && oxium report --dir reports
 
       - name: Upload Showcase Debug APK & Oxium Flight Reports
         if: always()
