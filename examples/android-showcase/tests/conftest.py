@@ -22,11 +22,11 @@ APK_PATH = Path(__file__).resolve().parent.parent / "app" / "build" / "outputs" 
 
 @pytest.fixture(scope="session", autouse=True)
 def install_and_launch_app(oxium_native_session: NativeSession) -> None:
-    """Installs the showcase debug APK and launches it once per test session."""
+    """Installs the showcase debug APK (Android) and launches the app once per session."""
     if oxium_native_session.platform == "android":
         if APK_PATH.exists():
             oxium_native_session.install_app(str(APK_PATH))
-        oxium_native_session.launch_app(APP_ID)
+    oxium_native_session.launch_app(APP_ID)
 
 
 @pytest.fixture(autouse=True)

@@ -27,9 +27,9 @@ on:
         default: ''
         type: string
       simulator_device:
-        description: 'iOS Simulator Device Name'
+        description: 'Preferred iOS Simulator name (auto-selects available iPhone if unset)'
         required: false
-        default: 'iPhone 16'
+        default: ''
         type: string
 
 concurrency:
@@ -43,16 +43,59 @@ env:
   SHOWCASE_DIR: examples/ios-showcase
 
 jobs:
-  ios-showcase-e2e:
-    name: Build Simulator App & Run POM Suite (${{ inputs.simulator_device || 'iPhone 16' }})
+  build-app:
+    name: Build iOS Simulator App
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Generate Xcode project (XcodeGen)
+        working-directory: examples/ios-showcase
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build OxiumShowcase.app for Simulator
+        working-directory: examples/ios-showcase
+        run: |
+          xcodebuild \
+            -project OxiumShowcase.xcodeproj \
+            -scheme OxiumShowcase \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload OxiumShowcase.app artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oxium-ios-simulator-app
+          path: examples/ios-showcase/build/Build/Products/Debug-iphonesimulator/OxiumShowcase.app
+          retention-days: 7
+
+  verify-simulator:
+    name: Boot Simulator & Verify Oxium
+    needs: build-app
+    runs-on: macos-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download OxiumShowcase.app artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: oxium-ios-simulator-app
+          path: examples/ios-showcase/build/Build/Products/Debug-iphonesimulator/OxiumShowcase.app
 
       - name: Setup Rust & Cargo cache
         if: ${{ (inputs.oxium_source || 'source') == 'source' }}
@@ -74,7 +117,7 @@ jobs:
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Install published Oxium package from PyPI
+      - name: Install Oxium from PyPI
         if: ${{ inputs.oxium_source == 'pypi' }}
         env:
           OXIUM_VERSION: ${{ inputs.oxium_version }}
@@ -86,17 +129,10 @@ jobs:
           fi
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Verify shared WireMock mappings
+      - name: Verify network stub mappings
         run: oxium mock-verify --dir examples/android-showcase/tests/mocks
 
-      - name: Install XcodeGen & generate Xcode project
-        working-directory: examples/ios-showcase
-        run: |
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Build OxiumShowcase & boot iOS Simulator
-        working-directory: examples/ios-showcase
+      - name: Boot iOS Simulator & install app
         env:
           SIM_DEVICE: ${{ inputs.simulator_device || '' }}
         run: |
@@ -120,23 +156,19 @@ jobs:
               sys.exit(0)
           sys.exit(1)
           ')"
-          echo "Using iOS Simulator UDID: $UDID"
-          xcodebuild \
-            -project OxiumShowcase.xcodeproj \
-            -scheme OxiumShowcase \
-            -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${UDID}" \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b
-          oxium doctor
+          xcrun simctl install "$UDID" "$SHOWCASE_DIR/build/Build/Products/Debug-iphonesimulator/OxiumShowcase.app"
 
-      - name: Upload iOS Simulator build logs & Oxium reports
+      - name: Run Oxium doctor
+        working-directory: examples/ios-showcase
+        run: oxium doctor
+
+      - name: Upload Oxium reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: oxium-ios-showcase-artifacts
+          name: oxium-ios-showcase-reports
           path: examples/ios-showcase/reports/
           if-no-files-found: ignore

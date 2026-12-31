@@ -46,8 +46,8 @@ env:
   SHOWCASE_DIR: examples/android-showcase
 
 jobs:
-  android-showcase-e2e:
-    name: Build Debug APK & Run POM Suite (API ${{ inputs.api_level || '34' }})
+  e2e-tests:
+    name: Android Emulator E2E (API ${{ inputs.api_level || '34' }})
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -88,7 +88,7 @@ jobs:
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Install published Oxium package from PyPI
+      - name: Install Oxium from PyPI
         if: ${{ inputs.oxium_source == 'pypi' }}
         env:
           OXIUM_VERSION: ${{ inputs.oxium_version }}
@@ -100,23 +100,27 @@ jobs:
           fi
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Generate Android debug TLS trust config & verify WireMock mappings
+      # Generating TLS config and running tests in the same job avoids uploading
+      # the ephemeral MITM CA private key as a workflow artifact.
+      - name: Generate Android debug TLS config
         working-directory: examples/android-showcase
-        run: |
-          oxium android-netsec --res-dir app/src/debug/res
-          oxium mock-verify --dir tests/mocks
+        run: oxium android-netsec --res-dir app/src/debug/res
 
-      - name: Build Showcase Debug APK
+      - name: Verify network stub mappings
+        working-directory: examples/android-showcase
+        run: oxium mock-verify --dir tests/mocks
+
+      - name: Build debug APK
         working-directory: examples/android-showcase
         run: gradle assembleDebug --no-daemon
 
-      - name: Enable KVM group permissions
+      - name: Enable KVM permissions
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run Oxium Android Showcase POM Suite on Emulator
+      - name: Run POM pytest suite on Android Emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ inputs.api_level || '34' }}
@@ -128,7 +132,7 @@ jobs:
           script: |
             cd "$SHOWCASE_DIR" && adb wait-for-device && adb shell getprop sys.boot_completed && oxium doctor && oxium run --runner pytest -- --oxium-target android -v tests && oxium report --dir reports
 
-      - name: Upload Showcase Debug APK & Oxium Flight Reports
+      - name: Upload debug APK & Oxium reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -136,3 +140,4 @@ jobs:
           path: |
             examples/android-showcase/app/build/outputs/apk/debug/app-debug.apk
             examples/android-showcase/reports/
+          if-no-files-found: ignore
