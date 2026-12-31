@@ -1,0 +1,141 @@
+name: iOS Showcase E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'examples/ios-showcase/**'
+      - '.github/workflows/ios-showcase.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'examples/ios-showcase/**'
+      - '.github/workflows/ios-showcase.yml'
+  workflow_dispatch:
+    inputs:
+      oxium_source:
+        description: 'How to install Oxium Python SDK & CLI (source | pypi)'
+        required: false
+        default: 'source'
+        type: choice
+        options:
+          - source
+          - pypi
+      oxium_version:
+        description: 'Optional PyPI version pin when oxium_source=pypi (e.g. 1.2.0)'
+        required: false
+        default: ''
+        type: string
+      simulator_device:
+        description: 'iOS Simulator Device Name'
+        required: false
+        default: 'iPhone 16'
+        type: string
+
+concurrency:
+  group: ios-showcase-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  SHOWCASE_DIR: examples/ios-showcase
+
+jobs:
+  ios-showcase-e2e:
+    name: Build Simulator App & Run POM Suite (${{ inputs.simulator_device || 'iPhone 16' }})
+    runs-on: macos-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust & Cargo cache
+        if: ${{ (inputs.oxium_source || 'source') == 'source' }}
+        uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-ios-showcase
+
+      - name: Setup Python (uv + pytest + maturin)
+        uses: ./.github/actions/setup-python
+        with:
+          python-version: '3.14'
+          venv-packages: 'pytest maturin'
+
+      - name: Build Oxium CLI & Python SDK from source
+        if: ${{ (inputs.oxium_source || 'source') == 'source' }}
+        run: |
+          cargo build -p oxium-cli
+          VIRTUAL_ENV="$PWD/.venv" .venv/bin/maturin develop --uv
+          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install published Oxium package from PyPI
+        if: ${{ inputs.oxium_source == 'pypi' }}
+        env:
+          OXIUM_VERSION: ${{ inputs.oxium_version }}
+        run: |
+          if [ -n "$OXIUM_VERSION" ]; then
+            uv pip install --python "$PWD/.venv/bin/python" "oxium==${OXIUM_VERSION}"
+          else
+            uv pip install --python "$PWD/.venv/bin/python" oxium
+          fi
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Verify shared WireMock mappings
+        run: oxium mock-verify --dir examples/android-showcase/tests/mocks
+
+      - name: Install XcodeGen & generate Xcode project
+        working-directory: examples/ios-showcase
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build OxiumShowcase for iOS Simulator
+        working-directory: examples/ios-showcase
+        env:
+          SIM_DEVICE: ${{ inputs.simulator_device || 'iPhone 16' }}
+        run: |
+          xcodebuild \
+            -project OxiumShowcase.xcodeproj \
+            -scheme OxiumShowcase \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,name=${SIM_DEVICE}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Boot iOS Simulator & run Oxium doctor
+        env:
+          SIM_DEVICE: ${{ inputs.simulator_device || 'iPhone 16' }}
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          target = os.environ["SIM_DEVICE"]
+          data = json.load(sys.stdin)
+          for runtime, devs in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devs:
+                  if d.get("name") == target and d.get("isAvailable"):
+                      print(d["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          cd "$SHOWCASE_DIR"
+          oxium doctor
+
+      - name: Upload iOS Simulator build logs & Oxium reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oxium-ios-showcase-artifacts
+          path: examples/ios-showcase/reports/
+          if-no-files-found: ignore
