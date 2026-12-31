@@ -46,7 +46,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: site
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Build static site
         working-directory: site
