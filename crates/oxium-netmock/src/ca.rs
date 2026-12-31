@@ -203,9 +203,14 @@ fn acquire_ca_lock(lock_path: &Path) -> Result<CaLockGuard, std::io::Error> {
             .open(lock_path)
         {
             Ok(_) => return Ok(CaLockGuard(lock_path.to_path_buf())),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                // Reclaim stale lock files left behind by SIGKILL/OOM crashes.
-                if let Ok(meta) = fs::metadata(lock_path)
+            Err(err)
+                if err.kind() == std::io::ErrorKind::AlreadyExists
+                    || (cfg!(windows) && err.kind() == std::io::ErrorKind::PermissionDenied) =>
+            {
+                // On Windows, concurrent create_new / delete on the same lock file can return
+                // ERROR_ACCESS_DENIED (PermissionDenied) instead of AlreadyExists.
+                if err.kind() == std::io::ErrorKind::AlreadyExists
+                    && let Ok(meta) = fs::metadata(lock_path)
                     && let Ok(modified) = meta.modified()
                     && modified.elapsed().map(|age| age >= stale_after).unwrap_or(false)
                 {
@@ -213,6 +218,9 @@ fn acquire_ca_lock(lock_path: &Path) -> Result<CaLockGuard, std::io::Error> {
                     continue;
                 }
                 if std::time::Instant::now() >= deadline {
+                    if err.kind() == std::io::ErrorKind::PermissionDenied {
+                        return Err(err);
+                    }
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
                         format!("timed out waiting for CA lock {}", lock_path.display()),
