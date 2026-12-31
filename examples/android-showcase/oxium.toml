@@ -1,7 +1,7 @@
 # Oxium Android Showcase Configuration
 [project]
 name = "oxium-android-showcase"
-default_timeout_ms = 8000
+default_timeout_ms = 12000
 quiescence_frames = 3
 
 [app.android]
