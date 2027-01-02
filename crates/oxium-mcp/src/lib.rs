@@ -1603,6 +1603,53 @@ impl OxiumMcpServer {
                         payload["displays"] =
                             serde_json::to_value(displays).map_err(|e| e.to_string())?;
                     }
+                    "set_active_display" => {
+                        let did = if args["display_id"].is_null() {
+                            None
+                        } else {
+                            let raw = args["display_id"].as_i64().ok_or_else(|| {
+                                "set_active_display requires integer 'display_id' (or null to reset)"
+                                    .to_owned()
+                            })?;
+                            let id = i32::try_from(raw)
+                                .map_err(|_| "display_id must fit in i32".to_owned())?;
+                            if id < 0 { None } else { Some(id) }
+                        };
+                        sess.set_active_display(did);
+                        payload["display_id"] = json!(sess.active_display());
+                    }
+                    "emulate_driving_state" => {
+                        let state = args["state"].as_str().ok_or_else(|| {
+                            "emulate_driving_state requires 'state' (parked, idling, drive, moving, reverse)".to_owned()
+                        })?;
+                        sess.emulate_driving_state(state)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["state"] = json!(state);
+                    }
+                    "car_inject_rotary" => {
+                        let clockwise = args["clockwise"].as_bool().unwrap_or(true);
+                        let raw_steps = args["steps"].as_i64().unwrap_or(1);
+                        if !(1..=50).contains(&raw_steps) {
+                            return Err("car_inject_rotary 'steps' must be in 1..=50".to_owned());
+                        }
+                        sess.inject_car_rotary(clockwise, raw_steps as u32)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["clockwise"] = json!(clockwise);
+                        payload["steps"] = json!(raw_steps);
+                        payload["display_id"] = json!(sess.active_display());
+                    }
+                    "get_distraction_optimized_activities" => {
+                        let pkg = args["app_id"]
+                            .as_str()
+                            .or_else(|| args["package"].as_str());
+                        let activities = sess
+                            .get_distraction_optimized_activities(pkg)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        payload["activities"] = json!(activities);
+                    }
                     "grant_permission_as_user" => {
                         let perm = args["permission"]
                             .as_str()
@@ -3743,9 +3790,17 @@ fn mcp_tool_schemas() -> Vec<Value> {
                             "perform_global_action", "clear_cache", "find_focus",
                             "set_service_config", "wait_for_idle", "frame_stats",
                             "execute_and_wait_for_event", "take_accessibility_events",
-                            "list_displays", "agent_logcat_tail"
+                            "list_displays", "set_active_display",
+                            "emulate_driving_state", "car_inject_rotary",
+                            "get_distraction_optimized_activities",
+                            "agent_logcat_tail"
                         ]
                     },
+                    "display_id": { "type": "integer", "description": "Target display ID for set_active_display (negative or null resets to default display)" },
+                    "state": { "type": "string", "enum": ["parked", "idling", "drive", "moving", "reverse"], "description": "AAOS driving state for emulate_driving_state" },
+                    "clockwise": { "type": "boolean", "description": "Rotary direction for car_inject_rotary (default true)" },
+                    "steps": { "type": "integer", "description": "Rotary click count 1..=50 for car_inject_rotary (default 1)" },
+                    "package": { "type": "string", "description": "Optional Android package override for get_distraction_optimized_activities" },
                     "device": { "type": "string", "description": "Optional Android serial override for agent_logcat_tail" },
                     "max_lines": { "type": "integer", "description": "Max logcat lines for agent_logcat_tail (default 50, max 500)" },
                     "user_id": { "type": "integer", "description": "Android user/work-profile ID for grant_permission_as_user / revoke_permission_as_user" },
@@ -5240,6 +5295,12 @@ mod tests {
             ("execute_and_wait_for_event", json!({"filter":{},"timeout_ms":500})),
             ("take_accessibility_events", json!({})),
             ("list_displays", json!({})),
+            ("set_active_display", json!({"display_id": 2})),
+            ("set_active_display", json!({"display_id": -1})),
+            ("emulate_driving_state", json!({"state": "parked"})),
+            ("emulate_driving_state", json!({"state": "drive"})),
+            ("car_inject_rotary", json!({"clockwise": true, "steps": 2})),
+            ("get_distraction_optimized_activities", json!({"package": "com.example.carapp"})),
             ("grant_permission_as_user", json!({"permission":"camera","user_id":10})),
             ("revoke_permission_as_user", json!({"permission":"camera","user_id":10})),
         ] {

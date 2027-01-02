@@ -1637,7 +1637,8 @@ impl OxiumSession {
     }
 
     pub async fn capture_arena(&self) -> Result<UiArenaSnapshot, OxiumError> {
-        if let Some(display_id) = *self.active_display.lock() {
+        let display_id = *self.active_display.lock();
+        if let Some(display_id) = display_id {
             Ok(self.agent.capture_arena_for_display(display_id).await?)
         } else {
             Ok(self.agent.capture_arena().await?)

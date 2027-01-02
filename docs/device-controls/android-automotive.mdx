@@ -67,6 +67,15 @@ oxiumSession(target = "android") {
 | `REVERSE` (`"reverse"`) | `cmd car_service emulate-driving-state reverse` |
 | `IDLING` (`"idling"`) | `cmd car_service inject-vhal-event 0x11400400 8 && cmd car_service inject-vhal-event 0x11600207 0` |
 
+## MCP Server Support (`oxium_device_control`)
+
+All AAOS operations are available through the existing `oxium_device_control` MCP tool (keeping the server lean at 21 tools):
+
+- `set_active_display` — `{"op": "set_active_display", "display_id": 2}` (pass `-1` or `null` to reset to the default display)
+- `emulate_driving_state` — `{"op": "emulate_driving_state", "state": "drive"}` (`parked`, `idling`, `drive`, `moving`, `reverse`)
+- `car_inject_rotary` — `{"op": "car_inject_rotary", "clockwise": true, "steps": 2}` (`steps` in `1..=50`, inherits active display)
+- `get_distraction_optimized_activities` — `{"op": "get_distraction_optimized_activities", "package": "com.example.carapp"}`
+
 ## Safety & Backwards Compatibility
 
 - When `display_id` is omitted (`null` / `None`), `ActionRequest` omits the field on the wire and the Android daemon leaves `InputEvent` display routing untouched.
