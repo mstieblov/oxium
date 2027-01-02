@@ -1,0 +1,76 @@
+---
+title: Android Automotive OS (AAOS)
+description: Test Android Automotive OS multi-display apps, driving states, distraction-optimized activities, and rotary controllers using Oxium (Kotlin DSL, Java, and Rust).
+---
+
+# Android Automotive OS (AAOS)
+
+Oxium supports **Android Automotive OS (AAOS)** (API 28+) through the same zero-APK `app_process` (`UiAutomation`, UID 2000) micro-daemon and pure-Rust ADB transport used for phones, Wear OS, and Android TV.
+
+No extra instrumentation APK or app re-signing is required.
+
+> **Verification status:** Multi-display capture & input routing (`InputEvent.setDisplayId`), `cmd car_service` helpers, automotive form-factor detection, and Kotlin DSL APIs are unit-tested and wired end-to-end across Rust, Kotlin, and Java. Live AAOS emulator/head-unit verification is tracked for follow-up.
+
+## Capabilities
+
+| Capability | Mechanism | Kotlin DSL (`io.oxium.kotlin`) | Java (`io.oxium`) | Rust (`oxium-core`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Multi-display capture** | `UiAutomation.getWindowsOnAllDisplays()` (API 30+) | `app.onDisplay(id) { ... }` | `app.setActiveDisplay(id)` | `session.set_active_display(Some(id))` |
+| **Multi-display input routing** | `InputEvent.setDisplayId(id)` (API 29+) | Automatic inside `onDisplay(id)` | Automatic after `setActiveDisplay(id)` | Automatic via `ActionRequest.display_id` |
+| **Driving state emulation** | `cmd car_service emulate-driving-state` / VHAL `idling` | `app.setDrivingState(DrivingState.PARKED)` | `app.emulateDrivingState("parked")` | `session.emulate_driving_state("parked")` |
+| **Rotary controller clicks** | `cmd car_service inject-rotary` | `app.carRotary(clockwise = true, steps = 2)` | `app.injectCarRotary(true, 2)` | `session.inject_car_rotary(true, 2)` |
+| **Rotary scroll (`AXIS_SCROLL`)** | `MotionEvent` `SOURCE_ROTARY_ENCODER` | `app.rotaryScroll(delta = -6)` | `nativeSession().actJson(...)` | `session.rotary_scroll(-6)` |
+| **Distraction-optimized check** | `cmd car_service get-distraction-optimized-activities` | `app.distractionOptimizedActivitiesJson(pkg)` | `app.getDistractionOptimizedActivitiesJson(pkg)` | `session.get_distraction_optimized_activities(pkg)` |
+| **Multi-user permissions** | `pm grant/revoke --user <id>` | `app.grantPermissionAsUser(...)` | `app.grantPermissionAsUser(...)` | `session.grant_permission_as_user(...)` |
+| **Form-factor detection** | `ro.build.characteristics` contains `automotive` | `device_info` JSON (`form_factor: "automotive"`) | Same | Same |
+
+## Kotlin DSL Example
+
+```kotlin
+import io.oxium.kotlin.*
+
+oxiumSession(target = "android") {
+    app.beginTest("aaos_drive_mode_restrictions")
+
+    // Discover driver / passenger / cluster displays
+    val displaysJson = app.listDisplaysJson()
+
+    // Scope UI snapshots and atomic touch/key inputs to display 2 (e.g. passenger screen)
+    app.onDisplay(2) {
+        id("media_play_btn").tap()
+        rotaryScroll(delta = -4)
+    }
+    // Active display is automatically restored to the previous value (default = null)
+
+    // Verify UX restrictions across driving states
+    setDrivingState(DrivingState.PARKED)
+    app.id("settings_btn").tap()
+
+    setDrivingState(DrivingState.DRIVE)
+    val doActivities = app.distractionOptimizedActivitiesJson("com.example.carapp")
+    check(doActivities.contains("MainActivity"))
+
+    // Simulate center-console rotary dial rotation
+    app.carRotary(clockwise = true, steps = 2)
+
+    app.setDrivingState(DrivingState.PARKED)
+    app.finishTest(true)
+}
+```
+
+## Supported Driving States
+
+| State | Android Command |
+| :--- | :--- |
+| `PARKED` (`"parked"`) | `cmd car_service emulate-driving-state parked` |
+| `DRIVE` / `MOVING` (`"drive"` / `"moving"`) | `cmd car_service emulate-driving-state drive` |
+| `REVERSE` (`"reverse"`) | `cmd car_service emulate-driving-state reverse` |
+| `IDLING` (`"idling"`) | `cmd car_service inject-vhal-event 0x11400400 8 && cmd car_service inject-vhal-event 0x11600207 0` |
+
+## Safety & Backwards Compatibility
+
+- When `display_id` is omitted (`null` / `None`), `ActionRequest` omits the field on the wire and the Android daemon leaves `InputEvent` display routing untouched.
+- `emulate_driving_state` strictly allowlists state names, and `get_distraction_optimized_activities` validates Android package names before invoking `adb shell`.
+- `car_inject_rotary` clamps `steps` to `1..=50`.
+- On `VirtualLoopback`, AAOS methods validate inputs and succeed as deterministic no-ops so CI smoke tests work without an AAOS emulator.
+- On iOS targets, `car_service` methods return a typed error without affecting existing iOS automation.

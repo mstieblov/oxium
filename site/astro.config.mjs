@@ -331,6 +331,7 @@ gtag('config', '${gaMeasurementId}', { anonymize_ip: true });`,
               label: 'Interactions & Web',
               items: [
                 { label: 'Queries, Gestures, Clipboard & Visual Diff', slug: 'device-controls/queries-and-gestures' },
+                { label: 'Android Automotive OS (AAOS)', slug: 'device-controls/android-automotive' },
                 { label: 'WebView & Hybrid Contexts', slug: 'device-controls/webview' },
               ],
             },

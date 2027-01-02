@@ -635,6 +635,10 @@ pub struct ActionRequest {
     /// Optional Android API 33+ flag passed to `UiAutomation.injectInputEvent(event, sync, waitForAnimations)`.
     #[serde(default)]
     pub wait_for_animations: bool,
+    /// Optional target display ID for multi-display / Android Automotive OS (AAOS)
+    /// capture and input injection (`InputEvent.setDisplayId`, API 29+ / `getWindowsOnAllDisplays`, API 30+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_id: Option<i32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

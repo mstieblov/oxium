@@ -107,6 +107,21 @@ public final class AppDriver {
         session.revokePermissionAsUser(permission, userId, appId);
     }
     public String listDisplaysJson() { return session.listDisplaysJson(); }
+
+    // Android Automotive OS (AAOS) multi-display & car_service controls
+    public void setActiveDisplay(Integer displayId) {
+        session.setActiveDisplay(displayId == null ? -1 : displayId);
+    }
+    public Integer getActiveDisplay() {
+        int id = session.getActiveDisplay();
+        return id < 0 ? null : id;
+    }
+    public void emulateDrivingState(String state) { session.emulateDrivingState(state); }
+    public void injectCarRotary(boolean clockwise, int steps) { session.injectCarRotary(clockwise, steps); }
+    public String getDistractionOptimizedActivitiesJson(String packageName) {
+        return session.getDistractionOptimizedActivitiesJson(packageName);
+    }
+
     public void startRecording() { session.startRecording(); }
     public void simulateVirtualTap(short x, short y) { session.simulateVirtualTap(x, y); }
     public String stopAndGenerateRecording(String testName) { return session.stopAndGenerateRecording(testName); }

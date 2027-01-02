@@ -65,6 +65,21 @@ const devices = [
     screenMeta: 'D-Pad Focus · Remote OK',
   },
   {
+    id: 'automotive',
+    label: 'Automotive',
+    kind: 'automotive',
+    floor: 'API 28+ (AAOS)',
+    status: 'Supported',
+    statusTone: 'info',
+    daemon: 'Same app_process micro-daemon',
+    transport: 'ADB over USB / TCP / emulator',
+    tls: 'oxium android-netsec or rooted overlay',
+    highlights: ['Multi-display input routing (display_id)', 'Driving state emulation (car_service)', 'Rotary controller & DO activity checks', 'First-class Kotlin onDisplay { } DSL'],
+    snippet: `app.onDisplay(2) { setDrivingState(DrivingState.DRIVE) }`,
+    screenTitle: 'Cluster & Center · AAOS',
+    screenMeta: 'display_id · car_service',
+  },
+  {
     id: 'virtual',
     label: 'Virtual',
     kind: 'virtual',
@@ -99,7 +114,7 @@ const devicesJson = JSON.stringify(devices);
   frontmatter={{
     title: 'Platforms — oxium',
     description:
-      'Explore every oxium target form factor (Android, Wear OS, Android TV, iOS, Virtual) and 8 prebuilt host architectures.',
+      'Explore every oxium target form factor (Android, Wear OS, Android TV, Android Automotive OS, iOS, Virtual) and 8 prebuilt host architectures.',
     template: 'splash',
   }}
 >

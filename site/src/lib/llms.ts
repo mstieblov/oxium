@@ -288,9 +288,9 @@ export const LLMS_SECTIONS: LlmsSection[] = [
 
 export function getVersion(): string {
   try {
-    return readFileSync(VERSION_PATH, 'utf-8').trim() || '1.2.0';
+    return readFileSync(VERSION_PATH, 'utf-8').trim() || '1.4.0';
   } catch {
-    return '1.2.0';
+    return '1.4.0';
   }
 }
 

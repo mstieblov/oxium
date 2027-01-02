@@ -5,6 +5,27 @@ All notable framework changes to **Oxium** are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2027-01-02
+
+### Added
+- **Android Automotive OS (AAOS) support (API 28+):**
+  - **Multi-display input routing (`oxium-protocol`, `oxium-core`, `agents/android-daemon`):** Added optional `display_id: Option<i32>` on `ActionRequest`, `OxiumSession::set_active_display` / `active_display`, and reflective `InputEvent.setDisplayId(Int)` (API 29+) in the Kotlin Android daemon, routing all touch, swipe, pinch, key, stylus, hover, and rotary events through `injectEvent`.
+  - **Automotive form-factor detection (`agents/android-daemon`):** Emits `"form_factor": "automotive"` in `buildDeviceInfoJson` when `ro.build.characteristics` contains `automotive`.
+  - **Car service helpers (`oxium-adb`, `oxium-core`):** Added validated, shell-injection-safe `car_emulate_driving_state` (`parked`, `idling`, `drive`, `moving`, `reverse`), `car_inject_rotary` (clamped `1..=50`), and `car_get_distraction_optimized_activities`.
+  - **First-class Kotlin & Java APIs (`oxium-jvm`, `packages/oxium-jvm`, `packages/oxium-kotlin`):** Added `DrivingState`, `onDisplay(displayId) { ... }`, `setDrivingState`, `carRotary`, `rotaryScroll`, `distractionOptimizedActivitiesJson`, plus corresponding Java methods on `AppDriver` / `NativeSession`.
+  - **Documentation & site:** Added [Android Automotive OS (AAOS)](docs/device-controls/android-automotive.mdx), updated the Supported Platforms matrix, `platforms.astro`, and `mobile-daemon-internals` skill.
+
+### Fixed
+- **Site hero & install version drift (`site/src/pages/index.astro`, `README.md`, `site/src/lib/llms.ts`):** The hero release pill now reads directly from `VERSION` instead of lagging behind `CHANGELOG.md`, and the Java/Kotlin Gradle install snippets dynamically interpolate `VERSION` instead of hardcoding `1.2.0`.
+
+## [1.3.0] - 2026-12-31
+
+### Fixed
+- **Windows NetMock CA lock reliability (`oxium-netmock`):** Retried transient Windows `PermissionDenied` errors on the persisted Root CA lock file.
+
+### Added
+- **Showcase apps & CI:** Added Android & iOS showcase apps, Page Object Model (POM) suite, CI workflow updates, persisted `MitmCa`, and the `FlatUiNode` deep-dive blog post on `oxium.net`.
+
 ## [1.2.0] - 2026-12-31
 
 ### Added

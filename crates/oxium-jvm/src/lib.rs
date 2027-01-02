@@ -1963,6 +1963,89 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeStopAndGenerateRecordin
     .unwrap_or(std::ptr::null_mut())
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_oxium_NativeSession_nativeSetActiveDisplay(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    display_id: jint,
+) {
+    unsafe {
+        let _ = with_session(&mut env, handle, |_e, s| {
+            s.inner
+                .set_active_display(if display_id >= 0 { Some(display_id) } else { None });
+            Ok(())
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_oxium_NativeSession_nativeGetActiveDisplay(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+) -> jint {
+    unsafe {
+        with_session(&mut env, handle, |_e, s| {
+            Ok(s.inner.active_display().unwrap_or(-1))
+        })
+    }
+    .unwrap_or(-1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_oxium_NativeSession_nativeEmulateDrivingState<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    state: JString<'local>,
+) {
+    unsafe {
+        let _ = with_session(&mut env, handle, |e, s| {
+            let st = req_string(e, &state, "state")?;
+            s.rt.block_on(s.inner.emulate_driving_state(&st))
+                .map_err(|err| JvmErr::Runtime(err.to_string()))
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_oxium_NativeSession_nativeInjectCarRotary(
+    mut env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    handle: jlong,
+    clockwise: jboolean,
+    steps: jint,
+) {
+    unsafe {
+        let _ = with_session(&mut env, handle, |_e, s| {
+            s.rt.block_on(s.inner.inject_car_rotary(clockwise, steps.max(1) as u32))
+                .map_err(|err| JvmErr::Runtime(err.to_string()))
+        });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_oxium_NativeSession_nativeGetDistractionOptimizedActivitiesJson<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    package_name: JString<'local>,
+) -> jstring {
+    unsafe {
+        with_session(&mut env, handle, |e, s| {
+            let pkg = opt_string(e, &package_name)?;
+            let activities = s
+                .rt
+                .block_on(s.inner.get_distraction_optimized_activities(pkg.as_deref()))
+                .map_err(|err| JvmErr::Runtime(err.to_string()))?;
+            serde_json::to_string(&activities).map_err(|err| JvmErr::Runtime(err.to_string()))
+        })
+    }
+    .map(|s| new_jstring(&mut env, &s))
+    .unwrap_or(std::ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
