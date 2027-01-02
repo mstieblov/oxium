@@ -2019,7 +2019,12 @@ pub extern "system" fn Java_io_oxium_NativeSession_nativeInjectCarRotary(
 ) {
     unsafe {
         let _ = with_session(&mut env, handle, |_e, s| {
-            s.rt.block_on(s.inner.inject_car_rotary(clockwise, steps.max(1) as u32))
+            if steps <= 0 || steps > 50 {
+                return Err(JvmErr::Arg(format!(
+                    "invalid rotary step count {steps}; expected 1..=50"
+                )));
+            }
+            s.rt.block_on(s.inner.inject_car_rotary(clockwise, steps as u32))
                 .map_err(|err| JvmErr::Runtime(err.to_string()))
         });
     }

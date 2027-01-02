@@ -1241,19 +1241,39 @@ pub fn validate_car_driving_state(state: &str) -> Result<&'static str, AdbError>
     }
 }
 
-/// Validates an Android application package name to prevent shell injection.
+/// Validates an Android application package name to prevent shell injection
+/// and malformed dot-separated identifiers.
 pub fn validate_android_package_name(package: &str) -> Result<&str, AdbError> {
     let trimmed = package.trim();
-    if trimmed.is_empty()
-        || !trimmed
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
-    {
+    if trimmed.is_empty() || trimmed.len() > 255 {
+        return Err(AdbError::Protocol(format!(
+            "invalid Android package name '{package}'"
+        )));
+    }
+    let valid = trimmed.split('.').all(|seg| {
+        let mut bytes = seg.bytes();
+        let Some(first) = bytes.next() else {
+            return false;
+        };
+        first.is_ascii_alphabetic()
+            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    });
+    if !valid {
         return Err(AdbError::Protocol(format!(
             "invalid Android package name '{package}'"
         )));
     }
     Ok(trimmed)
+}
+
+/// Formats an AOSP `CarShellCommand` `inject-rotary` invocation:
+/// `cmd car_service inject-rotary -c <true|false> [-d <display_id>]`.
+pub fn format_car_inject_rotary_cmd(clockwise: bool, display_id: Option<i32>) -> String {
+    let dir = if clockwise { "true" } else { "false" };
+    match display_id.filter(|id| *id >= 0) {
+        Some(id) => format!("cmd car_service inject-rotary -c {dir} -d {id}"),
+        None => format!("cmd car_service inject-rotary -c {dir}"),
+    }
 }
 
 impl AdbClient {
@@ -1281,16 +1301,25 @@ impl AdbClient {
     }
 
     /// Injects rotary controller clicks via `cmd car_service inject-rotary`.
+    ///
+    /// Follows AOSP `CarShellCommand.java`: `-c true|false` selects clockwise rotation
+    /// and optional `-d <display_id>` targets a specific display (`0` main, `1` cluster).
     pub async fn car_inject_rotary(
         &self,
         serial: &str,
         clockwise: bool,
         steps: u32,
+        display_id: Option<i32>,
     ) -> Result<(), AdbError> {
-        let clamped = steps.clamp(1, 50);
-        let flag = if clockwise { "-t" } else { "-c" };
-        let cmd = format!("cmd car_service inject-rotary {flag} {clamped}");
-        self.shell(serial, &cmd).await?;
+        if steps == 0 || steps > 50 {
+            return Err(AdbError::Protocol(format!(
+                "invalid rotary step count {steps}; expected 1..=50"
+            )));
+        }
+        let cmd = format_car_inject_rotary_cmd(clockwise, display_id);
+        for _ in 0..steps {
+            self.shell(serial, &cmd).await?;
+        }
         Ok(())
     }
 
@@ -1661,7 +1690,31 @@ mod tests {
             "com.example.car_app"
         );
         assert!(validate_android_package_name("").is_err());
+        assert!(validate_android_package_name(".com.example").is_err());
+        assert!(validate_android_package_name("com.example.").is_err());
+        assert!(validate_android_package_name("com..example").is_err());
+        assert!(validate_android_package_name("com.1bad.app").is_err());
         assert!(validate_android_package_name("com.example;id").is_err());
         assert!(validate_android_package_name("com.example$(whoami)").is_err());
+    }
+
+    #[test]
+    fn car_inject_rotary_command_matches_aosp_syntax() {
+        assert_eq!(
+            format_car_inject_rotary_cmd(true, None),
+            "cmd car_service inject-rotary -c true"
+        );
+        assert_eq!(
+            format_car_inject_rotary_cmd(false, None),
+            "cmd car_service inject-rotary -c false"
+        );
+        assert_eq!(
+            format_car_inject_rotary_cmd(true, Some(1)),
+            "cmd car_service inject-rotary -c true -d 1"
+        );
+        assert_eq!(
+            format_car_inject_rotary_cmd(false, Some(-1)),
+            "cmd car_service inject-rotary -c false"
+        );
     }
 }

@@ -848,7 +848,8 @@ object Main {
         return dst
     }
 
-    private fun resolveDisplaySize(uiAuto: UiAutomation): Point {
+    private fun resolveDisplaySize(uiAuto: UiAutomation, displayId: Int? = null): Point {
+        val targetId = if (displayId != null && displayId >= 0) displayId else Display.DEFAULT_DISPLAY
         try {
             val dmGlobalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
             val instance = dmGlobalClass.getDeclaredMethod("getInstance").invoke(null)
@@ -856,7 +857,7 @@ object Main {
             try {
                 val displayInfo = dmGlobalClass
                     .getDeclaredMethod("getDisplayInfo", Int::class.javaPrimitiveType)
-                    .invoke(instance, Display.DEFAULT_DISPLAY)
+                    .invoke(instance, targetId)
                 if (displayInfo != null) {
                     val infoClass = displayInfo.javaClass
                     val w = infoClass.getField("logicalWidth").getInt(displayInfo)
@@ -867,7 +868,7 @@ object Main {
             }
             val realDisplay = dmGlobalClass
                 .getDeclaredMethod("getRealDisplay", Int::class.javaPrimitiveType)
-                .invoke(instance, Display.DEFAULT_DISPLAY) as? Display
+                .invoke(instance, targetId) as? Display
             if (realDisplay != null) {
                 val pt = Point()
                 @Suppress("DEPRECATION")
@@ -877,9 +878,15 @@ object Main {
         } catch (_: Throwable) {
         }
 
+        val fallbackWins: List<AccessibilityWindowInfo> =
+            if (displayId != null && displayId >= 0 && Build.VERSION.SDK_INT >= 30) {
+                uiAuto.windowsOnAllDisplays.get(displayId) ?: emptyList()
+            } else {
+                uiAuto.windows
+            }
         var maxW = 0
         var maxH = 0
-        for (win in uiAuto.windows) {
+        for (win in fallbackWins) {
             val b = Rect()
             win.getBoundsInScreen(b)
             if (b.right > maxW) maxW = b.right
@@ -964,7 +971,7 @@ object Main {
      * into both an in-memory `CapturedNode` list (for `OP_EXECUTE_ACTION`) and Oxium's 48-byte `OXUI` wire arena.
      */
     private fun captureLiveSnapshot(uiAuto: UiAutomation, retainRefs: Boolean, displayId: Int? = null): LiveSnapshot {
-        val displaySize = resolveDisplaySize(uiAuto)
+        val displaySize = resolveDisplaySize(uiAuto, displayId)
         val stringMap = HashMap<String, Int>()
         val endOffsets = ArrayList<Int>()
         val strBytes = ByteArrayOutputStream(8192)

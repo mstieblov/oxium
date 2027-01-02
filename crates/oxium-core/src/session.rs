@@ -1588,13 +1588,23 @@ impl OxiumSession {
     }
 
     /// Injects rotary controller clicks via `cmd car_service inject-rotary` on Android Automotive OS.
+    /// Automatically targets the session's active display when `set_active_display` has been called.
     pub async fn inject_car_rotary(&self, clockwise: bool, steps: u32) -> Result<(), OxiumError> {
+        let display_id = *self.active_display.lock();
         match &self.backend {
             RuntimeBackend::Android { adb, serial, .. } => {
-                adb.car_inject_rotary(serial, clockwise, steps).await?;
+                adb.car_inject_rotary(serial, clockwise, steps, display_id)
+                    .await?;
                 Ok(())
             }
-            RuntimeBackend::Virtual(_) => Ok(()),
+            RuntimeBackend::Virtual(_) => {
+                if steps == 0 || steps > 50 {
+                    return Err(OxiumError::Adb(oxium_adb::AdbError::Protocol(format!(
+                        "invalid rotary step count {steps}; expected 1..=50"
+                    ))));
+                }
+                Ok(())
+            }
             RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
                 "inject_car_rotary is only supported on Android Automotive OS targets".to_owned(),
             )),
@@ -1607,6 +1617,11 @@ impl OxiumSession {
         package: Option<&str>,
     ) -> Result<Vec<String>, OxiumError> {
         let pkg = package.unwrap_or(&self.config.app.android.package);
+        if pkg.trim().is_empty() {
+            return Err(OxiumError::Unsupported(
+                "get_distraction_optimized_activities requires a package name or [app.android].package".to_owned(),
+            ));
+        }
         match &self.backend {
             RuntimeBackend::Android { adb, serial, .. } => Ok(adb
                 .car_get_distraction_optimized_activities(serial, pkg)

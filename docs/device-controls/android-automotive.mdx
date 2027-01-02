@@ -70,7 +70,8 @@ oxiumSession(target = "android") {
 ## Safety & Backwards Compatibility
 
 - When `display_id` is omitted (`null` / `None`), `ActionRequest` omits the field on the wire and the Android daemon leaves `InputEvent` display routing untouched.
-- `emulate_driving_state` strictly allowlists state names, and `get_distraction_optimized_activities` validates Android package names before invoking `adb shell`.
-- `car_inject_rotary` clamps `steps` to `1..=50`.
+- `emulate_driving_state` strictly allowlists state names, and `get_distraction_optimized_activities` validates dot-separated Android package identifiers before invoking `adb shell`.
+- `car_inject_rotary` matches AOSP `CarShellCommand.java` (`cmd car_service inject-rotary -c <true|false> [-d <display_id>]`), automatically inherits the session's `active_display`, and rejects step counts outside `1..=50` (throwing `IllegalArgumentException` in JVM/Kotlin).
+- `resolveDisplaySize` in the Android daemon queries `DisplayManagerGlobal.getDisplayInfo(displayId)` / `getRealDisplay(displayId)` when `display_id` is specified so `scroll_until_visible` and swipe clamping use the target display's bounds.
 - On `VirtualLoopback`, AAOS methods validate inputs and succeed as deterministic no-ops so CI smoke tests work without an AAOS emulator.
 - On iOS targets, `car_service` methods return a typed error without affecting existing iOS automation.
