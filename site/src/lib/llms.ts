@@ -39,7 +39,7 @@ export const LLMS_SECTIONS: LlmsSection[] = [
       {
         slug: 'platforms',
         title: 'Platforms',
-        summary: 'Android (API 28+), Wear OS, Android TV, iOS (16+), React Native (Paper/Fabric), android device remote, Virtual Loopback.',
+        summary: 'Android (API 28+), Wear OS, Android TV, Android Automotive OS (AAOS), iOS (16+), React Native (Paper/Fabric), Virtual Loopback.',
       },
       {
         slug: 'getting-started/writing-tests',
@@ -197,6 +197,11 @@ export const LLMS_SECTIONS: LlmsSection[] = [
         summary: 'Element queries, multi-touch/stylus/drag gestures, clipboard RPCs, byte-level screenshot diff.',
       },
       {
+        slug: 'device-controls/android-automotive',
+        title: 'Android Automotive OS (AAOS)',
+        summary: 'Multi-display display_id capture and input routing, car_service driving states, rotary controller, DO activity checks, Kotlin onDisplay DSL.',
+      },
+      {
         slug: 'device-controls/webview',
         title: 'WebView & Hybrid Contexts',
         summary: 'Inspect and automate embedded WebViews alongside native UI.',
@@ -288,9 +293,9 @@ export const LLMS_SECTIONS: LlmsSection[] = [
 
 export function getVersion(): string {
   try {
-    return readFileSync(VERSION_PATH, 'utf-8').trim() || '1.2.0';
+    return readFileSync(VERSION_PATH, 'utf-8').trim() || '1.4.0';
   } catch {
-    return '1.2.0';
+    return '1.4.0';
   }
 }
 

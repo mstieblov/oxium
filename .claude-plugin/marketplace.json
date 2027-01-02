@@ -11,7 +11,7 @@
       "name": "oxium",
       "source": "./plugins/oxium",
       "description": "Deterministic mobile UI & MITM network automation MCP server and skills (oxium-spec-writer, oxium-netmock) for Android, iOS, and React Native.",
-      "version": "1.3.0"
+      "version": "1.4.0"
     }
   ]
 }

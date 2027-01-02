@@ -30,6 +30,20 @@ fun main() {
         channel.close()
 
         expect(net).toHaveNoUnmockedRequests(1000)
+
+        // AAOS multi-display scoping & car_service helpers (virtual loopback smoke check)
+        check(app.getActiveDisplay() == null) { "Expected default display to be null" }
+        app.onDisplay(2) {
+            check(getActiveDisplay() == 2) { "Expected active display 2 inside onDisplay" }
+        }
+        check(app.getActiveDisplay() == null) { "Expected active display restored after onDisplay" }
+        app.setDrivingState(DrivingState.PARKED)
+        app.setDrivingState(DrivingState.DRIVE)
+        app.setDrivingState(DrivingState.IDLING)
+        app.carRotary(clockwise = true, steps = 2)
+        val doJson = app.distractionOptimizedActivitiesJson("com.example.carapp")
+        check(doJson == "[]") { "Expected empty DO list on virtual target, got $doJson" }
+
         net.resetTestScope()
         app.finishTest(true)
     }

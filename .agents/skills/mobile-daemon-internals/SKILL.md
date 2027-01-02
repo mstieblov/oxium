@@ -22,6 +22,7 @@ description: >-
    - Enable `UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES` only when coexisting services are requested, and request `AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS | FLAG_REPORT_VIEW_IDS | FLAG_INCLUDE_NOT_IMPORTANT_VIEWS` so React Native `testID` (`view-id` / `extras`) and Jetpack Compose `testTag` semantics nodes are materialized.
    - Support API-level fallbacks cleanly: `getWindowsOnAllDisplays()` (`display_id` targeting) on API 30+ falling back to `getWindows()` on API 28–29; `clearCache()` on API 33+; `waitForAnimations` reflection on API 33+; `IClipboard` daemon RPCs for `get_clipboard` / `set_clipboard`.
    - For small Wear OS screens, keep screen-relative swipe deltas and `8%` margin clamping; for Android TV, keep `ACTION_FOCUS` fallback after tap in `type_text`.
+   - For Android Automotive OS (AAOS), route **all** injected `InputEvent`s through `injectEvent` so `InputEvent.setDisplayId(Int)` (API 29+) applies whenever `ActionRequest.display_id` is set, and always clear `injectDisplayId` / `injectWaitForAnimations` thread-locals in `finally`.
 3. **Hybrid UI Quiescence Gate:**
    - Before injecting `MotionEvent` (`DOWN` -> `UP`), verify 3 consecutive tree snapshots (~48ms at 60Hz) produce identical target `RectI16` bounds and structural `XXH3_64` hash over visible interactive windows (with optional target-ROI visual settle cap).
 

@@ -81,6 +81,7 @@ object Main {
     private val recordMode = AtomicBoolean(false)
     private val streamA11yEvents = AtomicBoolean(false)
     private val injectWaitForAnimations = ThreadLocal.withInitial { false }
+    private val injectDisplayId = ThreadLocal<Int?>()
     private val lastEvdevTouchMs = AtomicLong(0L)
     private val activeOutputs = CopyOnWriteArrayList<DataOutputStream>()
     private val daemonEpochMs: Long = SystemClock.uptimeMillis()
@@ -734,7 +735,12 @@ object Main {
                                 captureLiveSnapshot(uiAuto, retainRefs = false, displayId = displayId).wireBytes
                             }
                             OP_CAPTURE_SCREENSHOT -> capturePngScreenshot(uiAuto, payload)
-                            OP_EXECUTE_ACTION -> executeAtomicActionJson(uiAuto, payload)
+                            OP_EXECUTE_ACTION -> try {
+                                executeAtomicActionJson(uiAuto, payload)
+                            } finally {
+                                injectDisplayId.remove()
+                                injectWaitForAnimations.remove()
+                            }
                             OP_GLOBAL_ACTION -> executeGlobalActionRpc(uiAuto, payload)
                             OP_CLEAR_CACHE -> executeClearCacheRpc(uiAuto)
                             OP_FIND_FOCUS -> executeFindFocusRpc(uiAuto, payload)
@@ -842,7 +848,8 @@ object Main {
         return dst
     }
 
-    private fun resolveDisplaySize(uiAuto: UiAutomation): Point {
+    private fun resolveDisplaySize(uiAuto: UiAutomation, displayId: Int? = null): Point {
+        val targetId = if (displayId != null && displayId >= 0) displayId else Display.DEFAULT_DISPLAY
         try {
             val dmGlobalClass = Class.forName("android.hardware.display.DisplayManagerGlobal")
             val instance = dmGlobalClass.getDeclaredMethod("getInstance").invoke(null)
@@ -850,7 +857,7 @@ object Main {
             try {
                 val displayInfo = dmGlobalClass
                     .getDeclaredMethod("getDisplayInfo", Int::class.javaPrimitiveType)
-                    .invoke(instance, Display.DEFAULT_DISPLAY)
+                    .invoke(instance, targetId)
                 if (displayInfo != null) {
                     val infoClass = displayInfo.javaClass
                     val w = infoClass.getField("logicalWidth").getInt(displayInfo)
@@ -861,7 +868,7 @@ object Main {
             }
             val realDisplay = dmGlobalClass
                 .getDeclaredMethod("getRealDisplay", Int::class.javaPrimitiveType)
-                .invoke(instance, Display.DEFAULT_DISPLAY) as? Display
+                .invoke(instance, targetId) as? Display
             if (realDisplay != null) {
                 val pt = Point()
                 @Suppress("DEPRECATION")
@@ -871,9 +878,15 @@ object Main {
         } catch (_: Throwable) {
         }
 
+        val fallbackWins: List<AccessibilityWindowInfo> =
+            if (displayId != null && displayId >= 0 && Build.VERSION.SDK_INT >= 30) {
+                uiAuto.windowsOnAllDisplays.get(displayId) ?: emptyList()
+            } else {
+                uiAuto.windows
+            }
         var maxW = 0
         var maxH = 0
-        for (win in uiAuto.windows) {
+        for (win in fallbackWins) {
             val b = Rect()
             win.getBoundsInScreen(b)
             if (b.right > maxW) maxW = b.right
@@ -882,19 +895,32 @@ object Main {
         return if (maxW > 0 && maxH > 0) Point(maxW, maxH) else Point(1080, 2400)
     }
 
+    private fun detectAutomotiveFormFactor(): Boolean {
+        return try {
+            val sysProps = Class.forName("android.os.SystemProperties")
+            val get = sysProps.getMethod("get", String::class.java, String::class.java)
+            val characteristics = (get.invoke(null, "ro.build.characteristics", "") as? String) ?: ""
+            characteristics.split(',').any { it.trim().equals("automotive", ignoreCase = true) }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun buildDeviceInfoJson(uiAuto: UiAutomation): ByteArray {
         val sdk = Build.VERSION.SDK_INT
         val model = Build.MODEL.replace("\"", "")
         val size = resolveDisplaySize(uiAuto)
-        val json = JSONObject()
+        val obj = JSONObject()
             .put("platform", "android")
             .put("device_id", model)
             .put("os_version", "API $sdk")
             .put("screen_width", size.x)
             .put("screen_height", size.y)
             .put("agent_version", "0.3.0")
-            .toString()
-        return json.toByteArray(StandardCharsets.UTF_8)
+        if (detectAutomotiveFormFactor()) {
+            obj.put("form_factor", "automotive")
+        }
+        return obj.toString().toByteArray(StandardCharsets.UTF_8)
     }
 
     private fun extractNodeTestId(node: AccessibilityNodeInfo): String? {
@@ -945,7 +971,7 @@ object Main {
      * into both an in-memory `CapturedNode` list (for `OP_EXECUTE_ACTION`) and Oxium's 48-byte `OXUI` wire arena.
      */
     private fun captureLiveSnapshot(uiAuto: UiAutomation, retainRefs: Boolean, displayId: Int? = null): LiveSnapshot {
-        val displaySize = resolveDisplaySize(uiAuto)
+        val displaySize = resolveDisplaySize(uiAuto, displayId)
         val stringMap = HashMap<String, Int>()
         val endOffsets = ArrayList<Int>()
         val strBytes = ByteArrayOutputStream(8192)
@@ -1172,7 +1198,13 @@ object Main {
         val quiescenceMode = req.optString("quiescence_mode", "hybrid")
         val visualCapMs = req.optLong("visual_settle_cap_ms", 500L).coerceAtLeast(0L)
         val waitForAnimations = req.optBoolean("wait_for_animations", false)
+        val targetDisplayId: Int? = if (req.has("display_id") && !req.isNull("display_id")) {
+            req.optInt("display_id", -1).takeIf { it >= 0 }
+        } else {
+            null
+        }
         injectWaitForAnimations.set(waitForAnimations)
+        injectDisplayId.set(targetDisplayId)
         val busyCapMs = minOf(visualCapMs, timeoutMs / 3L, 600L)
 
         val op = actionObj.getString("op")
@@ -1190,7 +1222,7 @@ object Main {
         var roiSamplePrevMs = 0L
 
         while (true) {
-            val snap = captureLiveSnapshot(uiAuto, retainRefs = true)
+            val snap = captureLiveSnapshot(uiAuto, retainRefs = true, displayId = targetDisplayId)
             val matches = resolveSelector(snap, selectorObj)
 
             if (op == "scroll_until_visible" && matches.isEmpty()) {
@@ -1946,7 +1978,7 @@ object Main {
                 }
                 if (keyEvents != null) {
                     for (ev in keyEvents) {
-                        uiAuto.injectInputEvent(ev, true)
+                        injectEvent(uiAuto, ev, true)
                     }
                 } else if (text.isNotEmpty() && live != null) {
                     val newValue = if (clearFirst || target.text.isNullOrEmpty()) text else (target.text + text)
@@ -2163,12 +2195,27 @@ object Main {
         return out.toByteArray()
     }
 
+    private fun applyDisplayId(event: android.view.InputEvent, displayId: Int?) {
+        if (displayId == null || displayId < 0) return
+        try {
+            val setDisplay = android.view.InputEvent::class.java.getMethod(
+                "setDisplayId",
+                Int::class.javaPrimitiveType
+            )
+            setDisplay.invoke(event, displayId)
+        } catch (_: Throwable) {
+            // Gracefully ignore when InputEvent.setDisplayId is unavailable on older API levels.
+        }
+    }
+
     private fun injectEvent(
         uiAuto: UiAutomation,
         event: android.view.InputEvent,
         sync: Boolean = true,
-        waitForAnimations: Boolean = injectWaitForAnimations.get() == true
+        waitForAnimations: Boolean = injectWaitForAnimations.get() == true,
+        displayId: Int? = injectDisplayId.get()
     ) {
+        applyDisplayId(event, displayId)
         if (waitForAnimations && Build.VERSION.SDK_INT >= 33) {
             try {
                 val m = UiAutomation::class.java.getMethod(
@@ -2631,7 +2678,7 @@ object Main {
         val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
-        uiAuto.injectInputEvent(down, true)
+        injectEvent(uiAuto, down, true)
         down.recycle()
 
         Thread.sleep(holdMs.coerceAtLeast(10L))
@@ -2639,7 +2686,7 @@ object Main {
         val up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
-        uiAuto.injectInputEvent(up, true)
+        injectEvent(uiAuto, up, true)
         up.recycle()
     }
 
@@ -2657,7 +2704,7 @@ object Main {
         val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x0, y0, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
-        uiAuto.injectInputEvent(down, true)
+        injectEvent(uiAuto, down, true)
         down.recycle()
 
         for (s in 1..steps) {
@@ -2668,14 +2715,14 @@ object Main {
             val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, cx, cy, 0).apply {
                 source = InputDevice.SOURCE_TOUCHSCREEN
             }
-            uiAuto.injectInputEvent(move, true)
+            injectEvent(uiAuto, move, true)
             move.recycle()
         }
 
         val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x1, y1, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN
         }
-        uiAuto.injectInputEvent(up, true)
+        injectEvent(uiAuto, up, true)
         up.recycle()
     }
 
@@ -2703,12 +2750,12 @@ object Main {
 
         val cStart = coords(startHalfSpan)
         val down0 = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 1, arrayOf(p0Props), arrayOf(cStart[0]), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
-        uiAuto.injectInputEvent(down0, true)
+        injectEvent(uiAuto, down0, true)
         down0.recycle()
 
         val p1DownAction = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         val down1 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), p1DownAction, 2, props, cStart, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
-        uiAuto.injectInputEvent(down1, true)
+        injectEvent(uiAuto, down1, true)
         down1.recycle()
 
         for (s in 1..steps) {
@@ -2716,18 +2763,18 @@ object Main {
             val t = s.toFloat() / steps.toFloat()
             val span = startHalfSpan + (endHalfSpan - startHalfSpan) * t
             val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, 2, props, coords(span), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
-            uiAuto.injectInputEvent(move, true)
+            injectEvent(uiAuto, move, true)
             move.recycle()
         }
 
         val cEnd = coords(endHalfSpan)
         val p1UpAction = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         val up1 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), p1UpAction, 2, props, cEnd, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
-        uiAuto.injectInputEvent(up1, true)
+        injectEvent(uiAuto, up1, true)
         up1.recycle()
 
         val up0 = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 1, arrayOf(p0Props), arrayOf(cEnd[0]), 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
-        uiAuto.injectInputEvent(up0, true)
+        injectEvent(uiAuto, up0, true)
         up0.recycle()
     }
 
@@ -2940,7 +2987,7 @@ object Main {
             InputDevice.SOURCE_ROTARY_ENCODER,
             0
         )
-        uiAuto.injectInputEvent(ev, true)
+        injectEvent(uiAuto, ev, true)
         ev.recycle()
     }
 }

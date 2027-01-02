@@ -140,6 +140,7 @@ pub struct OxiumSession {
     backend: RuntimeBackend,
     active_flight: Mutex<Option<FlightRecorder>>,
     active_video: Mutex<Option<ActiveNativeVideo>>,
+    active_display: Mutex<Option<i32>>,
     report_manager: SuiteReportManager,
 }
 
@@ -359,6 +360,7 @@ impl OxiumSession {
             backend,
             active_flight: Mutex::new(None),
             active_video: Mutex::new(None),
+            active_display: Mutex::new(None),
             report_manager,
         })
     }
@@ -1473,6 +1475,7 @@ impl OxiumSession {
         filter: AccessibilityEventFilter,
         timeout_ms: u64,
     ) -> Result<AccessibilityEventRecord, OxiumError> {
+        let display_id = *self.active_display.lock();
         let action_req = action.map(|(selector, act, tmo)| ActionRequest {
             selector,
             action: act,
@@ -1481,6 +1484,7 @@ impl OxiumSession {
             quiescence_mode: self.config.project.quiescence_mode,
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
             wait_for_animations: false,
+            display_id,
         });
         let req = WaitForEventRequest {
             action: action_req,
@@ -1552,8 +1556,93 @@ impl OxiumSession {
         }
     }
 
+    /// Sets the active target display ID for subsequent UI captures and atomic actions
+    /// (for Android Automotive OS multi-display / cluster / passenger screens).
+    /// Pass `None` to reset to the default display.
+    pub fn set_active_display(&self, display_id: Option<i32>) {
+        *self.active_display.lock() = display_id.filter(|id| *id >= 0);
+    }
+
+    /// Returns the currently targeted display ID, or `None` for the default display.
+    pub fn active_display(&self) -> Option<i32> {
+        *self.active_display.lock()
+    }
+
+    /// Emulates an Android Automotive OS (AAOS) driving state (`parked`, `idling`, `drive`, `moving`, `reverse`)
+    /// via `cmd car_service`. No-op on `VirtualLoopback`; returns `OxiumError::Unsupported` on non-Android backends.
+    pub async fn emulate_driving_state(&self, state: &str) -> Result<(), OxiumError> {
+        match &self.backend {
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.car_emulate_driving_state(serial, state).await?;
+                Ok(())
+            }
+            RuntimeBackend::Virtual(_) => {
+                oxium_adb::validate_car_driving_state(state)?;
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "emulate_driving_state is only supported on Android Automotive OS targets"
+                    .to_owned(),
+            )),
+        }
+    }
+
+    /// Injects rotary controller clicks via `cmd car_service inject-rotary` on Android Automotive OS.
+    /// Automatically targets the session's active display when `set_active_display` has been called.
+    pub async fn inject_car_rotary(&self, clockwise: bool, steps: u32) -> Result<(), OxiumError> {
+        let display_id = *self.active_display.lock();
+        match &self.backend {
+            RuntimeBackend::Android { adb, serial, .. } => {
+                adb.car_inject_rotary(serial, clockwise, steps, display_id)
+                    .await?;
+                Ok(())
+            }
+            RuntimeBackend::Virtual(_) => {
+                if steps == 0 || steps > 50 {
+                    return Err(OxiumError::Adb(oxium_adb::AdbError::Protocol(format!(
+                        "invalid rotary step count {steps}; expected 1..=50"
+                    ))));
+                }
+                Ok(())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "inject_car_rotary is only supported on Android Automotive OS targets".to_owned(),
+            )),
+        }
+    }
+
+    /// Queries distraction-optimized activity names for `package` on Android Automotive OS.
+    pub async fn get_distraction_optimized_activities(
+        &self,
+        package: Option<&str>,
+    ) -> Result<Vec<String>, OxiumError> {
+        let pkg = package.unwrap_or(&self.config.app.android.package);
+        if pkg.trim().is_empty() {
+            return Err(OxiumError::Unsupported(
+                "get_distraction_optimized_activities requires a package name or [app.android].package".to_owned(),
+            ));
+        }
+        match &self.backend {
+            RuntimeBackend::Android { adb, serial, .. } => Ok(adb
+                .car_get_distraction_optimized_activities(serial, pkg)
+                .await?),
+            RuntimeBackend::Virtual(_) => {
+                oxium_adb::validate_android_package_name(pkg)?;
+                Ok(Vec::new())
+            }
+            RuntimeBackend::Ios { .. } => Err(OxiumError::Unsupported(
+                "get_distraction_optimized_activities is only supported on Android Automotive OS targets".to_owned(),
+            )),
+        }
+    }
+
     pub async fn capture_arena(&self) -> Result<UiArenaSnapshot, OxiumError> {
-        Ok(self.agent.capture_arena().await?)
+        let display_id = *self.active_display.lock();
+        if let Some(display_id) = display_id {
+            Ok(self.agent.capture_arena_for_display(display_id).await?)
+        } else {
+            Ok(self.agent.capture_arena().await?)
+        }
     }
 
     /// Captures the UI arena for a specific display ID (`UiAutomation.getWindowsOnAllDisplays`, Android API 30+).
@@ -1726,6 +1815,7 @@ impl OxiumSession {
             .await;
 
         let started_mono_ms = self.proxy.mono_ms();
+        let display_id = *self.active_display.lock();
         let req = ActionRequest {
             selector: selector.clone(),
             action: action.clone(),
@@ -1734,6 +1824,7 @@ impl OxiumSession {
             quiescence_mode: self.config.project.quiescence_mode,
             visual_settle_cap_ms: self.config.project.visual_settle_cap_ms,
             wait_for_animations: false,
+            display_id,
         };
         let resp = self.agent.execute_action(&req).await?;
         self.wait_network_quiescence(self.config.network.idle_post_action_ms)

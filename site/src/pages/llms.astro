@@ -1,0 +1,563 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { LLMS_SECTIONS, getVersion } from '../lib/llms';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const siteOrigin = (Astro.site ? Astro.site.toString() : 'https://oxium.net').replace(/\/$/, '');
+const fullBase = `${siteOrigin}${base}`;
+const version = getVersion();
+const totalMdPages = LLMS_SECTIONS.reduce((acc, s) => acc + s.items.length, 0) + 1; // + changelog.md
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'llms.txt & Agent-Native Docs — oxium',
+    description:
+      'Machine-readable documentation endpoints for AI coding agents, LLMs, and MCP workflows: llms.txt, llms-full.txt, and clean .md mirrors of every oxium doc page.',
+    template: 'splash',
+  }}
+>
+  <div class="ox-llms-page not-content" data-llms-root>
+    <!-- Hero -->
+    <section class="ol-hero">
+      <div class="ol-hero-grid" aria-hidden="true"></div>
+      <div class="ol-wrap">
+        <span class="ox-eyebrow">Agent-Native Documentation · v{version}</span>
+        <h1 class="ol-title">
+          Built for <span class="ol-title-accent">LLMs &amp; agents.</span>
+        </h1>
+        <p class="ol-lead">
+          Consume oxium's documentation directly without scraping HTML. Use <code>llms.txt</code> for a compact index,
+          <code>llms-full.txt</code> for full single-pass context, or fetch any page as clean Markdown at its <code>.md</code> URL.
+        </p>
+
+        <div class="ol-primary-grid">
+          <div class="ol-card ol-card-featured">
+            <div class="ol-card-head">
+              <span class="ol-badge ol-badge-ok">Compact Index</span>
+              <code class="ol-path">/llms.txt</code>
+            </div>
+            <h2>Structured directory for discovery</h2>
+            <p>
+              Concise map of every oxium guide, API reference, MCP tool spec, and platform matrix with one-line summaries and direct <code>.md</code> URLs.
+            </p>
+            <div class="ol-actions">
+              <a class="ox-btn ox-btn-primary" href={`${base}/llms.txt`} target="_blank" rel="noopener noreferrer">
+                Open llms.txt <span aria-hidden="true">↗</span>
+              </a>
+              <button type="button" class="ol-copy-btn" data-copy-url={`${fullBase}/llms.txt`}>
+                Copy URL
+              </button>
+            </div>
+          </div>
+
+          <div class="ol-card">
+            <div class="ol-card-head">
+              <span class="ol-badge ol-badge-info">Full Corpus</span>
+              <code class="ol-path">/llms-full.txt</code>
+            </div>
+            <h2>Complete Markdown in one request</h2>
+            <p>
+              All {totalMdPages} documentation pages and changelog history concatenated into a single plain-text file — ready to paste into an agent context window or RAG store.
+            </p>
+            <div class="ol-actions">
+              <a class="ox-btn ox-btn-ghost" href={`${base}/llms-full.txt`} target="_blank" rel="noopener noreferrer">
+                Open llms-full.txt <span aria-hidden="true">↗</span>
+              </a>
+              <button type="button" class="ol-copy-btn" data-copy-url={`${fullBase}/llms-full.txt`}>
+                Copy URL
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How to use -->
+    <section class="ol-section">
+      <div class="ol-wrap">
+        <div class="ol-section-head">
+          <span class="ox-eyebrow">Quick Integration</span>
+          <h2>Use with your AI coding workflow</h2>
+        </div>
+
+        <div class="ol-usage-grid">
+          <div class="ol-snippet-card">
+            <div class="ol-snippet-head">
+              <span>Fetch index via curl</span>
+              <button type="button" class="ol-copy-btn ol-copy-sm" data-copy-url={`curl -sSL ${fullBase}/llms.txt`}>
+                Copy
+              </button>
+            </div>
+            <pre><code>curl -sSL {fullBase}/llms.txt</code></pre>
+          </div>
+
+          <div class="ol-snippet-card">
+            <div class="ol-snippet-head">
+              <span>Prompt snippet (Cursor / Claude Code / Antigravity)</span>
+              <button
+                type="button"
+                class="ol-copy-btn ol-copy-sm"
+                data-copy-url={`Read ${fullBase}/llms.txt to find the relevant oxium .md docs before writing tests or NetMock stubs.`}
+              >
+                Copy
+              </button>
+            </div>
+            <pre><code>Read {fullBase}/llms.txt to find the relevant oxium .md docs before writing tests or NetMock stubs.</code></pre>
+          </div>
+
+          <div class="ol-snippet-card">
+            <div class="ol-snippet-head">
+              <span>Live device control via MCP</span>
+              <a class="ol-inline-link" href={`${base}/agentic-mcp/`}>MCP guide →</a>
+            </div>
+            <pre><code>oxium mcp --profile core --read-only</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full Markdown Endpoint Directory -->
+    <section class="ol-section ol-section-last">
+      <div class="ol-wrap">
+        <div class="ol-section-head">
+          <span class="ox-eyebrow">Markdown Endpoints ({totalMdPages})</span>
+          <h2>Every page as clean Markdown</h2>
+          <p class="ol-sub">
+            Append <code>.md</code> to any documentation URL for clean Markdown without HTML chrome or navigation boilerplate.
+          </p>
+        </div>
+
+        <div class="ol-sections">
+          {
+            LLMS_SECTIONS.map((section) => (
+              <div class="ol-dir-group">
+                <h3>{section.heading}</h3>
+                <ul class="ol-dir-list">
+                  {section.items.map((item) => {
+                    const mdPath = `${base}/${item.slug}.md`;
+                    const mdUrl = `${fullBase}/${item.slug}.md`;
+                    return (
+                      <li class="ol-dir-item">
+                        <div class="ol-dir-main">
+                          <a class="ol-dir-title" href={mdPath} target="_blank" rel="noopener noreferrer">
+                            {item.title}
+                          </a>
+                          <p class="ol-dir-summary">{item.summary}</p>
+                        </div>
+                        <div class="ol-dir-right">
+                          <a class="ol-dir-pill" href={mdPath} target="_blank" rel="noopener noreferrer">
+                            /{item.slug}.md
+                          </a>
+                          <button type="button" class="ol-copy-btn ol-copy-sm" data-copy-url={mdUrl}>
+                            Copy
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))
+          }
+
+          <div class="ol-dir-group">
+            <h3>Releases</h3>
+            <ul class="ol-dir-list">
+              <li class="ol-dir-item">
+                <div class="ol-dir-main">
+                  <a class="ol-dir-title" href={`${base}/changelog.md`} target="_blank" rel="noopener noreferrer">
+                    Changelog
+                  </a>
+                  <p class="ol-dir-summary">Complete release history for oxium (latest: v{version}).</p>
+                </div>
+                <div class="ol-dir-right">
+                  <a class="ol-dir-pill" href={`${base}/changelog.md`} target="_blank" rel="noopener noreferrer">
+                    /changelog.md
+                  </a>
+                  <button type="button" class="ol-copy-btn ol-copy-sm" data-copy-url={`${fullBase}/changelog.md`}>
+                    Copy
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</StarlightPage>
+
+<script>
+  function initLlmsCopy() {
+    document.querySelectorAll<HTMLButtonElement>('[data-copy-url]').forEach((btn) => {
+      if (btn.dataset.bound === '1') return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', async () => {
+        const text = btn.dataset.copyUrl ?? '';
+        if (!text) return;
+        const original = btn.textContent;
+        try {
+          await navigator.clipboard.writeText(text);
+          btn.textContent = 'Copied!';
+          btn.classList.add('is-copied');
+          setTimeout(() => {
+            btn.textContent = original;
+            btn.classList.remove('is-copied');
+          }, 1500);
+        } catch {
+          btn.textContent = 'Failed';
+          setTimeout(() => {
+            btn.textContent = original;
+          }, 1500);
+        }
+      });
+    });
+  }
+  initLlmsCopy();
+  document.addEventListener('astro:page-load', initLlmsCopy);
+</script>
+
+<style>
+  .ox-llms-page {
+    color: var(--ox-ink);
+    font-family: var(--ox-font-body, inherit);
+  }
+
+  .ol-wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+  }
+
+  .ol-hero {
+    position: relative;
+    padding: 4.5rem 0 3rem;
+    overflow: hidden;
+    border-bottom: 1px solid var(--ox-line);
+  }
+
+  .ol-hero-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: radial-gradient(ellipse at 50% 0%, black 30%, transparent 78%);
+    pointer-events: none;
+  }
+
+  .ol-title {
+    margin: 0.9rem 0 0;
+    font-family: var(--ox-font-display);
+    font-size: clamp(2.2rem, 4.4vw, 3.6rem);
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    line-height: 1.04;
+    color: var(--ox-ink);
+  }
+
+  .ol-title-accent {
+    background: linear-gradient(120deg, #f97316, #fb923c 45%, #22d3ee);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .ol-lead {
+    max-width: 46rem;
+    margin: 1.15rem 0 0;
+    font-size: 1.05rem;
+    line-height: 1.65;
+    color: var(--ox-ink-muted);
+  }
+
+  .ol-lead code,
+  .ol-card code,
+  .ol-sub code {
+    font-family: var(--ox-font-mono, ui-monospace, monospace);
+    font-size: 0.88em;
+    padding: 0.12rem 0.36rem;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.12);
+    border: 1px solid var(--ox-line);
+    color: var(--ox-ink);
+  }
+
+  .ol-primary-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.15rem;
+    margin-top: 2.25rem;
+    position: relative;
+    z-index: 1;
+  }
+
+  .ol-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    padding: 1.4rem;
+    border-radius: 16px;
+    border: 1px solid var(--ox-line);
+    background: var(--ox-surface, rgba(255, 255, 255, 0.02));
+  }
+
+  .ol-card-featured {
+    border-color: rgba(249, 115, 22, 0.38);
+    box-shadow: 0 12px 36px rgba(249, 115, 22, 0.07);
+  }
+
+  .ol-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .ol-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.56rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .ol-badge-ok {
+    background: rgba(16, 185, 129, 0.14);
+    color: #10b981;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+  }
+
+  .ol-badge-info {
+    background: rgba(56, 189, 248, 0.14);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+  }
+
+  .ol-path {
+    font-size: 0.78rem;
+  }
+
+  .ol-card h2 {
+    margin: 0;
+    font-family: var(--ox-font-display);
+    font-size: 1.2rem;
+    color: var(--ox-ink);
+  }
+
+  .ol-card p {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.55;
+    color: var(--ox-ink-muted);
+    flex: 1;
+  }
+
+  .ol-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    margin-top: 0.25rem;
+  }
+
+  .ol-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.55rem 0.95rem;
+    border-radius: 10px;
+    border: 1px solid var(--ox-line);
+    background: transparent;
+    color: var(--ox-ink);
+    font-size: 0.84rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  }
+
+  .ol-copy-btn:hover {
+    border-color: var(--ox-ink-muted);
+    background: rgba(148, 163, 184, 0.1);
+  }
+
+  .ol-copy-btn.is-copied {
+    border-color: rgba(16, 185, 129, 0.5);
+    color: #10b981;
+  }
+
+  .ol-copy-sm {
+    padding: 0.3rem 0.65rem;
+    font-size: 0.74rem;
+    border-radius: 7px;
+  }
+
+  .ol-section {
+    padding: 3rem 0;
+    border-bottom: 1px solid var(--ox-line);
+  }
+
+  .ol-section-last {
+    border-bottom: 0;
+    padding-bottom: 4.5rem;
+  }
+
+  .ol-section-head h2 {
+    margin: 0.45rem 0 0;
+    font-family: var(--ox-font-display);
+    font-size: clamp(1.45rem, 2.5vw, 2rem);
+    letter-spacing: -0.03em;
+    color: var(--ox-ink);
+  }
+
+  .ol-sub {
+    margin: 0.55rem 0 0;
+    color: var(--ox-ink-muted);
+    font-size: 0.94rem;
+  }
+
+  .ol-usage-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+
+  .ol-snippet-card {
+    border: 1px solid var(--ox-line);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--ox-surface, rgba(255, 255, 255, 0.02));
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ol-snippet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.6rem 0.85rem;
+    border-bottom: 1px solid var(--ox-line);
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--ox-ink-muted);
+  }
+
+  .ol-inline-link {
+    color: #f97316;
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .ol-snippet-card pre {
+    margin: 0;
+    padding: 0.9rem;
+    overflow-x: auto;
+    font-family: var(--ox-font-mono, ui-monospace, monospace);
+    font-size: 0.78rem;
+    line-height: 1.55;
+    color: var(--ox-ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .ol-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    margin-top: 1.75rem;
+  }
+
+  .ol-dir-group h3 {
+    margin: 0 0 0.7rem;
+    font-family: var(--ox-font-display);
+    font-size: 1rem;
+    letter-spacing: -0.01em;
+    color: var(--ox-ink);
+  }
+
+  .ol-dir-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ox-line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .ol-dir-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--ox-line);
+    background: var(--ox-surface, rgba(255, 255, 255, 0.015));
+  }
+
+  .ol-dir-item:last-child {
+    border-bottom: 0;
+  }
+
+  .ol-dir-main {
+    min-width: 0;
+  }
+
+  .ol-dir-title {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--ox-ink);
+    text-decoration: none;
+  }
+
+  .ol-dir-title:hover {
+    color: #f97316;
+  }
+
+  .ol-dir-summary {
+    margin: 0.2rem 0 0;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--ox-ink-muted);
+  }
+
+  .ol-dir-right {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  .ol-dir-pill {
+    font-family: var(--ox-font-mono, ui-monospace, monospace);
+    font-size: 0.74rem;
+    color: var(--ox-ink-muted);
+    text-decoration: none;
+    padding: 0.25rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--ox-line);
+    background: rgba(148, 163, 184, 0.08);
+    white-space: nowrap;
+  }
+
+  .ol-dir-pill:hover {
+    color: var(--ox-ink);
+    border-color: var(--ox-ink-muted);
+  }
+
+  @media (max-width: 900px) {
+    .ol-primary-grid,
+    .ol-usage-grid {
+      grid-template-columns: 1fr;
+    }
+    .ol-dir-item {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+</style>

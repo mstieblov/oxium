@@ -224,6 +224,13 @@ public final class NativeSession implements AutoCloseable {
 
     public String takeAccessibilityEventsJson() { return nativeTakeAccessibilityEventsJson(requireHandle()); }
     public String listDisplaysJson() { return nativeListDisplaysJson(requireHandle()); }
+    public void setActiveDisplay(int displayId) { nativeSetActiveDisplay(requireHandle(), displayId); }
+    public int getActiveDisplay() { return nativeGetActiveDisplay(requireHandle()); }
+    public void emulateDrivingState(String state) { nativeEmulateDrivingState(requireHandle(), state); }
+    public void injectCarRotary(boolean clockwise, int steps) { nativeInjectCarRotary(requireHandle(), clockwise, steps); }
+    public String getDistractionOptimizedActivitiesJson(String packageName) {
+        return nativeGetDistractionOptimizedActivitiesJson(requireHandle(), packageName);
+    }
     public void grantPermissionAsUser(String permission, int userId, String appId) { nativeGrantPermissionAsUser(requireHandle(), permission, userId, appId); }
     public void revokePermissionAsUser(String permission, int userId, String appId) { nativeRevokePermissionAsUser(requireHandle(), permission, userId, appId); }
     public void startRecording() { nativeStartRecording(requireHandle()); }
@@ -311,6 +318,11 @@ public final class NativeSession implements AutoCloseable {
     private static native String nativeExecuteAndWaitForEventJson(long handle, String filterJson, long timeoutMs, String selectorJson, String actionJson);
     private static native String nativeTakeAccessibilityEventsJson(long handle);
     private static native String nativeListDisplaysJson(long handle);
+    private static native void nativeSetActiveDisplay(long handle, int displayId);
+    private static native int nativeGetActiveDisplay(long handle);
+    private static native void nativeEmulateDrivingState(long handle, String state);
+    private static native void nativeInjectCarRotary(long handle, boolean clockwise, int steps);
+    private static native String nativeGetDistractionOptimizedActivitiesJson(long handle, String packageName);
     private static native void nativeGrantPermissionAsUser(long handle, String permission, int userId, String appId);
     private static native void nativeRevokePermissionAsUser(long handle, String permission, int userId, String appId);
     private static native void nativeStartRecording(long handle);

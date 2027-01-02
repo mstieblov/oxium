@@ -1226,6 +1226,127 @@ pub fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// Normalizes and validates an Android Automotive OS (AAOS) driving state string.
+///
+/// Accepts `parked`, `drive`, `reverse`, `idling`, and `moving` (alias for `drive`).
+pub fn validate_car_driving_state(state: &str) -> Result<&'static str, AdbError> {
+    match state.trim().to_ascii_lowercase().as_str() {
+        "parked" => Ok("parked"),
+        "drive" | "moving" => Ok("drive"),
+        "reverse" => Ok("reverse"),
+        "idling" => Ok("idling"),
+        other => Err(AdbError::Protocol(format!(
+            "invalid AAOS driving state '{other}'; expected one of: parked, idling, drive, moving, reverse"
+        ))),
+    }
+}
+
+/// Validates an Android application package name to prevent shell injection
+/// and malformed dot-separated identifiers.
+pub fn validate_android_package_name(package: &str) -> Result<&str, AdbError> {
+    let trimmed = package.trim();
+    if trimmed.is_empty() || trimmed.len() > 255 {
+        return Err(AdbError::Protocol(format!(
+            "invalid Android package name '{package}'"
+        )));
+    }
+    let valid = trimmed.split('.').all(|seg| {
+        let mut bytes = seg.bytes();
+        let Some(first) = bytes.next() else {
+            return false;
+        };
+        first.is_ascii_alphabetic()
+            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    });
+    if !valid {
+        return Err(AdbError::Protocol(format!(
+            "invalid Android package name '{package}'"
+        )));
+    }
+    Ok(trimmed)
+}
+
+/// Formats an AOSP `CarShellCommand` `inject-rotary` invocation:
+/// `cmd car_service inject-rotary -c <true|false> [-d <display_id>]`.
+pub fn format_car_inject_rotary_cmd(clockwise: bool, display_id: Option<i32>) -> String {
+    let dir = if clockwise { "true" } else { "false" };
+    match display_id.filter(|id| *id >= 0) {
+        Some(id) => format!("cmd car_service inject-rotary -c {dir} -d {id}"),
+        None => format!("cmd car_service inject-rotary -c {dir}"),
+    }
+}
+
+impl AdbClient {
+    /// Emulates an Android Automotive OS (AAOS) driving state via `cmd car_service`.
+    ///
+    /// Uses `cmd car_service emulate-driving-state <parked|drive|reverse>` for standard states
+    /// and injects `GEAR_SELECTION=8` (Drive) + `PERF_VEHICLE_SPEED=0` for `idling`.
+    pub async fn car_emulate_driving_state(
+        &self,
+        serial: &str,
+        state: &str,
+    ) -> Result<(), AdbError> {
+        let normalized = validate_car_driving_state(state)?;
+        if normalized == "idling" {
+            self.shell(
+                serial,
+                "cmd car_service inject-vhal-event 0x11400400 8 && cmd car_service inject-vhal-event 0x11600207 0",
+            )
+            .await?;
+        } else {
+            let cmd = format!("cmd car_service emulate-driving-state {normalized}");
+            self.shell(serial, &cmd).await?;
+        }
+        Ok(())
+    }
+
+    /// Injects rotary controller clicks via `cmd car_service inject-rotary`.
+    ///
+    /// Follows AOSP `CarShellCommand.java`: `-c true|false` selects clockwise rotation
+    /// and optional `-d <display_id>` targets a specific display (`0` main, `1` cluster).
+    pub async fn car_inject_rotary(
+        &self,
+        serial: &str,
+        clockwise: bool,
+        steps: u32,
+        display_id: Option<i32>,
+    ) -> Result<(), AdbError> {
+        if steps == 0 || steps > 50 {
+            return Err(AdbError::Protocol(format!(
+                "invalid rotary step count {steps}; expected 1..=50"
+            )));
+        }
+        let cmd = format_car_inject_rotary_cmd(clockwise, display_id);
+        for _ in 0..steps {
+            self.shell(serial, &cmd).await?;
+        }
+        Ok(())
+    }
+
+    /// Returns distraction-optimized activity names for `package` on AAOS via
+    /// `cmd car_service get-distraction-optimized-activities`.
+    pub async fn car_get_distraction_optimized_activities(
+        &self,
+        serial: &str,
+        package: &str,
+    ) -> Result<Vec<String>, AdbError> {
+        let pkg = validate_android_package_name(package)?;
+        let out = self
+            .shell(
+                serial,
+                &format!("cmd car_service get-distraction-optimized-activities {pkg}"),
+            )
+            .await?;
+        let activities = out
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("No "))
+            .map(ToOwned::to_owned)
+            .collect();
+        Ok(activities)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1547,6 +1668,53 @@ mod tests {
         assert_eq!(
             shell_single_quote("foo'; rm -rf /; 'bar"),
             "'foo'\\''; rm -rf /; '\\''bar'"
+        );
+    }
+
+    #[test]
+    fn car_driving_state_validation_and_normalization() {
+        assert_eq!(validate_car_driving_state("parked").unwrap(), "parked");
+        assert_eq!(validate_car_driving_state("PARKED").unwrap(), "parked");
+        assert_eq!(validate_car_driving_state("drive").unwrap(), "drive");
+        assert_eq!(validate_car_driving_state("moving").unwrap(), "drive");
+        assert_eq!(validate_car_driving_state("reverse").unwrap(), "reverse");
+        assert_eq!(validate_car_driving_state("idling").unwrap(), "idling");
+        let err = validate_car_driving_state("warp_speed").unwrap_err();
+        assert!(err.to_string().contains("invalid AAOS driving state"));
+    }
+
+    #[test]
+    fn android_package_name_validation() {
+        assert_eq!(
+            validate_android_package_name("com.example.car_app").unwrap(),
+            "com.example.car_app"
+        );
+        assert!(validate_android_package_name("").is_err());
+        assert!(validate_android_package_name(".com.example").is_err());
+        assert!(validate_android_package_name("com.example.").is_err());
+        assert!(validate_android_package_name("com..example").is_err());
+        assert!(validate_android_package_name("com.1bad.app").is_err());
+        assert!(validate_android_package_name("com.example;id").is_err());
+        assert!(validate_android_package_name("com.example$(whoami)").is_err());
+    }
+
+    #[test]
+    fn car_inject_rotary_command_matches_aosp_syntax() {
+        assert_eq!(
+            format_car_inject_rotary_cmd(true, None),
+            "cmd car_service inject-rotary -c true"
+        );
+        assert_eq!(
+            format_car_inject_rotary_cmd(false, None),
+            "cmd car_service inject-rotary -c false"
+        );
+        assert_eq!(
+            format_car_inject_rotary_cmd(true, Some(1)),
+            "cmd car_service inject-rotary -c true -d 1"
+        );
+        assert_eq!(
+            format_car_inject_rotary_cmd(false, Some(-1)),
+            "cmd car_service inject-rotary -c false"
         );
     }
 }

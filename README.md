@@ -35,8 +35,8 @@ docker pull ghcr.io/mstieblov/oxium:latest
 For **Java (JUnit 5)** and **Kotlin**, add the Maven Central dependency in `build.gradle.kts`:
 
 ```kotlin
-testImplementation("io.github.mstieblov:oxium:1.2.0")        // Java
-testImplementation("io.github.mstieblov:oxium-kotlin:1.2.0") // Kotlin DSL
+testImplementation("io.github.mstieblov:oxium:1.4.0")        // Java
+testImplementation("io.github.mstieblov:oxium-kotlin:1.4.0") // Kotlin DSL
 ```
 
 Run `oxium doctor` to check ADB, Xcode simulators, and the local TLS Root CA. You don't need an emulator booted to try it—Oxium ships a `virtual` target for quick local and CI smoke runs.
@@ -88,7 +88,7 @@ Same 15-step native Android flow (`com.oxium.benchapp`) on an isolated API 34 em
 
 ## Platforms
 
-- **Android (API 28+):** Emulators and USB devices on Linux, macOS, and Windows (verified through Android 18 Beta 2, 16 KB pages), plus **Wear OS** (rotary scroll, hardware stem keys) and **Android TV** (D-pad / remote keys).
+- **Android (API 28+):** Emulators and USB devices on Linux, macOS, and Windows (verified through Android 18 Beta 2, 16 KB pages), plus **Wear OS** (rotary scroll, hardware stem keys), **Android TV** (D-pad / remote keys), and **Android Automotive OS (AAOS)** (multi-display `display_id` input routing, `car_service` driving states, rotary dial, distraction-optimized checks, Kotlin DSL).
 - **iOS (iOS 16+, macOS/Xcode):** Simulators via Swift 6 `OxiumIOSDaemon` (`arm64` + `x86_64`) with zero-prompt Root CA trust via `simctl`; physical devices via `devicectl` + `iproxy` + `xcodebuild`.
 - **Prebuilt hosts:** Linux `x64`/`arm64` (`glibc` & `musl`), macOS `arm64`/`x64`, and Windows `x64`/`arm64` (CLI, PyPI wheels, npm `optionalDependencies`, and `ghcr.io/mstieblov/oxium`).
 

@@ -38,7 +38,11 @@ const navLinks = [
           </a>
         ))
       }
-      <a class="oxium-nav-link oxium-nav-llms" href={`${base}/llms.txt`} title="Plain-text documentation index and .md resources for LLMs">
+      <a
+        class:list={['oxium-nav-link oxium-nav-llms', { active: currentPath.includes('/llms') }]}
+        href={`${base}/llms/`}
+        title="Agent-native documentation hub: llms.txt, llms-full.txt, and .md endpoints"
+      >
         LLMS
       </a>
     </nav>
@@ -138,7 +142,7 @@ const navLinks = [
           </a>
         ))
       }
-      <a class="oxium-mobile-link oxium-mobile-llms" href={`${base}/llms.txt`}>
+      <a class="oxium-mobile-link oxium-mobile-llms" href={`${base}/llms/`}>
         LLMS
       </a>
     </nav>

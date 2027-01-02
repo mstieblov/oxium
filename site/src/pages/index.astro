@@ -6,9 +6,10 @@ import RustCrab from '../components/RustCrab.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
+const versionRaw = readFileSync(resolve(process.cwd(), '../VERSION'), 'utf-8').trim();
 const changelogRaw = readFileSync(resolve(process.cwd(), '../CHANGELOG.md'), 'utf-8');
 const latestMatch = changelogRaw.match(/^## \[([^\]]+)\]\s*-\s*\d{4}-\d{2}-\d{2}\s*$/m);
-const rawVersion = latestMatch ? latestMatch[1].trim() : '0.10.1';
+const rawVersion = versionRaw || (latestMatch ? latestMatch[1].trim() : '1.4.0');
 const latestTag = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
 
 const pipelineStages = [
@@ -76,7 +77,7 @@ const docCards = [
   {
     num: '03',
     title: 'Device Controls & Scenarios',
-    description: 'Permissions, files, network throttling, biometrics, WebViews, Wear OS, and Android TV.',
+    description: 'Permissions, files, network throttling, biometrics, WebViews, Wear OS, Android TV, and Automotive.',
     href: `${base}/guides/device-controls-and-scenarios/`,
   },
   {
@@ -166,8 +167,8 @@ const docCards = [
                 <span class="ox-prompt" aria-hidden="true">$</span>
                 <code class="ox-install-cmd" data-install-cmd="python">uv add --dev oxium pytest</code>
                 <code class="ox-install-cmd" data-install-cmd="node" hidden>npm install -D oxium vitest</code>
-                <code class="ox-install-cmd" data-install-cmd="java" hidden>testImplementation("io.github.mstieblov:oxium:1.2.0")</code>
-                <code class="ox-install-cmd" data-install-cmd="kotlin" hidden>testImplementation("io.github.mstieblov:oxium-kotlin:1.2.0")</code>
+                <code class="ox-install-cmd" data-install-cmd="java" hidden>{`testImplementation("io.github.mstieblov:oxium:${rawVersion}")`}</code>
+                <code class="ox-install-cmd" data-install-cmd="kotlin" hidden>{`testImplementation("io.github.mstieblov:oxium-kotlin:${rawVersion}")`}</code>
               </div>
               <button type="button" class="ox-copy-btn" data-copy-install aria-label="Copy install command">
                 Copy
@@ -392,6 +393,15 @@ expect(stub).toHaveBeenCalled(<span class="tok-num">2</span>)</code></pre>
                       <path d="M8 20h8" />
                     </svg>
                     Android TV
+                  </a>
+                  <a class="ox-flow-chip" href={`${base}/platforms/`}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M5 17h14v-5l-2-5H7l-2 5v5z" />
+                      <circle cx="7.5" cy="17" r="1.5" />
+                      <circle cx="16.5" cy="17" r="1.5" />
+                      <path d="M5 12h14" />
+                    </svg>
+                    Automotive
                   </a>
                 </div>
               </div>
